@@ -33,6 +33,9 @@ Topics:
   /agent/log          rcl_interfaces/Log   the agent's log lines (from the link)
   /lifted             std_msgs/Bool (latched) out: the robot is in someone's hands
   /lidar/wanted       std_msgs/Bool out: a move needs the lidar (lidar_power)
+  /power/state        std_msgs/String (latched) in: power_manager's awake/asleep
+  /power/interaction  std_msgs/String out: the agent called a skill, or a move,
+                      photo or tracking needs Nav2 or the Hailo (wakes the robot)
 Head: look points the head (the head node's /head/move action, which returns once
 the head has settled); capture_photo skips frames while /head/moving is true.
 track / stop_tracking start and stop the tracker node (/tracker/start, /tracker/stop);
@@ -68,6 +71,9 @@ does not move by itself, the next move or "look around" relocalizes.
 Lidar (lidar_power in rainbow_drivers keeps it in standby unless needed): every
 move asks for it on /lidar/wanted (at least once a second) and waits up to
 lidar_wait_s for the first scan before Nav2 gets the goal.
+Sleep (power_manager in rainbow_drivers pauses Nav2 and stops the Hailo after
+5 min without interaction): a move, a photo or tracking first wakes the robot
+and waits up to power_wait_s for /power/state "awake".
 Reads: TF map -> base_footprint, /amcl_pose, /battery, /bno055/imu, /cmd_vel (to
 know whether the robot is commanded to move); /scan and /odom_raw only for their
 arrival times (not deserialized)
@@ -294,6 +300,11 @@ class BrainNode(Node):
         self.lidar_users = 0            # moves running or about to (they need the lidar)
         self.lidar_wanted_pub = self.create_publisher(Bool, '/lidar/wanted', 10)
         self.create_timer(1.0, self.publish_lidar_wanted)
+        # Sleep (power_manager): wait this long for Nav2 and the Hailo to wake
+        self.power_wait = param('power_wait_s', 30.0).value
+        self.power_state = None         # None: no power_manager, everything on
+        self.interaction_pub = self.create_publisher(String, '/power/interaction', 10)
+        self.create_subscription(String, '/power/state', self.on_power_state, LATCHED)
         self.pick = None
         self.pick_time = None
         self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self.on_amcl, LATCHED)
@@ -524,6 +535,27 @@ class BrainNode(Node):
                                   'the lidar')
         return False
 
+    # Sleep
+
+    def on_power_state(self, msg):
+        self.power_state = msg.data
+
+    def interaction(self, source):
+        self.interaction_pub.publish(String(data=source))
+
+    async def wait_awake(self, source):
+        """Wake the robot if it sleeps; True once awake, False if it was awake already."""
+        if self.power_state in (None, 'awake'):
+            return False
+        self.interaction(source)
+        self.get_logger().info(f'{source}: waking up (power {self.power_state})')
+        deadline = time.monotonic() + self.power_wait
+        while self.power_state != 'awake' and time.monotonic() < deadline:
+            await self.sleep(0.2)
+        if self.power_state != 'awake':
+            self.get_logger().warning(f'still {self.power_state} after {self.power_wait:.0f} s')
+        return True
+
     # Low battery
 
     def enter_low_battery(self):
@@ -706,6 +738,7 @@ class BrainNode(Node):
             self.stop_tracking()
         if not client.wait_for_server(timeout_sec=1.0):
             return False, 'navigation is not running'
+        await self.wait_awake('move')
         await self.wait_for_lidar()
         if self.lifted:
             return False, CARRIED
@@ -987,6 +1020,7 @@ class BrainNode(Node):
         """Follow target with the head (tracker node); returns (ok, message)."""
         if not self.track_client.service_is_ready():
             return False, 'my head tracking is not running'
+        await self.wait_awake('track')
         response = await self.track_client.call_async(Track.Request(target=target))
         return response.success, response.message
 
@@ -1015,8 +1049,11 @@ class BrainNode(Node):
         """Return one JPEG from the camera (shrunk to photo_width), or None.
 
         Frames that arrive while the head moves or settles are skipped (blurred,
-        or not where the head points); the timeout counts from the call.
+        or not where the head points); the timeout counts from the call, or
+        from waking up (the Hailo's first frames come ~3 s after its start).
         """
+        if await self.wait_awake('photo'):
+            timeout += 5.0
         future = Future()
 
         def on_image(msg):
@@ -1447,6 +1484,7 @@ class LinkHandler:
         handler = getattr(self, f'skill_{skill}', None)
         if handler is None:
             return {'ok': False, 'message': f'unknown skill {skill}'}
+        self.node.interaction('agent')
         return await self._in_ros(skill, handler, **args)
 
     def _in_ros(self, skill, fn, **kwargs):

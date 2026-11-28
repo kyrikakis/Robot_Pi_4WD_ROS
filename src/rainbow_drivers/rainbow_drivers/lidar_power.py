@@ -16,6 +16,9 @@ Never while /lifted (std_msgs/Bool) is true: a robot in the hand has no use for
 it (its location is lost anyway), unless it is mapping. Subscribers to /scan do
 not count: Foxglove or a status check never turn it on.
 
+Publishes the decision on /sensors/active (std_msgs/Bool, latched): the ToF
+follows it (on and off with the lidar), and power_manager counts it as activity.
+
 Sets it through the ESP firmware's lidar/enable service (std_srvs/SetBool:
 MS200 standby / run, answered once the data stream has stopped or started). The
 firmware boots with the lidar in standby; the wanted state is sent again
@@ -92,6 +95,7 @@ class LidarPower(Node):
         self.client = self.create_client(SetBool, 'lidar/enable')
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
+        self.active_pub = self.create_publisher(Bool, '/sensors/active', latched)
         self.create_subscription(String, 'esp_firmware', self.on_esp_session, latched)
         self.create_subscription(Twist, 'cmd_vel', self.on_cmd_vel, 10)
         self.create_subscription(Bool, 'lidar/wanted', self.on_wanted, 10)
@@ -170,6 +174,7 @@ class LidarPower(Node):
             why = ', '.join(reasons) if reasons else ('lifted' if self.lifted else 'not needed')
             self.get_logger().info(f'lidar {"wanted" if reasons else "standby"}: {why}')
             self.reasons = reasons
+            self.active_pub.publish(Bool(data=bool(reasons)))
         want = bool(reasons)
 
         if self.in_flight is not None:

@@ -25,6 +25,10 @@ Page -> robot (JSON):
       so a dropped connection stops it.
   {"t": "head", "x": -1..1 (right), "y": -1..1 (up)}   on /head/jog
   {"t": "call", "id": n, "op": "...", "args": {...}}    answered with a "result"
+Sleep (power_manager, rainbow_drivers): every command (drive, head, call, the
+camera switched on) and, while a page shows the camera, its pings (every 2 s)
+go to /power/interaction (at most once every 5 s per source): they keep the
+robot awake and wake it from sleep (Nav2 paused, the Hailo and its camera off).
 Robot -> page: JSON messages (status, map, pose, scan, plan, places, log, result)
 and binary messages: camera frames, JPEG (starts FF D8) or one H.264 access unit
 (Annex B, starts with an access unit delimiter 00 00 00 01 09; baseline, a
@@ -136,6 +140,8 @@ class WebNode(Node):
         self.goal_pub = self.create_publisher(PoseStamped, '/goal_pose', 10)
         self.pose_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
         self.pick_pub = self.create_publisher(PoseStamped, '/places/pick', 10)
+        self.interaction_pub = self.create_publisher(String, '/power/interaction', 10)
+        self.interaction_sent = {}
 
         self.srv = {
             'stop': self.create_client(Trigger, '/brain/stop'),
@@ -419,6 +425,13 @@ class WebNode(Node):
 
     # ---- commands from the pages (called on the ROS side via the loop) ---------
 
+    def interaction(self, source):
+        """Tell power_manager someone uses the page (at most every 5 s per source)."""
+        now = time.monotonic()
+        if now - self.interaction_sent.get(source, -1e9) >= 5.0:
+            self.interaction_sent[source] = now
+            self.interaction_pub.publish(String(data=f'web {source}'))
+
     def drive(self, x, z, speed):
         linear, angular = grids.drive_command(x, z, speed, self.max_linear,
                                               self.max_reverse, self.max_angular)
@@ -549,8 +562,11 @@ class Server:
             x, z = float(msg.get('x', 0.0)), float(msg.get('z', 0.0))
             page.driving = x != 0.0 or z != 0.0
             page.last_drive = time.monotonic()
+            if page.driving:
+                self.node.interaction('drive')
             self.node.drive(x, z, float(msg.get('speed', 1.0)))
         elif kind == 'head':
+            self.node.interaction('head')
             self.node.jog(msg.get('x', 0.0), msg.get('y', 0.0))
         elif kind == 'want':
             had_map = page.want['map']
@@ -562,12 +578,17 @@ class Server:
                 page.quality = msg['quality']
             if (page.want['camera'], page.quality) != before:
                 page.need_key = True
+            if page.want['camera']:
+                self.node.interaction('camera')
             self.update_wanted()
             if page.want['map'] and not had_map and self.map_msg:
                 await page.ws.send(json.dumps(self.map_msg))
         elif kind == 'call':
+            self.node.interaction(str(msg.get('op')))
             asyncio.ensure_future(self.call(page, msg))
         elif kind == 'ping':
+            if page.want['camera']:
+                self.node.interaction('camera')
             await page.ws.send(json.dumps({'t': 'pong', 'time': msg.get('time')}))
 
     def broadcast(self, message, group=None):

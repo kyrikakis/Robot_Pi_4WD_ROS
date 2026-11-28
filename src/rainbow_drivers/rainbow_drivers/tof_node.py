@@ -33,6 +33,15 @@ a pixel or two; a real obstacle 2 cm wide covers ~6 pixels at 1 m.
 
 Subscribes:
   bno055/imu            sensor_msgs/Imu          body orientation (imu_topic)
+  /sensors/active       std_msgs/Bool, latched   lidar_power's decision (power_topic):
+                                                 the camera is closed while false
+
+Power: the SDK costs ~25% of a core while the camera runs, whatever is read
+(no frame-rate control), so the camera follows the lidar (lidar_power: motion,
+goals, pose estimates, mapping, /lidar/wanted; off 30 s after). It is closed
+when off and opened again when on, ~0.25 s to the first frame (start() after
+stop() fails in the SDK: it needs close() and open()). Until the first
+message, and with an empty power_topic, it stays on.
 
 The sensor runs at a fixed ~25-30 fps; frames are published at frame_rate,
 and each output only when something subscribes to it. Pixels below the
@@ -50,8 +59,9 @@ from rclpy.duration import Duration
 from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image, Imu, PointCloud2, PointField
-from std_msgs.msg import Header
+from std_msgs.msg import Bool, Header
 from tf2_ros import Buffer, TransformException, TransformListener
 
 
@@ -110,6 +120,12 @@ class TofNode(Node):
         self.last_imu_time = None
         if imu_topic:
             self.create_subscription(Imu, imu_topic, self.on_imu, qos_profile_sensor_data)
+        self.active = True
+        power_topic = self.declare_parameter('power_topic', '/sensors/active').value
+        if power_topic:
+            latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                                 reliability=ReliabilityPolicy.RELIABLE)
+            self.create_subscription(Bool, power_topic, self.on_power, latched)
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
 
@@ -160,6 +176,17 @@ class TofNode(Node):
         u, v = np.meshgrid(np.arange(width), np.arange(height))
         return ((u - width / 2) / fx).astype(np.float32), ((v - height / 2) / fy).astype(np.float32)
 
+    def on_power(self, msg):
+        if msg.data != self.active:
+            self.get_logger().info(f'ToF {"on" if msg.data else "off"} (with the lidar)')
+        self.active = msg.data
+
+    def close_camera(self):
+        camera, self.camera = self.camera, None
+        if camera is not None:
+            camera.stop()
+            camera.close()
+
     def capture_loop(self):
         from ArducamDepthCamera import DepthData
 
@@ -167,6 +194,17 @@ class TofNode(Node):
         period = 1.0 / self.frame_rate
         next_time = 0.0
         while self.running and rclpy.ok():
+            if not self.active:
+                self.close_camera()
+                time.sleep(0.05)
+                continue
+            if self.camera is None:
+                try:
+                    self.camera = self.open_camera()
+                except RuntimeError as e:
+                    self.get_logger().error(f'{e}; retrying', throttle_duration_sec=60.0)
+                    time.sleep(2.0)
+                    continue
             frame = self.camera.requestFrame(200)
             if frame is None:
                 continue
@@ -339,8 +377,7 @@ class TofNode(Node):
     def stop(self):
         self.running = False
         self.thread.join(timeout=1.0)
-        self.camera.stop()
-        self.camera.close()
+        self.close_camera()
 
 
 def main(args=None):

@@ -1,7 +1,9 @@
 """micro-ROS agent: the bridge to the ESP board.
 
 The ESP runs the motors, servos, lidar, IMU, odometry and battery reading.
-lidar_power (rainbow_drivers) turns the lidar on while something needs /scan.
+lidar_power (rainbow_drivers) turns the lidar on while something needs /scan
+(the ToF follows it); power_manager (rainbow_drivers) puts Nav2 and the Hailo
+to sleep after 5 min without interaction.
 
 Run as its own supervisor program (rainbow_microros), so restarting the base
 does not drop the ESP. Our firmware (firmware/) reconnects by itself within
@@ -36,6 +38,14 @@ def generate_launch_description():
             package='rainbow_drivers',
             executable='lidar_power',
             name='lidar_power',
+            respawn=True,
+            respawn_delay=5.0,
+        ),
+        # Sleep after 5 min without interaction: Nav2 paused, the Hailo off
+        Node(
+            package='rainbow_drivers',
+            executable='power_manager',
+            name='power_manager',
             respawn=True,
             respawn_delay=5.0,
         ),
