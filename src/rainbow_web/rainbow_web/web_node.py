@@ -11,7 +11,15 @@ plan and TF only while the map is, costmaps only when switched on).
 
 Page -> robot (JSON):
   {"t": "want", "camera": bool, "map": bool, "global_costmap": bool,
-   "local_costmap": bool, "system": bool, "quality": "h264" | "low" | "high"}
+   "local_costmap": bool, "local_voxels": bool, "system": bool,
+   "quality": "h264" | "low" | "high"}
+      local_voxels: the local costmap's voxels (/local_costmap/voxel_grid, the
+      ToF's obstacles), as columns seen from above with their top height, 2 Hz
+While the map is wanted, the page also gets the state of Nav2's current goal
+(navigate_to_pose, from any sender: the map, a place trip, the brain), "goal":
+  {"t": "goal", "state": "active", "remaining": m, "eta": s, "recoveries": n}
+  {"t": "goal", "state": "succeeded" | "aborted" | "canceled"}   at the end
+  {"t": "goal", "state": "idle"}   no longer followed (no page shows the map)
       quality: h264 (the page's "Fast" where the browser has WebCodecs) is the
       camera re-encoded by an ffmpeg process to H.264 at h264_width px (~0.4
       Mbit/s, ~18% of a core); it runs only while some page shows the camera in
@@ -52,8 +60,10 @@ import signal
 import threading
 import time
 
+from action_msgs.msg import GoalStatus, GoalStatusArray
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
+from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Path
 from rainbow_interfaces.action import GoToPlace
 from rainbow_interfaces.msg import BrainStatus, TrackerStatus
@@ -69,7 +79,7 @@ from rclpy.node import Node
 from rclpy.qos import (DurabilityPolicy, qos_profile_sensor_data, QoSProfile,
                        ReliabilityPolicy)
 from rclpy.time import Time
-from sensor_msgs.msg import CompressedImage, LaserScan, Temperature
+from sensor_msgs.msg import CompressedImage, LaserScan, PointCloud2, Temperature
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Empty, Trigger
 import tf2_ros
@@ -86,6 +96,9 @@ LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
 RELIABLE_1 = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
 LOG_KEEP = 60
+GOAL_STATES = {GoalStatus.STATUS_ACCEPTED: 'active', GoalStatus.STATUS_EXECUTING: 'active',
+               GoalStatus.STATUS_CANCELING: 'active', GoalStatus.STATUS_SUCCEEDED: 'succeeded',
+               GoalStatus.STATUS_CANCELED: 'canceled', GoalStatus.STATUS_ABORTED: 'aborted'}
 LOG_NAMES = {10: 'debug', 20: 'info', 30: 'warn', 40: 'error', 50: 'fatal'}
 
 
@@ -95,7 +108,7 @@ class Client:
     def __init__(self, ws):
         self.ws = ws
         self.want = {'camera': False, 'map': False, 'global_costmap': False,
-                     'local_costmap': False, 'system': False}
+                     'local_costmap': False, 'local_voxels': False, 'system': False}
         self.quality = 'low'
         self.camera_busy = False
         self.need_key = True        # h264: wait for a keyframe before sending
@@ -132,6 +145,9 @@ class WebNode(Node):
         self.scan_sent = 0.0
         self.plan_sent = 0.0
         self.costmap_sent = {}
+        self.voxels_sent = 0.0
+        self.goal_id = None       # Nav2's current goal (bytes), while it runs
+        self.goal_sent = 0.0
         self.map_frame = 'map'
         self.base_frame = 'base_footprint'
 
@@ -194,6 +210,8 @@ class WebNode(Node):
                     self.destroy_subscription(sub)
                 if group == 'map':
                     self.stop_tf()
+                    self.goal_id = None    # no status while unsubscribed: forget it
+                    self.broadcast({'t': 'goal', 'state': 'idle'})
         for group in wanted - set(self.subs):
             self.subs[group] = self.make_subs(group)
         self.sample_bno_temp('system' in self.subs)
@@ -235,6 +253,10 @@ class WebNode(Node):
                 sub(OccupancyGrid, '/map', self.on_map, LATCHED),
                 sub(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data),
                 sub(Path, '/plan_viz', self.on_plan, RELIABLE_1),
+                sub(GoalStatusArray, '/navigate_to_pose/_action/status',
+                    self.on_goal_status, LATCHED),
+                sub(NavigateToPose.Impl.FeedbackMessage,
+                    '/navigate_to_pose/_action/feedback', self.on_goal_feedback, 10),
             ]
         if group == 'system':
             self.bno = {}
@@ -243,6 +265,9 @@ class WebNode(Node):
             self.costmap_sent[group] = 0.0
             return [sub(OccupancyGrid, f'/{group}/costmap',
                         partial(self.on_costmap, group), RELIABLE_1)]
+        if group == 'local_voxels':
+            self.voxels_sent = 0.0
+            return [sub(PointCloud2, '/local_costmap/voxel_grid', self.on_voxels, RELIABLE_1)]
         return []
 
     def start_tf(self):
@@ -393,6 +418,47 @@ class WebNode(Node):
                         'height': info.height, 'resolution': info.resolution,
                         'origin': list(origin),
                         'png': base64.b64encode(png).decode('ascii')}, group)
+
+    def on_voxels(self, msg):
+        now = time.monotonic()
+        if now - self.voxels_sent < 0.5:
+            return
+        frame = self.lookup(msg.header.frame_id)
+        offsets = {f.name: f.offset for f in msg.fields}
+        if frame is None or not all(k in offsets for k in 'xyz'):
+            return
+        self.voxels_sent = now
+        cols = grids.voxel_columns(msg.data, msg.point_step,
+                                   [offsets[k] for k in 'xyz'], frame)
+        self.broadcast({'t': 'voxels', 'cell': 2,
+                        'data': base64.b64encode(cols.tobytes()).decode('ascii')},
+                       'local_voxels')
+
+    def on_goal_status(self, msg):
+        if not msg.status_list:
+            return
+        latest = max(msg.status_list,
+                     key=lambda g: (g.goal_info.stamp.sec, g.goal_info.stamp.nanosec))
+        gid = bytes(latest.goal_info.goal_id.uuid)
+        state = GOAL_STATES.get(latest.status)
+        if state == 'active':
+            if gid != self.goal_id:
+                self.goal_id = gid
+                self.broadcast({'t': 'goal', 'state': 'active'}, 'map')
+        elif state and gid == self.goal_id:   # ends seen by this node, once
+            self.goal_id = None
+            self.broadcast({'t': 'goal', 'state': state}, 'map')
+
+    def on_goal_feedback(self, msg):
+        now = time.monotonic()
+        if bytes(msg.goal_id.uuid) != self.goal_id or now - self.goal_sent < 1.0:
+            return
+        self.goal_sent = now
+        fb = msg.feedback
+        self.broadcast({'t': 'goal', 'state': 'active',
+                        'remaining': round(fb.distance_remaining, 2),
+                        'eta': fb.estimated_time_remaining.sec,
+                        'recoveries': fb.number_of_recoveries}, 'map')
 
     def on_scan(self, msg):
         now = time.monotonic()
@@ -596,6 +662,11 @@ class Server:
         if kind in ('status', 'tracker') or (kind == 'flag'):
             key = kind if kind != 'flag' else 'flag:' + message['name']
             self.last[key] = message
+        elif kind == 'goal':          # a page opened mid-trip sees it; ends are not replayed
+            if message['state'] == 'active':
+                self.last['goal'] = message
+            else:
+                self.last.pop('goal', None)
         data = json.dumps(message)
         for page in list(self.pages):
             if group is None or page.want.get(group):
