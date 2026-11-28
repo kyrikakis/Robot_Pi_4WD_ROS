@@ -29,6 +29,7 @@ from collections import deque
 from geometry_msgs.msg import TransformStamped
 import rclpy
 from rclpy.duration import Duration
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from std_msgs.msg import Bool
 from tf2_msgs.msg import TFMessage
@@ -109,7 +110,9 @@ def main():
     rclpy.init()
     node = MapTfKeeper()
     try:
-        rclpy.spin(node)
+        # Events executor: far less Python work per message than the default
+        # one (the ToF node: ~9% of a core -> ~3.5%)
+        rclpy.spin(node, executor=EventsExecutor())
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:

@@ -87,7 +87,9 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
   localization restarts), and a SLAM mapping session gets scrambled (restart
   `rainbow_slam` right after).
 - Nav2 runs composed in one process (`nav2_container`); as separate processes
-  its 11 servers cost ~66% of a core idle, composed ~38%.
+  its 11 servers cost ~66% of a core idle, composed ~38%. map_server, AMCL and
+  their lifecycle manager are composed the same way (`localization_container`,
+  2026-11-28; ~19% as three processes).
 - `ROS_DOMAIN_ID=20` for the robot.
 - The voice node (`rainbow_voice`, program `rainbow_voice`) owns the ReSpeaker
   Lite's microphone (single owner: stop the program before recording from it).
@@ -138,7 +140,7 @@ The code you edit is the code the robot runs. Lessons learned:
   front until its whole group is gone (SIGINT to launch, then SIGTERM/SIGKILL to
   what is left, by process group). Programs started before that change still
   leave their old process once on their next restart: check with
-  `ps -eo pid,pgid,etime,args | grep [c]omponent_container` and stop extras by PID.
+  `ps -eo pid,pgid,etime,args | grep [n]av2_container` and stop extras by PID.
   Seen again 2026-11-28 23:00 with one Nav2 process: its Fast DDS sender thread
   (`dds.asyn.0.0` in `top -H`) at 100% of a core and its discovery sockets
   (UDP 12400/12450) with full, unread receive queues, right after the first goal

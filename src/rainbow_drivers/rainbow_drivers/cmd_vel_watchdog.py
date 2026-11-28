@@ -23,6 +23,7 @@ Publishes:  cmd_vel (geometry_msgs/Twist)          to the ESP board
 
 from geometry_msgs.msg import Twist
 import rclpy
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 
 
@@ -98,7 +99,9 @@ def main(args=None):
     rclpy.init(args=args)
     node = CmdVelWatchdog()
     try:
-        rclpy.spin(node)
+        # Events executor: far less Python work per message than the default
+        # one (the ToF node: ~9% of a core -> ~3.5%)
+        rclpy.spin(node, executor=EventsExecutor())
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:
