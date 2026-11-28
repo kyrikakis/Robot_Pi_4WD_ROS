@@ -9,8 +9,8 @@
   --warn: #f5b942;
   --bad: #ff5252;
   --accent: #4aa3ff;
-  --stick: 128px;
-  --knob: 58px;
+  --stick: 160px;
+  --knob: 70px;
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -262,6 +262,6 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
   .overlay.portrait { display: flex; }
 }
 @media (max-height: 360px) {
-  :root { --stick: 112px; --knob: 50px; }
+  :root { --stick: 136px; --knob: 60px; }
   .chip { font-size: 11px; padding: 2px 6px; }
 }
