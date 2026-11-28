@@ -14,8 +14,15 @@
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
+  /* the drawer: its width (dragged by its grip, see app.js) and the space it takes
+     from the page while open (--dw); the page shrinks to its left */
+  --drawer-w: min(380px, 50vw);
+  --dw: 0px;
+  --slide: 0.22s ease;
   color-scheme: dark;
 }
+body.drawer-open { --dw: var(--drawer-w); }
+body.drawer-resizing * { transition: none !important; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
@@ -48,12 +55,13 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
 .muted { color: var(--muted); font-size: 12px; }
 
 /* ---- the two views ---- */
-#stage { position: fixed; inset: 0; }
+#stage { position: fixed; inset: 0; right: var(--dw); transition: right var(--slide); }
 .view-slot { position: absolute; }
 #main { inset: 0; }
 #pip, .view.in-pip, .view-note.in-pip {
   top: 52px; right: calc(10px + var(--safe-r)); left: auto; bottom: auto;
   width: var(--pip-w, 27vw); height: var(--pip-h, 27vh); min-width: 150px; min-height: 90px;
+  max-width: 80%; max-height: 80%;   /* of the page left of the drawer */
   border-radius: 12px; overflow: hidden;
 }
 #pip {
@@ -81,7 +89,8 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
 
 /* ---- top bar ---- */
 #bar {
-  position: fixed; top: 0; left: 0; right: 0; height: 46px; z-index: 10;
+  position: fixed; top: 0; left: 0; right: var(--dw); height: 46px; z-index: 10;
+  transition: right var(--slide);
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 6px calc(10px + var(--safe-r)) 6px calc(10px + var(--safe-l));
   background: linear-gradient(rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0));
@@ -117,11 +126,11 @@ button.stop:active { background: #ff1744; }
 
 /* ---- joysticks ---- */
 .stick-zone {
-  position: fixed; bottom: 0; width: 34vw; height: 58vh; z-index: 6;
-  touch-action: none;
+  position: fixed; bottom: 0; width: calc((100vw - var(--dw)) * 0.34); height: 58vh; z-index: 6;
+  touch-action: none; transition: right var(--slide), width var(--slide);
 }
 .stick-zone.left { left: 0; }
-.stick-zone.right { right: 0; }
+.stick-zone.right { right: var(--dw); }
 .stick {
   position: absolute; width: var(--stick); height: var(--stick); border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.45);
@@ -156,19 +165,21 @@ button.speed {
 
 /* ---- map tools ---- */
 #maptools {
-  position: fixed; bottom: calc(10px + var(--safe-b)); left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: calc(10px + var(--safe-b)); left: calc((100vw - var(--dw)) / 2);
+  transform: translateX(-50%); transition: left var(--slide);
   display: flex; gap: 6px; z-index: 7; padding: 5px; border-radius: 14px;
   background: var(--panel); border: 1px solid var(--line);
 }
 button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
 .hint {
-  position: fixed; bottom: calc(66px + var(--safe-b)); left: 50%; transform: translateX(-50%);
-  z-index: 7; padding: 6px 12px; border-radius: 10px; background: var(--panel);
+  position: fixed; bottom: calc(66px + var(--safe-b)); left: calc((100vw - var(--dw)) / 2);
+  transform: translateX(-50%); z-index: 7; padding: 6px 12px; border-radius: 10px; background: var(--panel);
   border: 1px solid var(--line); font-size: 12px; white-space: nowrap;
 }
 
 .nav-banner {
-  position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 8;
+  position: fixed; top: 52px; left: calc((100vw - var(--dw)) / 2); transform: translateX(-50%);
+  z-index: 8; transition: left var(--slide);
   display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px;
   border-radius: 999px; background: var(--panel); border: 1px solid var(--ok);
   font-size: 13px; white-space: nowrap;
@@ -178,12 +189,21 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
 /* ---- drawer ---- */
 .drawer {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 20;
-  width: min(420px, 60vw); padding: 0 calc(12px + var(--safe-r)) 12px 12px;
+  width: var(--drawer-w); padding: 0 calc(12px + var(--safe-r)) 12px 12px;
   background: var(--panel-solid); border-left: 1px solid var(--line);
   transform: translateX(105%); transition: transform 0.22s ease;
   display: flex; flex-direction: column; touch-action: pan-y;
 }
 .drawer.open { transform: none; }
+/* drag to resize the drawer */
+.drawer-grip {
+  position: absolute; left: -14px; top: 0; bottom: 0; width: 26px; touch-action: none;
+  cursor: ew-resize; z-index: 1;
+}
+.drawer-grip::after {
+  content: ""; position: absolute; left: 11px; top: 50%; width: 5px; height: 48px;
+  margin-top: -24px; border-radius: 3px; background: var(--muted); opacity: 0.8;
+}
 .tabs { display: flex; gap: 4px; padding: 8px 0; align-items: center; flex: none; }
 .tabs button { padding: 6px 10px; font-size: 13px; }
 .tabs .close { margin-left: auto; width: 36px; padding: 6px 0; }
@@ -238,8 +258,8 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
 
 /* ---- sheet, toast, overlays ---- */
 .sheet {
-  position: fixed; left: 50%; bottom: calc(66px + var(--safe-b)); transform: translateX(-50%);
-  z-index: 15; min-width: 240px; padding: 12px; border-radius: 14px;
+  position: fixed; left: calc((100vw - var(--dw)) / 2); bottom: calc(66px + var(--safe-b));
+  transform: translateX(-50%); z-index: 15; min-width: 240px; padding: 12px; border-radius: 14px;
   background: var(--panel-solid); border: 1px solid var(--line);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
 }
@@ -247,7 +267,8 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
 .sheet-sub { margin-bottom: 10px; }
 .sheet input { width: 100%; margin-bottom: 8px; }
 .toast {
-  position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 30;
+  position: fixed; top: 54px; left: calc((100vw - var(--dw)) / 2); transform: translateX(-50%);
+  z-index: 30;
   padding: 8px 14px; border-radius: 10px; background: var(--panel-solid);
   border: 1px solid var(--line); max-width: 70vw; text-align: center; font-size: 13px;
 }

@@ -70,6 +70,7 @@
 </div>
 
 <aside id="drawer" class="drawer">
+  <div id="drawer-grip" class="drawer-grip" title="Drag to resize"></div>
   <nav class="tabs">
     <button data-tab="places" class="on">Places</button>
     <button data-tab="robot">Robot</button>
@@ -100,9 +101,9 @@
     <label class="row"><input type="checkbox" data-layer="scan" checked> Lidar</label>
     <label class="row"><input type="checkbox" data-layer="plan" checked> Planned path</label>
     <label class="row"><input type="checkbox" data-layer="places" checked> Places</label>
+    <label class="row"><input type="checkbox" data-layer="local_voxels" checked> Local voxels (ToF)</label>
     <label class="row"><input type="checkbox" data-layer="global_costmap"> Global costmap</label>
     <label class="row"><input type="checkbox" data-layer="local_costmap"> Local costmap</label>
-    <label class="row"><input type="checkbox" data-layer="local_voxels"> Local voxels (ToF)</label>
     <h3>Head</h3>
     <div class="buttons">
       <button data-call="head_center">Centre</button>
