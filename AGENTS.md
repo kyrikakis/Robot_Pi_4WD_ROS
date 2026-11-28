@@ -44,6 +44,17 @@ gets scans; without them the map frame expired and Nav2 aborted its bringup
 (every boot) and could not plan goals sent at rest. `map_tf_keeper`
 (rainbow_drivers, in `localization.launch.py`) holds AMCL's last transform while
 AMCL is silent, and asks for the lidar until AMCL's first one.
+Power levels (2026-11-28, the owner's spec): idle = `lidar_power`'s decision,
+published on `/sensors/active` (latched); the ToF follows it (camera closed,
+~0.25 s to reopen). Asleep = `power_manager` (rainbow_drivers, same launch)
+after 5 min without interaction: Nav2 paused (its lifecycle manager's PAUSE)
+and the Hailo's `face_recognition` program stopped over its supervisor socket
+(~4 s back to detections); voice, base, brain and web stay on. Interaction is
+`/sensors/active`, the wake word, an utterance, or `/power/interaction` (the
+web page's commands and camera view, the agent's skills). The brain waits for
+`/power/state` "awake" before a move, photo or tracking; a `/goal_pose` sent
+while asleep is resent once awake. It only turns back on what it turned off
+(marker in `/data/rainbow/power/asleep`, so a restart while asleep wakes).
 Build with `firmware/build.sh` (Docker, Mac or Pi), flash, back up or restore on
 the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is in
 `~/esp-backup/` on the Pi host (not in git); restoring it was tested.
@@ -396,6 +407,12 @@ when new work comes up, add it here.
   against the real head) the owner preferred 60 deg/s to 90 and 200: 60 is the
   head's default for everything, the tracker uses it (was 200). Tilt alone not
   reviewed yet.
+- Power levels (`power_manager`, the ToF following `/sensors/active`; built
+  2026-11-28): still to see on the robot: the ToF off/on with the lidar, sleep
+  after 5 min (Nav2 paused, Hailo off), waking by the wake word, the web page and
+  a goal sent while asleep; then measure Nav2's resume time and what a paused
+  Nav2 saves. Nav2 was never paused before this: an interrupted pause left it
+  half paused (2026-11-28; restarted by the owner).
 - Phone remote (`rainbow_web`, branch `mobile-web`, built 2026-11-28): a web page
   on port 80, `http://rainbow.local/` (mDNS alias from `pi-files/rainbow-mdns.service`
   on the host). Camera (the Hailo's `image_bbx`: "Fast" is H.264 at 640 px
