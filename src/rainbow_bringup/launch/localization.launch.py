@@ -30,6 +30,10 @@ from launch_ros.substitutions import FindPackageShare
 import yaml
 
 
+# Lifecycle heartbeats every 1 s, not Nav2's 0.1 s (see navigation.launch.py)
+BOND = {'bond_heartbeat_period': 1.0}
+
+
 def map_name():
     path = os.path.join(get_package_share_directory('rainbow_bringup'),
                         'config', 'localization.yaml')
@@ -52,9 +56,9 @@ def generate_launch_description():
             target_container='localization_container',
             composable_node_descriptions=[
                 ComposableNode(package='nav2_map_server', plugin='nav2_map_server::MapServer',
-                               name='map_server', parameters=[params_file]),
+                               name='map_server', parameters=[params_file, BOND]),
                 ComposableNode(package='nav2_amcl', plugin='nav2_amcl::AmclNode',
-                               name='amcl', parameters=[params_file]),
+                               name='amcl', parameters=[params_file, BOND]),
                 ComposableNode(package='nav2_lifecycle_manager',
                                plugin='nav2_lifecycle_manager::LifecycleManager',
                                name='lifecycle_manager_localization',

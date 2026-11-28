@@ -45,12 +45,18 @@ SERVERS = [
 ]
 
 
+# Lifecycle heartbeats every 1 s, not Nav2's 0.1 s: every bond node receives every
+# heartbeat on the shared /bond topic (174 msg/s at rest with localization, ~3% of a
+# core per node); the managers' bond_timeout (4 s) still catches a dead server
+BOND = {'bond_heartbeat_period': 1.0}
+
+
 def server(package, plugin, name, params_file, remap_cmd_vel):
     remappings = [('/tf', 'tf'), ('/tf_static', 'tf_static')]
     if remap_cmd_vel:
         remappings.append(('cmd_vel', 'cmd_vel_nav'))
     return ComposableNode(package=package, plugin=plugin, name=name,
-                          parameters=[params_file], remappings=remappings)
+                          parameters=[params_file, BOND], remappings=remappings)
 
 
 def generate_launch_description():
@@ -90,7 +96,7 @@ def generate_launch_description():
                     package='nav2_behaviors',
                     plugin='behavior_server::BehaviorServer',
                     name='free_spin_server',
-                    parameters=[params_file],
+                    parameters=[params_file, BOND],
                     remappings=[('cmd_vel', 'cmd_vel_stamped')],
                 ),
                 ComposableNode(
