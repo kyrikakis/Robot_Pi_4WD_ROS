@@ -126,7 +126,9 @@ The code you edit is the code the robot runs. Lessons learned:
   (`/local_costmap/voxel_grid`, costmaps) have "no publisher", and Foxglove panels
   stay empty. A Fast DDS shared-memory error (`RTPS_TRANSPORT_SHM ...
   open_and_lock_file failed`) points to a stale lock. Restarting `rainbow_navigation`
-  brings it back. A cause found the same day: restarts left the old process
+  brings it back. Seen again 2026-11-28 with one Nav2 process and no SHM error:
+  after a restart of `rainbow_web`, its goals on `/goal_pose` never reached Nav2
+  (`ros2 action info /navigate_to_pose`: 0 servers); restarting Nav2 fixed it. A cause found the same day: restarts left the old process
   running. Supervisor signals the program's group; `ros2 launch` exited at once
   while the Nav2 container ignored SIGTERM, so supervisor saw the program stopped
   and never sent SIGKILL. Two Nav2s with the same node names: every trip failed
@@ -220,6 +222,13 @@ The code you edit is the code the robot runs. Lessons learned:
   at 1.0 and 1.5 rad/s (so not the tread), and the stock PID gains give the same
   12 Hz, stronger. The turn rate itself is steady (+-6-9 %, on target). Do not
   chase it with the motor PID; softer or smoother tyres would help.
+- Thick carpet stopped spins in place (2026-11-28, recorded at 7.8-8.0 V):
+  1.31 rad/s commanded, the wheels reached 25-50 % of it (PID saturated, full
+  power) and the gyro read 0.03-0.5 rad/s, sometimes ~0: the tyres dig into the
+  pile instead of sliding. Not software, not the battery, not the runaway guard
+  (the wheels never stopped). One layer of smooth (PVC) tape round all four
+  tyres fixed it. Tape all four alike: tape on one axle moves the turning centre
+  off `base_link`. Re-check `angular_gain` and hard-floor braking with the tape.
 - Tight arcs (inner wheels below `min_inner_ratio` 0.15 of the outer) become
   turns in place in the velocity watchdog: pivoting on one side scrubs both
   sides and the wheel odometry reports motion that did not happen. At 0.3 slow
