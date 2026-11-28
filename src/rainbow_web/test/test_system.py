@@ -1,4 +1,5 @@
-from rainbow_web.system import cpu_percent, cpu_times, meminfo, throttled, tree_ticks, wifi
+from rainbow_web.system import (cpu_percent, cpu_times, executable, meminfo, throttled,
+                                tree_ticks, wifi)
 
 STAT_1 = """cpu  100 0 100 800 0 0 0 0 0 0
 cpu0 25 0 25 200 0 0 0 0 0 0
@@ -78,3 +79,10 @@ def test_hailo_monitor():
            + _bytes(4, _bytes(1, b'0000:01:00.0') + _double(2, 73.39) + _bytes(3, b'HAILO8')))
     assert hailo_monitor(msg) == {'load': 73.4, 'models': [['auto_group_0', 0.0, 0.0],
                                                            ['yolov8m', 52.4, 15.0]]}
+
+
+def test_executable():
+    assert executable('/usr/bin/python3\0/ws/install/rainbow_drivers/lib/rainbow_drivers/eyes'
+                      '\0--ros-args\0') == 'eyes'
+    assert executable('/opt/ros/jazzy/lib/robot_localization/ekf_node\0--ros-args\0') == 'ekf_node'
+    assert executable('') == ''

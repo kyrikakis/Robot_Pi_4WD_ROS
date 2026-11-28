@@ -1100,7 +1100,10 @@ function renderSystemTab() {
   table.replaceChildren();
   for (const [container, name, st, pct] of y.programs || []) {
     const tr = document.createElement('tr');
-    const label = container === 'robot' ? name.replace(/^rainbow_/, '') : `${name} (Hailo)`;
+    const node = name.includes('/');  // a node of the program above (its CPU is in that one's too)
+    if (node) tr.className = 'node';
+    const label = container !== 'robot' ? `${name} (Hailo)`
+      : node ? `↳ ${name.split('/')[1]}` : name.replace(/^rainbow_/, '');
     for (const [text, cls] of [[label, ''], [st.toLowerCase(), st], [pct !== null ? `${pct}%` : '', '']]) {
       const td = document.createElement('td');
       td.textContent = text;
