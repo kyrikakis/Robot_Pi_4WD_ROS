@@ -3,7 +3,7 @@ import math
 import numpy as np
 from rainbow_web.grids import (clamp, compact_scan, compose, costmap_rgba, drive_command,
                                jpeg_from_cdr, map_rgba, quaternion_from_yaw, thin_path,
-                               yaw_from_quaternion)
+                               voxel_columns, yaw_from_quaternion)
 
 
 def test_yaw_round_trip():
@@ -85,3 +85,14 @@ def test_split_access_units():
     assert rest == AUD + b'\x30'                       # not complete until the next one
     assert is_keyframe(units[0]) and not is_keyframe(units[1])
     assert split_access_units(b'\x00\x00') == ([], b'\x00\x00')
+
+
+def test_voxel_columns():
+    # x, y, z float32 plus 4 bytes padding (point_step 16), like STVL's voxel_grid
+    pts = np.array([[1.0, 0.0, 0.03, 0], [1.0, 0.0, 0.10, 0], [0.0, 0.5, 0.05, 0]],
+                   dtype='<f4')
+    cols = voxel_columns(pts.tobytes(), 16, [0, 4, 8], (1.0, 0.0, math.pi / 2))
+    rows = sorted(map(tuple, cols.tolist()))
+    # (1, 0) in the frame -> (1, 1) in the map, top 10 cm; (0, 0.5) -> (0.5, 0)
+    assert rows == [(50, 0, 5), (100, 100, 10)]
+    assert voxel_columns(b'', 16, [0, 4, 8], (0, 0, 0)).shape == (0, 3)

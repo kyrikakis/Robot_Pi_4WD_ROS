@@ -68,6 +68,30 @@ def costmap_rgba(data, width, height):
     return img
 
 
+def voxel_columns(data, point_step, offsets, frame, cell=0.02):
+    """Voxel centres (a PointCloud2's float32 x, y, z) as columns seen from above.
+
+    frame is the cloud's frame in the map, (x, y, yaw); offsets the byte offsets of
+    x, y, z in each point. Returns an int16 array of (x, y, top) in cm in the map,
+    one row per cell of `cell` m, with the highest voxel of the column as its top.
+    """
+    if point_step % 4 or any(o % 4 for o in offsets) or not data:
+        return np.zeros((0, 3), dtype=np.int16)
+    pts = np.frombuffer(bytes(data), dtype='<f4').reshape(-1, point_step // 4)
+    x, y, z = (pts[:, o // 4].astype(np.float64) for o in offsets)
+    fx, fy, fyaw = frame
+    c, s = math.cos(fyaw), math.sin(fyaw)
+    mx, my = fx + c * x - s * y, fy + s * x + c * y
+    ix, iy = np.round(mx / cell).astype(np.int64), np.round(my / cell).astype(np.int64)
+    key = (ix << 32) + (iy & 0xFFFFFFFF)
+    order = np.lexsort((z, key))           # by column, then height
+    key, z = key[order], z[order]
+    top = np.append(key[1:] != key[:-1], True) if len(key) else np.zeros(0, bool)
+    out = np.stack([(ix[order][top] * cell * 100), (iy[order][top] * cell * 100),
+                    z[top] * 100], axis=1)
+    return np.clip(np.round(out), -32768, 32767).astype(np.int16)
+
+
 def encode_png(img):
     ok, buf = cv2.imencode('.png', img, [cv2.IMWRITE_PNG_COMPRESSION, 3])
     if not ok:

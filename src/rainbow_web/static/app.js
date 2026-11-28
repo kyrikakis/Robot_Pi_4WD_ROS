@@ -7,6 +7,9 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const FOOTPRINT = { length: 0.19, width: 0.14 };    // m (dimensions.xacro)
 const BATTERY = { empty: 6.9, full: 8.0 };         // V (the owner's pack)
 const DRIVE_HZ = 20;
+// voxel top height bands, 0-16 cm (the ToF's obstacles stop at 16 cm)
+const VOXEL_COLORS = ['rgba(255, 235, 60, 0.85)', 'rgba(255, 170, 40, 0.85)',
+  'rgba(255, 100, 30, 0.9)', 'rgba(255, 30, 30, 0.95)'];
 const HEAD_HZ = 15;
 
 const store = {
@@ -27,13 +30,15 @@ const state = {
   quality: store.get('quality', 'low'),
   speed: store.get('speed', 60),
   layers: Object.assign({ scan: true, plan: true, places: true, global_costmap: false,
-    local_costmap: false }, store.get('layers', {})),
+    local_costmap: false, local_voxels: false }, store.get('layers', {})),
   status: null,
   tracker: null,
   flags: {},
   places: [],
   placesMap: '',
   nav: null,
+  navEnded: -1e9,     // when the last place trip ended (performance.now())
+  goal: null,         // Nav2's current goal while active (onGoal)
   callId: 0,
   pending: {},
 };
@@ -100,6 +105,7 @@ function sendWant(force = false) {
     map: mapShown,
     global_costmap: mapShown && state.layers.global_costmap,
     local_costmap: mapShown && state.layers.local_costmap,
+    local_voxels: mapShown && state.layers.local_voxels,
     system: visible && tabOpen('system'),
     quality: state.quality === 'low' && H264 ? 'h264' : state.quality,
   };
@@ -117,6 +123,8 @@ function onMessage(m) {
     case 'tracker': state.tracker = m; renderStatus(); break;
     case 'map': mapView.setMap(m); break;
     case 'costmap': mapView.setCostmap(m); break;
+    case 'voxels': mapView.setVoxels(m); break;
+    case 'goal': onGoal(m); break;
     case 'pose': {
       const first = !mapView.pose;
       mapView.pose = m;
@@ -299,6 +307,7 @@ const mapView = {
   h: 0,
   map: null,          // {width, height, resolution, origin, img}
   costmaps: {},
+  voxels: null,       // {cols: Int16Array of (x, y, top) cm in the map, cell: cm, at}
   pose: null,
   scan: null,
   scanAt: 0,
@@ -333,6 +342,13 @@ const mapView = {
       this.dirty();
     };
     img.src = 'data:image/png;base64,' + m.png;
+  },
+  setVoxels(m) {
+    const bin = atob(m.data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    this.voxels = { cols: new Int16Array(bytes.buffer), cell: m.cell, at: performance.now() };
+    this.dirty();
   },
   // whole map in view, or with a pose ~3 m around the robot
   fit() {
@@ -446,6 +462,22 @@ const mapView = {
       if (state.layers[name] && this.costmaps[name]) grid(this.costmaps[name]);
     }
     const px = 1 / this.scale;    // one screen pixel in metres
+
+    // local voxels (the ToF's obstacles) seen from above, coloured by their top:
+    // yellow near the floor, red at 16 cm and up; hidden when 3 s old
+    const vox = this.voxels;
+    if (state.layers.local_voxels && vox && performance.now() - vox.at < 3000) {
+      const d = Math.max(vox.cell / 100, 2 * px);
+      for (let b = 0; b < VOXEL_COLORS.length; b++) {
+        ctx.fillStyle = VOXEL_COLORS[b];
+        for (let i = 0; i < vox.cols.length; i += 3) {
+          const band = Math.min(VOXEL_COLORS.length - 1,
+            Math.max(0, Math.floor(vox.cols[i + 2] / 16 * VOXEL_COLORS.length)));
+          if (band !== b) continue;
+          ctx.fillRect(vox.cols[i] / 100 - d / 2, vox.cols[i + 1] / 100 - d / 2, d, d);
+        }
+      }
+    }
 
     if (state.layers.plan && this.plan && this.plan.length > 1) {
       ctx.beginPath();
@@ -759,8 +791,36 @@ function goToPlace(name) {
   call('place_go', { place: name });
 }
 
+/* Nav2's current goal, whoever sent it (the map, a place trip, the brain). A place
+   trip has its own banner and result (onNav); this covers the rest. */
+function onGoal(m) {
+  const banner = $('#nav-banner');
+  if (m.state === 'active') {
+    state.goal = m;
+    if (state.nav) return;
+    let text = 'Going to the goal';
+    if (m.remaining !== undefined) text += ` · ${m.remaining.toFixed(1)} m`;
+    if (m.eta) text += ` · ${m.eta} s`;
+    if (m.recoveries) text += ` · ${m.recoveries} recover${m.recoveries > 1 ? 'ies' : 'y'}`;
+    $('#nav-text').textContent = text;
+    banner.classList.remove('hidden');
+    return;
+  }
+  const had = state.goal;
+  state.goal = null;
+  if (state.nav || performance.now() - state.navEnded < 3000) return;
+  banner.classList.add('hidden');
+  mapView.goal = null;
+  mapView.dirty();
+  if (!had) return;
+  if (m.state === 'succeeded') toast('Goal reached');
+  else if (m.state === 'aborted') toast('Could not reach the goal', true);
+  else if (m.state === 'canceled') toast('Goal cancelled');
+}
+
 function onNav(m) {
   state.nav = m.active ? m : null;
+  if (!m.active) state.navEnded = performance.now();
   const banner = $('#nav-banner');
   if (m.active) {
     let text = `Going to ${m.place}`;
@@ -1296,6 +1356,7 @@ function setup() {
       state.layers[c.dataset.layer] = c.checked;
       store.set('layers', state.layers);
       if (!c.checked) delete mapView.costmaps[c.dataset.layer];
+      if (!c.checked && c.dataset.layer === 'local_voxels') mapView.voxels = null;
       sendWant();
       mapView.dirty();
     });
