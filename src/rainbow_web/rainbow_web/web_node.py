@@ -101,6 +101,10 @@ except ImportError:  # only the "low" camera quality needs it
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
 RELIABLE_1 = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
+# Nav2's big display topics (costmaps, voxels): a reliable reader that falls
+# behind makes Nav2's writer resend; on 2026-11-28 Nav2's DDS sender then sat at
+# 100% of a core and Nav2 dropped out of discovery. Losing a frame is harmless.
+BEST_EFFORT_1 = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
 LOG_KEEP = 60
 GOAL_STATES = {GoalStatus.STATUS_ACCEPTED: 'active', GoalStatus.STATUS_EXECUTING: 'active',
                GoalStatus.STATUS_CANCELING: 'active', GoalStatus.STATUS_SUCCEEDED: 'succeeded',
@@ -274,10 +278,11 @@ class WebNode(Node):
         if group in ('global_costmap', 'local_costmap'):
             self.costmap_sent[group] = 0.0
             return [sub(OccupancyGrid, f'/{group}/costmap',
-                        partial(self.on_costmap, group), RELIABLE_1)]
+                        partial(self.on_costmap, group), BEST_EFFORT_1)]
         if group == 'local_voxels':
             self.voxels_sent = 0.0
-            return [sub(PointCloud2, '/local_costmap/voxel_grid', self.on_voxels, RELIABLE_1)]
+            return [sub(PointCloud2, '/local_costmap/voxel_grid', self.on_voxels,
+                        BEST_EFFORT_1)]
         return []
 
     def start_tf(self):

@@ -2,7 +2,8 @@
 
 Republishes the latest command on cmd_vel at a fixed rate, and sends zero
 velocity as soon as commands stop arriving, so the robot never keeps
-driving on a stale command.
+driving on a stale command. The zeros go on for stop_repeat_s (1 s), then
+cmd_vel goes quiet until the next command (the ESP also stops on silence).
 
 angular_gain scales the turn rate sent to the ESP: the skid-steer robot turns
 slower than commanded (wheel slip), so a gain > 1 makes the actual turn rate
@@ -35,7 +36,9 @@ class CmdVelWatchdog(Node):
         self.track_width = self.declare_parameter('track_width', 0.12).value
         self.min_inner_ratio = self.declare_parameter('min_inner_ratio', 0.3).value
         self.hysteresis = self.declare_parameter('hysteresis', 0.1).value
+        self.stop_repeat = self.declare_parameter('stop_repeat_s', 1.0).value
         self.in_place = False
+        self.stopped_at = self.get_clock().now()
 
         self.create_subscription(Twist, 'cmd_vel_stamped', self.on_cmd, 10)
         self.pub = self.create_publisher(Twist, 'cmd_vel', 10)
@@ -68,7 +71,13 @@ class CmdVelWatchdog(Node):
             if not self.stopped:
                 self.get_logger().info('no velocity commands, stopping')
                 self.stopped = True
-            self.pub.publish(Twist())
+                self.stopped_at = now
+            # Zeros for stop_repeat_s, then silence: the ESP stops the motors by
+            # itself when cmd_vel is silent (CONFIG_RAINBOW_CMD_TIMEOUT_MS, 500 ms),
+            # and zeros at 20 Hz forever kept the micro-ROS agent, the ESP and every
+            # /cmd_vel subscriber busy at rest.
+            if (now - self.stopped_at).nanoseconds * 1e-9 <= self.stop_repeat:
+                self.pub.publish(Twist())
 
 
     def too_tight(self, v, w):
