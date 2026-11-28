@@ -26,6 +26,9 @@ While the map is wanted, the page also gets the state of Nav2's current goal
       h264. low: JPEG at low_width px (~3 Mbit/s); high: the Hailo's JPEG as it is
       (1280x720, ~23 Mbit/s).
       system: the System tab is open (Pi health, programs, BNO055, Wi-Fi every 2 s)
+      audio: the page's Listen button is on: the robot's microphone, read from the
+      voice node's audio tap (a Unix socket, audio_tap) only while some page
+      listens, sent as G.711 mu-law (16 kHz mono, 128 kbit/s; no encoder process)
   {"t": "drive", "x": -1..1 (forward), "z": -1..1 (turn left), "speed": 0..1}
       sent at ~20 Hz while the stick is held. Published on cmd_vel_stamped (the
       velocity watchdog's input, like Foxglove's Teleop panel; past Nav2's
@@ -40,12 +43,14 @@ robot awake and wake it from sleep (Nav2 paused, the Hailo and its camera off).
 Robot -> page: JSON messages (status, map, pose, scan, plan, places, log, result)
 and binary messages: camera frames, JPEG (starts FF D8) or one H.264 access unit
 (Annex B, starts with an access unit delimiter 00 00 00 01 09; baseline, a
-keyframe every second).
+keyframe every second), or audio: "AU" then 80 ms of mu-law samples (16 kHz mono).
+While some page listens: {"t": "audio", "ok": bool} when the microphone's stream
+starts or cannot be had (the voice program stopped).
 
 Parameters: port (80), camera_topic, max_linear (m/s), max_reverse (m/s),
 max_angular (rad/s), max_head_rate (rad/s), low_width (px, the "low" camera
-quality's width), h264_width (px), camera_enabled (live: false sends no camera
-frames).
+quality's width), h264_width (px), audio_tap (the voice node's socket),
+camera_enabled (live: false sends no camera frames).
 """
 
 import asyncio
@@ -57,6 +62,7 @@ import json
 import mimetypes
 import os
 import signal
+import socket
 import threading
 import time
 
@@ -65,6 +71,7 @@ from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Path
+import numpy as np
 from rainbow_interfaces.action import GoToPlace
 from rainbow_interfaces.msg import BrainStatus, TrackerStatus
 from rainbow_interfaces.srv import (DeletePlace, ListPlaces, SavePlace, Say,
@@ -88,8 +95,7 @@ import websockets
 
 try:
     import cv2
-    import numpy as np
-except ImportError:  # only the "low" camera quality needs them
+except ImportError:  # only the "low" camera quality needs it
     cv2 = None
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -99,6 +105,7 @@ LOG_KEEP = 60
 GOAL_STATES = {GoalStatus.STATUS_ACCEPTED: 'active', GoalStatus.STATUS_EXECUTING: 'active',
                GoalStatus.STATUS_CANCELING: 'active', GoalStatus.STATUS_SUCCEEDED: 'succeeded',
                GoalStatus.STATUS_CANCELED: 'canceled', GoalStatus.STATUS_ABORTED: 'aborted'}
+AUDIO_TAG = b'AU'      # binary messages starting with it are audio (JPEG: FF D8, H.264: 00)
 LOG_NAMES = {10: 'debug', 20: 'info', 30: 'warn', 40: 'error', 50: 'fatal'}
 
 
@@ -108,9 +115,11 @@ class Client:
     def __init__(self, ws):
         self.ws = ws
         self.want = {'camera': False, 'map': False, 'global_costmap': False,
-                     'local_costmap': False, 'local_voxels': False, 'system': False}
+                     'local_costmap': False, 'local_voxels': False, 'system': False,
+                     'audio': False}
         self.quality = 'low'
         self.camera_busy = False
+        self.audio_busy = False
         self.need_key = True        # h264: wait for a keyframe before sending
         self.driving = False
         self.last_drive = 0.0
@@ -130,6 +139,7 @@ class WebNode(Node):
         self.max_head_rate = param('max_head_rate', 1.2).value
         self.low_width = param('low_width', 640).value
         self.h264_width = param('h264_width', 640).value
+        self.audio_tap = param('audio_tap', '/tmp/rainbow_audio.sock').value
         # Live switch: ros2 param set /web camera_enabled false stops the camera stream
         param('camera_enabled', True)
         self.static_dir = os.path.join(get_package_share_directory('rainbow_web'), 'static')
@@ -554,6 +564,7 @@ class Server:
         self.encoder = None         # task running ffmpeg (h264), while a page wants it
         self.encoder_proc = None
         self.encoder_retry = 0.0
+        self.audio = None           # task reading the microphone, while a page listens
         self.nav = None          # the running go-to-place goal, as {'place', 'remaining'}
 
     # ---- HTTP ------------------------------------------------------------------
@@ -617,6 +628,7 @@ class Server:
             groups.update(g for g, on in page.want.items() if on)
         self.node.set_wanted(groups)
         self.update_encoder()
+        self.update_audio()
 
     async def on_message(self, page, raw):
         try:
@@ -801,6 +813,62 @@ class Server:
                 pass
             finally:
                 page.camera_busy = False
+        asyncio.ensure_future(go())
+
+    # ---- audio (the robot's microphone) --------------------------------------------
+
+    def update_audio(self):
+        wanted = any(p.want['audio'] for p in self.pages)
+        if wanted and self.audio is None:
+            self.audio = asyncio.ensure_future(self.run_audio())
+        elif not wanted and self.audio is not None:
+            self.audio.cancel()
+            self.audio = None
+
+    async def run_audio(self):
+        """Read the voice node's audio tap and send it on, retrying while it is away."""
+        log = self.node.get_logger()
+        ok = None
+        while True:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            sock.setblocking(False)
+            try:
+                await self.loop.sock_connect(sock, self.node.audio_tap)
+                log.info('microphone: streaming while a page listens')
+                ok = True
+                self.broadcast({'t': 'audio', 'ok': True}, 'audio')
+                while True:
+                    pcm = await self.loop.sock_recv(sock, 8192)
+                    if not pcm:
+                        break
+                    frame = AUDIO_TAG + grids.mulaw_encode(pcm)
+                    for page in list(self.pages):
+                        if page.want['audio'] and not page.audio_busy:
+                            self.send_audio(page, frame)
+                log.warn('microphone: the voice node closed its audio tap')
+            except OSError as e:
+                if ok is not False:
+                    log.warn(f'microphone: no audio tap at {self.node.audio_tap} ({e}); '
+                             'is rainbow_voice running?')
+            finally:
+                sock.close()
+                if ok is True:
+                    log.info('microphone: stopped')
+            if ok is not False:
+                self.broadcast({'t': 'audio', 'ok': False}, 'audio')
+            ok = False
+            await asyncio.sleep(3.0)
+
+    def send_audio(self, page, frame):
+        page.audio_busy = True
+
+        async def go():
+            try:
+                await page.ws.send(frame)
+            except websockets.ConnectionClosed:
+                pass
+            finally:
+                page.audio_busy = False
         asyncio.ensure_future(go())
 
     # ---- calls -----------------------------------------------------------------

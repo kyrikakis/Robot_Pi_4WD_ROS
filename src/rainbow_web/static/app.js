@@ -67,6 +67,7 @@ function connect() {
   ws.onerror = () => ws.close();
   ws.onmessage = (ev) => {
     if (typeof ev.data === 'string') onMessage(JSON.parse(ev.data));
+    else if (new Uint8Array(ev.data, 0, 1)[0] === 0x41) listen.chunk(ev.data);   // "AU": audio
     else camera.frame(ev.data);
   };
 }
@@ -107,6 +108,7 @@ function sendWant(force = false) {
     local_costmap: mapShown && state.layers.local_costmap,
     local_voxels: mapShown && state.layers.local_voxels,
     system: visible && tabOpen('system'),
+    audio: visible && listen.on,
     quality: state.quality === 'low' && H264 ? 'h264' : state.quality,
   };
   const key = JSON.stringify(want);
@@ -136,6 +138,7 @@ function onMessage(m) {
     case 'plan': mapView.plan = m.points; mapView.dirty(); break;
     case 'places': state.places = m.places; state.placesMap = m.map; renderPlaces(); mapView.dirty(); break;
     case 'nav': onNav(m); break;
+    case 'audio': if (!m.ok && listen.on) toast('No sound: is the voice program running?', true); break;
     case 'log': addLog(m); break;
     case 'logs': m.entries.forEach(addLog); break;
     case 'pong': {
@@ -235,6 +238,66 @@ function swapViews() {
   store.set('mainView', state.mainView);
   layoutViews();
 }
+
+/* ---------------------------------------------------------------- listen */
+
+// The robot's microphone: G.711 mu-law, 16 kHz mono, 80 ms per message ("AU" first).
+const MULAW = (() => {
+  const t = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const u = ~i & 0xff;
+    const exp = (u >> 4) & 7;
+    const x = ((((u & 0x0f) << 3) + 0x84) << exp) - 0x84;
+    t[i] = (u & 0x80 ? -x : x) / 32768;
+  }
+  return t;
+})();
+
+const listen = {
+  on: false,
+  ctx: null,
+  next: 0,          // when the next chunk starts playing (AudioContext time)
+  LEAD: 0.25,       // s buffered against Wi-Fi jitter
+  MAX_LAG: 1.0,     // s: more queued than this and it starts over (keeps the delay low)
+  toggle() { if (this.on) this.stop(); else this.start(); },
+  start() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { toast('This browser cannot play sound', true); return; }
+    // iPhone: play even with the silent switch on (Safari 16.4+)
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* older */ }
+    if (!this.ctx) this.ctx = new AC();
+    this.ctx.resume();     // in the tap: browsers start sound only after one
+    this.on = true;
+    this.next = 0;
+    this.render();
+    sendWant();
+  },
+  stop() {
+    this.on = false;
+    if (this.ctx) this.ctx.suspend();
+    this.render();
+    sendWant();
+  },
+  render() {
+    const b = $('#btn-listen');
+    b.textContent = this.on ? '🔊' : '🔇';
+    b.classList.toggle('on', this.on);
+  },
+  chunk(data) {
+    if (!this.on || !this.ctx) return;
+    const codes = new Uint8Array(data, 2);
+    const buf = this.ctx.createBuffer(1, codes.length, 16000);
+    const out = buf.getChannelData(0);
+    for (let i = 0; i < codes.length; i++) out[i] = MULAW[codes[i]];
+    const now = this.ctx.currentTime;
+    if (this.next < now || this.next > now + this.MAX_LAG) this.next = now + this.LEAD;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.ctx.destination);
+    src.start(this.next);
+    this.next += buf.duration;
+  },
+};
 
 /* ---------------------------------------------------------------- camera */
 
@@ -1335,6 +1398,7 @@ function setup() {
   $('#chip-pi').addEventListener('click', () => openDrawer('system'));
   $('#drawer-close').addEventListener('click', closeDrawer);
   $('#btn-full').addEventListener('click', toggleFullscreen);
+  $('#btn-listen').addEventListener('click', () => listen.toggle());
   $('#nav-cancel').addEventListener('click', () => call('stop'));
 
   $$('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -1431,6 +1495,7 @@ function setup() {
   window.addEventListener('orientationchange', () => setTimeout(layoutViews, 200));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') sticks.forEach((s) => s.release());
+    else if (listen.on && listen.ctx) listen.ctx.resume();
     sendWant();
   });
   window.addEventListener('blur', () => sticks.forEach((s) => s.release()));

@@ -93,7 +93,9 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
   Lite's microphone (single owner: stop the program before recording from it).
   It reads it with `arecord`; its models are in `/opt/rainbow/voice` (pinned
   downloads in the Dockerfile). Test it without the mic by putting a stand-in
-  `arecord` that streams a raw 16 kHz stereo file first on its PATH.
+  `arecord` that streams a raw 16 kHz stereo file first on its PATH. It passes
+  the mono audio it reads on through a Unix socket (`/tmp/rainbow_audio.sock`,
+  `audio_tap`) for the phone remote's Listen button; free while nobody listens.
 - The brain's link to the Mac agent (`agent/`) is a WebSocket on port 8766;
   its token is `/data/rainbow/link_token` (`rainbow-agent pair` copies it).
   `agent/tests/test_link.py` runs both ends against each other on the Mac.
@@ -445,6 +447,10 @@ when new work comes up, add it here.
   temperature and calibration, battery trend) costs ~1.5% of a core while open;
   the BNO055's `/bno055/temp` is 50 Hz, so it is read once every 5 s (a steady
   subscription cost ~9%).
+  Listen (🔊 in the top bar, 2026-11-28): the robot's mic from the voice node's
+  audio tap, sent as G.711 mu-law (16 kHz, 128 kbit/s, no encoder process; ~0.01 ms
+  per 80 ms chunk on the Pi), played with Web Audio ~0.25 s behind. Not yet heard on
+  a phone. Talking back through the robot was left out: the phone's mic needs HTTPS.
   Sticks checked on domain 77 with synthetic touches (20 Hz, zeros on release).
   The ESP was unplugged then (no `/dev/ttyUSB*`), so no drive yet. Still to do with
   the owner: a drive on the phone, the head stick's feel, the page on an iPhone.
