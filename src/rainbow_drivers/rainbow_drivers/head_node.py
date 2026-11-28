@@ -15,6 +15,9 @@ head is, and /joint_states follows it while the head moves, a little late
 firmware) the node streams the model's position instead, in whole degrees on
 servo_s1 / servo_s2 at control_rate. After each move the head counts as settled only after a
 settle time that grows with the size of the move; photos should wait for it.
+The control loop runs at control_rate only while the head moves or settles; at
+rest it runs at joint_state_rate (a 50 Hz loop at rest cost ~7% of a core: the
+executor rebuilds its wait set in Python on every wake-up).
 
 Interfaces:
   ~/move          rainbow_interfaces/action/MoveHead   move and wait until settled
@@ -112,8 +115,7 @@ class HeadNode(Node):
         self.moving = False
         self.dt = 1.0 / control_rate
         self.last_tick = 0.0
-        self.idle_every = max(1, int(round(control_rate / idle_rate)))
-        self.ticks = 0
+        self.fast = False        # which control timer runs (fast_timer or idle_timer)
         # Commanded positions with their times, for the servo latency
         self.history = deque(maxlen=max(2, int(control_rate) * 2))
 
@@ -144,7 +146,10 @@ class HeadNode(Node):
         self.moving_pub.publish(Bool(data=False))
         self.publish_joint_states()
         timers = MutuallyExclusiveCallbackGroup()
-        self.create_timer(self.dt, self.tick, callback_group=timers)
+        # One of the two runs: fast while the head moves or settles, idle at rest
+        self.fast_timer = self.create_timer(self.dt, self.tick, callback_group=timers)
+        self.fast_timer.cancel()
+        self.idle_timer = self.create_timer(1.0 / idle_rate, self.tick, callback_group=timers)
         # Keep resending: after an ESP reset the servos get no pulse until the
         # first command (the stock firmware jumped to its default pose instead),
         # which would leave the head (and the calibrated ToF) somewhere other than
@@ -159,6 +164,7 @@ class HeadNode(Node):
             self.generation += 1
             pan, tilt = self.motion.set_target(pan_deg, tilt_deg, speed_deg_s)
             generation = self.generation
+            self.set_fast(not self.motion.settled)
         self.send_goal()
         return generation, pan, tilt
 
@@ -166,10 +172,27 @@ class HeadNode(Node):
         with self.lock:
             self.generation += 1
             target = self.motion.stop()
+            self.set_fast(not self.motion.settled)
         self.send_goal()
         return target
 
     # Control loop
+
+    def set_fast(self, fast):
+        """Run the control loop at control_rate (True) or at the idle rate; under self.lock."""
+        if fast == self.fast:
+            return
+        self.fast = fast
+        if fast:
+            self.idle_timer.cancel()
+            self.fast_timer.reset()
+            # Called from another callback's thread, the executor may be waiting
+            # on the idle timer alone: wake it so the move starts on time
+            if self.executor is not None:
+                self.executor.wake()
+        else:
+            self.fast_timer.cancel()
+            self.idle_timer.reset()
 
     def tick(self):
         now = time.monotonic()
@@ -179,19 +202,19 @@ class HeadNode(Node):
             return
         self.last_tick = now
         with self.lock:
+            # At rest the model does not move, so the idle period needs no dt of its own
             busy = self.motion.step(now, self.dt)
             pan, tilt = self.motion.position
+            self.set_fast(busy)
         self.history.append((now, pan, tilt))
         if not self.esp_motion:
             self.send_servos()
         if busy != self.moving:
             self.moving = busy
             self.moving_pub.publish(Bool(data=busy))
-        self.ticks += 1
-        # Full rate while the head moves (the ToF and camera frames need the
-        # right pose), the idle rate otherwise
-        if busy or self.ticks % self.idle_every == 0:
-            self.publish_joint_states(now)
+        # Every tick: full rate while the head moves (the ToF and camera frames
+        # need the right pose), the idle rate otherwise
+        self.publish_joint_states(now)
 
     def to_servo(self, pan, tilt):
         """Convert head degrees to servo degrees (S1, S2)."""
