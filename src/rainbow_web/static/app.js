@@ -30,7 +30,7 @@ const state = {
   quality: store.get('quality', 'low'),
   speed: store.get('speed', 60),
   layers: Object.assign({ scan: true, plan: true, places: true, global_costmap: false,
-    local_costmap: false, local_voxels: false }, store.get('layers', {})),
+    local_costmap: false, local_voxels: true }, store.get('layers', {})),
   status: null,
   tracker: null,
   flags: {},
@@ -1258,14 +1258,59 @@ function showTab(name) {
   if (name === 'places') call('places', {}, true);
   sendWant();
 }
+// the page shrinks to the drawer's left (CSS --dw); re-place what is laid out in
+// pixels once the slide is over
+function drawerMoved() {
+  setTimeout(() => { applyPipSize(); mapView.resize(); }, 260);
+}
 function openDrawer(tab) {
   $('#drawer').classList.add('open');
+  document.body.classList.add('drawer-open');
+  drawerMoved();
   if (typeof tab === 'string') showTab(tab);
   renderStatusTab();
   renderSystemTab();
   sendWant();
 }
-function closeDrawer() { $('#drawer').classList.remove('open'); sendWant(); }
+function closeDrawer() {
+  $('#drawer').classList.remove('open');
+  document.body.classList.remove('drawer-open');
+  drawerMoved();
+  sendWant();
+}
+
+// drawer width: drag its grip; remembered (px, but never leaving the page under 240 px)
+function setDrawerWidth(w) {
+  document.documentElement.style.setProperty('--drawer-w', `min(${w}px, calc(100vw - 240px))`);
+}
+(function drawerResize() {
+  const grip = $('#drawer-grip');
+  const saved = store.get('drawerW', 0);
+  if (saved) setDrawerWidth(saved);
+  let width = 0;
+  grip.addEventListener('pointerdown', (e) => {
+    grip.setPointerCapture(e.pointerId);
+    document.body.classList.add('drawer-resizing');
+    width = $('#drawer').getBoundingClientRect().width;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  grip.addEventListener('pointermove', (e) => {
+    if (!document.body.classList.contains('drawer-resizing')) return;
+    width = Math.round(Math.max(260, Math.min(innerWidth - 240, innerWidth - e.clientX)));
+    setDrawerWidth(width);
+    applyPipSize();
+  });
+  const end = () => {
+    if (!document.body.classList.contains('drawer-resizing')) return;
+    document.body.classList.remove('drawer-resizing');
+    store.set('drawerW', width);
+    applyPipSize();
+    mapView.resize();
+  };
+  grip.addEventListener('pointerup', end);
+  grip.addEventListener('pointercancel', end);
+})();
 
 function setSpeed(v) {
   state.speed = v;
