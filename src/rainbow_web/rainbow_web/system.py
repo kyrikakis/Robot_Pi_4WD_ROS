@@ -20,6 +20,10 @@ import xmlrpc.client
 # get_throttled bits: now (0-3) and since boot (16-19)
 THROTTLE_BITS = {0: 'under-voltage', 1: 'clock capped', 2: 'throttled', 3: 'soft temp limit'}
 
+# Nodes shown on their own row under the program that runs them (their CPU is
+# also in the program's): {program: [node executable]}
+NODE_ROWS = {'rainbow_base': ['eyes']}
+
 
 def read(path, default=''):
     try:
@@ -100,18 +104,38 @@ def process_table(proc='/proc'):
     return table
 
 
-def tree_ticks(table, root):
-    """CPU ticks of root and all its descendants."""
+def descendants(table, root):
+    """root and the PIDs of all its descendants."""
     children = {}
     for pid, (ppid, _) in table.items():
         children.setdefault(ppid, []).append(pid)
-    total, todo = 0, [root]
+    out, todo = [], [root]
     while todo:
         pid = todo.pop()
-        if pid in table:
-            total += table[pid][1]
+        out.append(pid)
         todo.extend(children.get(pid, ()))
-    return total
+    return out
+
+
+def tree_ticks(table, root):
+    """CPU ticks of root and all its descendants."""
+    return sum(table[pid][1] for pid in descendants(table, root) if pid in table)
+
+
+def executable(cmdline):
+    """A process's executable name from /proc/<pid>/cmdline (the script for Python)."""
+    args = [a for a in cmdline.split('\0') if a]
+    if args and os.path.basename(args[0]).startswith('python') and len(args) > 1:
+        args = args[1:]
+    return os.path.basename(args[0]) if args else ''
+
+
+def find_node(table, root, name, proc='/proc'):
+    """PID of the process running executable name under root, or None."""
+    for pid in descendants(table, root):
+        if pid != root and executable(read(f'{proc}/{pid}/cmdline')) == name:
+            return pid
+    return None
 
 
 class _UnixConnection(http.client.HTTPConnection):
@@ -300,11 +324,17 @@ class Sampler:
         return out
 
     def programs(self, now, sups):
-        """[(container, program, state, cpu % of one core or None)]."""
+        """[(container, program, state, cpu % of one core or None)].
+
+        A node from NODE_ROWS follows its program as 'program/node'.
+        """
         table = process_table()
         rows = []
         for name, st, pid in supervisor_programs():
             rows.append(['robot', name, st, pid])
+            for node in NODE_ROWS.get(name, ()) if pid else ():
+                npid = find_node(table, pid, node)
+                rows.append(['robot', f'{name}/{node}', st if npid else 'STOPPED', npid])
         for sup in sups:
             nsmap = ns_pid_map(table, sup)
             for name, st, pid in supervisor_programs(f'/proc/{sup}/root/run/supervisor.sock'):

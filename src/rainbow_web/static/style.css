@@ -233,6 +233,8 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
 .programs .STOPPED { color: var(--muted); }
 .programs .FATAL, .programs .BACKOFF, .programs .EXITED { color: var(--bad); }
 .programs .STARTING, .programs .STOPPING { color: var(--warn); }
+.programs tr.node td { color: var(--muted); }
+.programs tr.node td:first-child { padding-left: 14px; }
 
 /* ---- sheet, toast, overlays ---- */
 .sheet {
