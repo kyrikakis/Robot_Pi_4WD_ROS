@@ -45,10 +45,10 @@ from geometry_msgs.msg import PoseStamped
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
 from nav2_msgs.srv import ManageLifecycleNodes
+from rainbow_interfaces.msg import Utterance
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from rainbow_interfaces.msg import Utterance
 from std_msgs.msg import Bool, Empty, String
 
 CALL_TIMEOUT_S = 60.0   # Nav2 activates its 11 servers one after another
@@ -63,7 +63,7 @@ def read(path):
 
 
 def hailo_supervisor_socket(proc='/proc'):
-    """The Hailo container's supervisor socket (this container shares the host PIDs)."""
+    """Find the Hailo container's supervisor socket (this container shares the host PIDs)."""
     try:
         own_root = os.stat('/').st_ino
     except OSError:
@@ -274,7 +274,7 @@ class PowerManager(Node):
     # ---- Hailo ----------------------------------------------------------------
 
     def hailo(self, what):
-        """supervisorctl start/stop/status of the Hailo program; status returns its state."""
+        """Run supervisorctl start/stop/status on the Hailo program; status returns its state."""
         sock = hailo_supervisor_socket()
         if sock is None:
             self.get_logger().warn(f'Hailo {what}: its supervisor is not running',
