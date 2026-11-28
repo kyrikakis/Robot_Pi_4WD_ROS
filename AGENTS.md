@@ -136,11 +136,19 @@ The code you edit is the code the robot runs. Lessons learned:
   level: YAML anchors defined as extra top-level keys make every node fail to
   start. Validate a params file by starting one real node with it on domain 77.
 - The ToF publishes with sensor-data QoS (best effort); subscribers must match.
-  The sensor has no frame-rate control (always ~25-30 fps; the SDK rejects
-  FRAME_RATE), so `frame_rate` is applied by skipping frames. Its range is in
-  mm (2000 or 4000; we use 4000) and only accepted after `start()`. Nearly all
-  of the node's CPU (~18%) is the SDK's own depth computation, which no setting
-  reduces; the node's own processing is a percent or two.
+  The sensor has no frame-rate control (always ~30 fps), so `frame_rate` is
+  applied by skipping frames. Its range is in mm (2000 or 4000; we use 4000)
+  and only accepted after `start()`. The node costs ~37% of a core (2026-11-28,
+  no subscribers): ~25% is the SDK's capture thread (`analysisFrame`), the rest
+  our Python (capture loop ~6%, executor ~5%; the events executor saves ~3%).
+  Nothing on the SDK side reduces its part (tested 2026-11-28, pip 0.1.21 and
+  0.1.24 alike): FRAME_RATE is rejected at every value (1-120, before and after
+  `start()`, auto frame rate off); SKIP_FRAME / SKIP_FRAME_LOOP drop delivered
+  frames but the SDK still uses ~16-20% with none delivered; fetching only the
+  frames we use changes nothing. The pip package bundles its own copy of the
+  SDK; the apt libraries (0.1.24) are used only by C/C++ code. The SDK is
+  closed (binaries only; Arducam's GitHub repo holds examples). A C++ node
+  would save only our ~10%; only `stop()` saves the SDK's part.
 - **I2C bus 1** (header pins 3/5) is shared by the eyes (HT16K33, 0x71, on 3.3 V)
   and the BNO055 (0x28, pins 17/25). The eyes dropping off the bus ("not answering
   on I2C", display off when back) and BNO055 read errors at the same moments were

@@ -47,6 +47,7 @@ import time
 import numpy as np
 import rclpy
 from rclpy.duration import Duration
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, Imu, PointCloud2, PointField
@@ -346,7 +347,9 @@ def main(args=None):
     rclpy.init(args=args)
     node = TofNode()
     try:
-        rclpy.spin(node)
+        # /tf (~40 Hz) and the IMU (50 Hz) cost ~9% of a core in the default
+        # executor, ~3.5% in the events executor (measured on the Pi)
+        rclpy.spin(node, executor=EventsExecutor())
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:
