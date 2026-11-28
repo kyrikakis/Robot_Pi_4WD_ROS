@@ -139,6 +139,14 @@ The code you edit is the code the robot runs. Lessons learned:
   what is left, by process group). Programs started before that change still
   leave their old process once on their next restart: check with
   `ps -eo pid,pgid,etime,args | grep [c]omponent_container` and stop extras by PID.
+  Seen again 2026-11-28 23:00 with one Nav2 process: its Fast DDS sender thread
+  (`dds.asyn.0.0` in `top -H`) at 100% of a core and its discovery sockets
+  (UDP 12400/12450) with full, unread receive queues, right after the first goal
+  with the phone page's new voxel layer on (Nav2 was falling behind during that
+  goal: stale ToF, planner at 3.2 Hz, map -> odom 1.3 s old). Suspected cause, not
+  proven: a slow reliable reader (rainbow_web, Python) of Nav2's big display
+  topics (`/local_costmap/voxel_grid` at 10 Hz, the 312 KB global costmap); the
+  page now reads them best effort. Foxglove's layout reads the same topics.
 - rclpy's `MultiThreadedExecutor` rebuilds its wait set in Python over all of a
   node's entities on every wake-up. The brain (~70 entities: action clients and
   servers, services) took ~23% of a core just receiving `/tf`, the IMU, `/cmd_vel`

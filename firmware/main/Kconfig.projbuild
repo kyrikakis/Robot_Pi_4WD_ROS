@@ -54,8 +54,9 @@ menu "Rainbow firmware"
         int "Stop the motors when cmd_vel is silent this long, ms"
         default 500
         help
-            The Pi's velocity watchdog republishes cmd_vel at 10 Hz, so this only
-            fires when the Pi side stops talking.
+            The Pi's velocity watchdog republishes cmd_vel at 20 Hz while driving,
+            so this fires when the Pi side stops talking. At rest the watchdog
+            sends zeros for 1 s, then goes quiet and relies on this stop.
 
     config RAINBOW_PUBLISH_IMU
         bool "Publish the board IMU on /imu"
