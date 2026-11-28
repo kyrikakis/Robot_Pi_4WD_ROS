@@ -111,9 +111,9 @@ class WebNode(Node):
         self.port = param('port', 80).value
         self.camera_topic = param(
             'camera_topic', '/hailo_face_recognition/image_bbx/compressed').value
-        self.max_linear = param('max_linear', 0.30).value
+        self.max_linear = param('max_linear', 0.45).value
         self.max_reverse = param('max_reverse', 0.10).value
-        self.max_angular = param('max_angular', 1.2).value
+        self.max_angular = param('max_angular', 1.8).value
         self.max_head_rate = param('max_head_rate', 1.2).value
         self.low_width = param('low_width', 640).value
         self.h264_width = param('h264_width', 640).value
