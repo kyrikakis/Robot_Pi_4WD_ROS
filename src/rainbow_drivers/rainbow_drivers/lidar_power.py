@@ -38,6 +38,7 @@ import time
 
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 import rclpy
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
@@ -209,7 +210,9 @@ def main():
     rclpy.init()
     node = LidarPower()
     try:
-        rclpy.spin(node)
+        # Events executor: far less Python work per message than the default
+        # one (the ToF node: ~9% of a core -> ~3.5%)
+        rclpy.spin(node, executor=EventsExecutor())
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:

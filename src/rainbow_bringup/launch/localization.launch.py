@@ -24,7 +24,8 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.substitutions import PathJoinSubstitution
-from launch_ros.actions import Node
+from launch_ros.actions import LoadComposableNodes, Node
+from launch_ros.descriptions import ComposableNode
 from launch_ros.substitutions import FindPackageShare
 import yaml
 
@@ -42,16 +43,27 @@ def generate_launch_description():
     params_file = PathJoinSubstitution(
         [FindPackageShare('rainbow_bringup'), 'config', 'localization.yaml'])
     return LaunchDescription([
-        Node(package='nav2_map_server', executable='map_server', name='map_server',
-             parameters=[params_file], output='screen'),
-        Node(package='nav2_amcl', executable='amcl', name='amcl',
-             parameters=[params_file], output='screen'),
+        # map_server, AMCL and their lifecycle manager composed in one process, as
+        # Nav2 is (navigation.launch.py): as three processes they cost ~19% of a
+        # core at rest, most of it per-process DDS and /tf overhead
+        Node(package='rclcpp_components', executable='component_container_isolated',
+             name='localization_container', output='screen'),
+        LoadComposableNodes(
+            target_container='localization_container',
+            composable_node_descriptions=[
+                ComposableNode(package='nav2_map_server', plugin='nav2_map_server::MapServer',
+                               name='map_server', parameters=[params_file]),
+                ComposableNode(package='nav2_amcl', plugin='nav2_amcl::AmclNode',
+                               name='amcl', parameters=[params_file]),
+                ComposableNode(package='nav2_lifecycle_manager',
+                               plugin='nav2_lifecycle_manager::LifecycleManager',
+                               name='lifecycle_manager_localization',
+                               parameters=[params_file]),
+            ],
+        ),
         # Holds AMCL's last map -> odom while the lidar idles (AMCL's tolerance)
         Node(package='rainbow_drivers', executable='map_tf_keeper', name='map_tf_keeper',
              parameters=[{'transform_tolerance_s': 0.5}], output='screen'),
-        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
-             name='lifecycle_manager_localization',
-             parameters=[params_file], output='screen'),
         # The last saved pose once AMCL is active and has the map, else global
         # localization
         Node(package='rainbow_drivers', executable='pose_keeper', name='pose_keeper',
