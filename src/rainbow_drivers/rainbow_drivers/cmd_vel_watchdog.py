@@ -80,7 +80,6 @@ class CmdVelWatchdog(Node):
             if (now - self.stopped_at).nanoseconds * 1e-9 <= self.stop_repeat:
                 self.pub.publish(Twist())
 
-
     def too_tight(self, v, w):
         """Whether the arc is so tight that the inner wheels nearly stop."""
         if self.min_inner_ratio <= 0.0 or v == 0.0 or w == 0.0:
