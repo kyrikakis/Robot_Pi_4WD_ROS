@@ -194,3 +194,29 @@ def is_keyframe(unit):
             return True
         i = unit.find(b'\x00\x00\x01', i + 3)
     return False
+
+
+def _mulaw_table():
+    """Return G.711 mu-law codes for every 16-bit sample, indexed by its uint16 view."""
+    x = np.arange(65536, dtype=np.uint16).view(np.int16).astype(np.int32)
+    sign = (x < 0).astype(np.int32) << 7
+    mag = np.minimum(np.abs(x), 32635) + 0x84
+    exp = np.floor(np.log2(mag)).astype(np.int32) - 7
+    mant = (mag >> (exp + 3)) & 0x0F
+    return (~(sign | (exp << 4) | mant) & 0xFF).astype(np.uint8)
+
+
+MULAW = _mulaw_table()
+
+
+def mulaw_encode(pcm):
+    """Return 16-bit little-endian PCM bytes as 8-bit mu-law bytes (half the size)."""
+    return MULAW[np.frombuffer(pcm, dtype='<u2')].tobytes()
+
+
+def mulaw_decode(codes):
+    """Return mu-law bytes as int16 samples (the page does the same in app.js)."""
+    u = ~np.frombuffer(codes, dtype=np.uint8).astype(np.int32) & 0xFF
+    exp, mant = (u >> 4) & 7, u & 0x0F
+    x = (((mant << 3) + 0x84) << exp) - 0x84
+    return np.where(u & 0x80, -x, x).astype(np.int16)

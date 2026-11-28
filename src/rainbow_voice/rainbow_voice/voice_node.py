@@ -22,6 +22,10 @@ On the wake word the eyes open. A short soft hum, a rising "hmm?", can play too
 since the mic hears it, and that skip cut off commands said in one breath ("Rainbow,
 stop": on synthetic voices 0-1 of 20 stopped with the hum, 17-18 without).
 
+The audio itself (16 kHz mono PCM, as read) is passed on through a Unix socket,
+audio_tap (rainbow_voice.audio_tap; '' for none), for the phone remote's Listen
+button; it costs nothing while no one listens.
+
 Publishes:  /voice/wake (std_msgs/Empty), /voice/stop (std_msgs/Empty),
             /voice/utterance (rainbow_interfaces/Utterance), /eyes (std_msgs/String)
 Subscribes: /speech/speaking (std_msgs/Bool, latched): no listening while talking
@@ -43,6 +47,7 @@ from ament_index_python.packages import get_package_share_directory, PackageNotF
 from geometry_msgs.msg import Twist
 import numpy as np
 from rainbow_interfaces.msg import Utterance
+from rainbow_voice.audio_tap import AudioTap
 from rainbow_voice.commands import CommandRecognizer
 from rainbow_voice.listener import CHUNK, Listener, Vad
 from rainbow_voice.wakeword import WakeWords
@@ -142,6 +147,14 @@ class VoiceNode(Node):
         # Back to happy eyes if no answer is ever spoken (agent away, no speech node)
         self.create_timer(1.0, self.check_eyes)
 
+        tap_path = p('audio_tap', '/tmp/rainbow_audio.sock').value
+        self.tap = None
+        if tap_path:
+            try:
+                self.tap = AudioTap(tap_path, self.get_logger())
+            except OSError as e:
+                self.get_logger().error(f'audio tap {tap_path}: {e}')
+
         self.arecord = None
         self.running = True
         self.thread = threading.Thread(target=self.audio_loop, name='audio', daemon=True)
@@ -216,7 +229,10 @@ class VoiceNode(Node):
                 if len(data) < frame_bytes:
                     break
                 samples = np.frombuffer(data, dtype='<i2').reshape(-1, self.channels)
-                self.on_chunk(np.ascontiguousarray(samples[:, self.channel]))
+                mono = np.ascontiguousarray(samples[:, self.channel])
+                if self.tap is not None:
+                    self.tap.send(mono.tobytes())
+                self.on_chunk(mono)
             if self.running:
                 err = self.arecord.stderr.read().decode(errors='replace').strip()
                 self.get_logger().warning(f'audio stopped ({err or "end of stream"}); retrying')
@@ -289,6 +305,8 @@ class VoiceNode(Node):
         self.running = False
         if self.arecord is not None:
             self.arecord.kill()
+        if self.tap is not None:
+            self.tap.close()
         super().destroy_node()
 
 

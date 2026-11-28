@@ -96,3 +96,15 @@ def test_voxel_columns():
     # (1, 0) in the frame -> (1, 1) in the map, top 10 cm; (0, 0.5) -> (0.5, 0)
     assert rows == [(50, 0, 5), (100, 100, 10)]
     assert voxel_columns(b'', 16, [0, 4, 8], (0, 0, 0)).shape == (0, 3)
+
+
+def test_mulaw_round_trip():
+    from rainbow_web.grids import mulaw_decode, mulaw_encode
+    pcm = np.array([0, 1, -1, 100, -100, 1000, -1000, 8000, -8000, 32767, -32768], dtype='<i2')
+    codes = mulaw_encode(pcm.tobytes())
+    assert len(codes) == len(pcm)
+    assert codes[0] == 0xFF                 # silence is 0xFF in G.711
+    back = mulaw_decode(codes).astype(np.int32)
+    err = np.abs(back - pcm.astype(np.int32))
+    # mu-law keeps ~3 % of the magnitude (its step grows with the level)
+    assert np.all(err <= np.maximum(8, np.abs(pcm.astype(np.int32)) * 0.04))
