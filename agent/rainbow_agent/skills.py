@@ -38,6 +38,10 @@ TOOLS = [
           {'meters': {'type': 'number', 'description': '0.05 to 1.0'}},
           ['meters']),
     _tool('stop', 'Stop moving at once and cancel any move.'),
+    _tool('sleep',
+          'Go to sleep: navigation and the camera switch off to save power until someone '
+          'talks to you, calls a skill or uses the phone page. Only when asked to go to '
+          'sleep, rest or "good night"; not for "stop" or "be quiet".'),
     _tool('where_am_i',
           'Where the robot is, in words: room, nearest known place, what it faces, and '
           'how sure it is.'),
