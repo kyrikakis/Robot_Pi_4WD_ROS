@@ -70,6 +70,7 @@ static volatile int16_t s_output[RAINBOW_NUM_WHEELS];  // last PID output, for d
 static volatile float s_applied_target[RAINBOW_NUM_WHEELS];
 static volatile int s_test_percent;  // fixed-duty test, 0 = off
 static volatile int64_t s_test_until_us;
+static volatile motor_load_t s_load[RAINBOW_NUM_WHEELS];  // since boot; written by motor_task only
 
 static volatile float s_gain[MOTOR_NUM_GAINS];  // kp, ki, kd, kf
 static float s_m_per_count;
@@ -171,6 +172,17 @@ static int read_count(int i)
     return c * PINS[i].enc_sign;
 }
 
+// Load counters, once per PID period per wheel: out is what the wheel gets (0
+// when cut), cut whether the stall guard holds it off.
+static void count_load(int i, float out, bool cut, bool new_cut)
+{
+    volatile motor_load_t *l = &s_load[i];
+    if (out != 0.0f || cut) l->driven_ms += PID_PERIOD_MS;
+    if (fabsf(out) >= s_stall.high_output) l->full_ms += PID_PERIOD_MS;
+    if (cut) l->cut_ms += PID_PERIOD_MS;
+    if (new_cut) l->cuts++;
+}
+
 static void motor_task(void *arg)
 {
     pid_state_t pid[RAINBOW_NUM_WHEELS] = {0};
@@ -213,11 +225,14 @@ static void motor_task(void *arg)
                 memset(&pid[i], 0, sizeof(pid[i]));
                 wrong_way[i] = 0;
                 if (stall_guard_step(&stall[i], &s_stall, (float)test, test_out, measured)) {
-                    if (stall[i].rest == s_stall.rest_periods) beep_command(STALL_BEEP_MS);
+                    bool new_cut = stall[i].rest == s_stall.rest_periods;
+                    if (new_cut) beep_command(STALL_BEEP_MS);
+                    count_load(i, 0.0f, true, new_cut);
                     s_output[i] = 0;
                     motor_drive(i, 0);
                     continue;
                 }
+                count_load(i, test_out, false, false);
                 if (test > 0) {
                     bdc_motor_forward(s_motor[i]);
                 } else {
@@ -263,12 +278,15 @@ static void motor_task(void *arg)
                 break;
             }
             if (stall_guard_step(&stall[i], &s_stall, target[i], out, measured)) {
-                if (stall[i].rest == s_stall.rest_periods) beep_command(STALL_BEEP_MS);
+                bool new_cut = stall[i].rest == s_stall.rest_periods;
+                if (new_cut) beep_command(STALL_BEEP_MS);
+                count_load(i, 0.0f, true, new_cut);
                 memset(&pid[i], 0, sizeof(pid[i]));  // ramps up from zero on the retry
                 s_output[i] = 0;
                 motor_drive(i, 0);
                 continue;
             }
+            count_load(i, out, false, false);
             s_output[i] = (int16_t)out;
             motor_drive(i, (int)out);
         }
@@ -322,6 +340,16 @@ bool motors_get_debug(int16_t output[RAINBOW_NUM_WHEELS], float target[RAINBOW_N
         if (target[i] != 0.0f) active = true;
     }
     return active;
+}
+
+void motors_get_load(motor_load_t load[RAINBOW_NUM_WHEELS])
+{
+    for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {  // aligned 32-bit fields: each read is atomic
+        load[i].driven_ms = s_load[i].driven_ms;
+        load[i].full_ms = s_load[i].full_ms;
+        load[i].cut_ms = s_load[i].cut_ms;
+        load[i].cuts = s_load[i].cuts;
+    }
 }
 
 void motors_get_counts(int64_t counts[RAINBOW_NUM_WHEELS])

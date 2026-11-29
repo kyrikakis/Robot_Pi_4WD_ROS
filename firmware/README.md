@@ -68,6 +68,7 @@ Check what is running: `ros2 topic echo --once /esp_firmware` (domain 20).
 | `wheels` | std_msgs/Int32MultiArray | 20 Hz, best effort | while any wheel has a target and 1 s after: per wheel M1..M4 (M1, M2 left) the encoder count since boot, the PID output (PWM ticks before the dead zone, +-200 = full power) and the target x100 (counts per 10 ms) |
 | `lidar/enable` (service) | std_srvs/SetBool | | MS200 standby (no ranging, no data) / run; answers once the data has stopped or started (<= 5 s) |
 | `pid_kp`, `pid_ki`, `pid_kd`, `pid_kf` (parameters) | double | | motor PID gains and feedforward, 0-50, applied at once, lost on reset (boot values: build options) |
+| `motor_load` | std_msgs/Int32MultiArray | every 5 s, best effort | per wheel M1..M4, all since boot: ms driven (powered or cut), ms at >= 90 % output (the stall guard's threshold, "full power"), ms cut by the stall guard, number of cuts. `motor_load` (rainbow_drivers) adds them up across resets in `/data/rainbow/motor_load.yaml` |
 | `pwm_test` (parameter) | int | | test: all four wheels at a fixed duty, -100..100 %, straight from the ESP (no cmd_vel, no PID), off after 15 s or at 0. Only with the wheels in the air. `ros2 param` cannot find the node (the agent's graph is off): `ros2 service call /YB_Car_Node/set_parameters rcl_interfaces/srv/SetParameters "{parameters: [{name: pwm_test, value: {type: 2, integer_value: 50}}]}"` |
 | `lidar_speed_hz` (parameter) | int | | MS200 rotation, 5-15 Hz; 0 = not set by us. Applied in the background (standby, speed, run, check +-10 %); see `scan_time` |
 

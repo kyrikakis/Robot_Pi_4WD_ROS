@@ -31,7 +31,9 @@ unused; the EKF fuses `/odom_raw` with the BNO055 (`/bno055/imu`, `imu2_frame`).
 Our firmware adds `/esp_firmware` (latched version string), `/wheels`
 (Int32MultiArray, best effort, only while driving: per wheel M1..M4 the encoder
 count, PID output (+-200 = full power) and target; `odom_raw` averages each side,
-which hides a dead wheel), the `pwm_test` parameter (fixed duty on all wheels
+which hides a dead wheel), `/motor_load` (Int32MultiArray, best effort, every 5 s:
+per wheel ms driven, ms at >= 90 % output, ms cut by the stall guard, cuts, all
+since boot; `motor_load` in rainbow_drivers keeps the totals), the `pwm_test` parameter (fixed duty on all wheels
 straight from the ESP, 15 s at most; wheels in the air only), `servo_goal`
 (`rainbow_esp_msgs/HeadServoGoal`: the head node's moves, run on the ESP; the
 package is compiled into micro-ROS by `firmware/build.sh`), the
@@ -269,6 +271,9 @@ The code you edit is the code the robot runs. Lessons learned:
   spins, and stalled spin tests by an agent (~15 x 3 s at full power, 11-29).
   The firmware's stall guard (`stall_guard.c`, since 11-29) cuts a wheel that
   sits at >= 90 % output turning < 0.02 m/s for 1 s, rests it 2 s, then retries.
+  `motor_load` (rainbow_drivers, in `microros.launch.py`, since 11-29) keeps each
+  wheel's time driven, at full power and cut in `/data/rainbow/motor_load.yaml`
+  and logs one line per drive (a warning at >= 20 % full power or any cut).
   **Never run spin or stall tests that hold a wheel at full power; watch
   `/wheels` and stop at the first stall.**
 - Thick carpet stopped spins in place (2026-11-28, recorded at 7.8-8.0 V):
@@ -393,8 +398,9 @@ when new work comes up, add it here.
 - Worn motors (found 2026-11-29, see Motors above): the owner is buying four new
   310 1:20 motors (other models do not fit the chassis). Replace all four at
   once (mixed motors make one side do the stalling). Then: flash the current
-  firmware (the stall guard; the ESP was left on a build without it, the robot
-  is off), compare the new motors with `pwm_test` (wheels in the air, the owner
+  firmware (the stall guard and `/motor_load`; the ESP was left on a build without
+  them, the robot is off), delete `/data/rainbow/motor_load.yaml` so the new motors
+  start from zero, compare the new motors with `pwm_test` (wheels in the air, the owner
   says "go"), re-check the PID and `angular_gain` (spins vs the gyro) with the
   owner watching, tape on all four tyres from the start, no spins on thick
   carpet. Consider gentler spins (teleop/Nav2 max turn rate, smaller recovery

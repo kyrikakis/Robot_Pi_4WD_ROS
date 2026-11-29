@@ -41,6 +41,13 @@ void motors_set_gain(motor_gain_t g, float value);
 #define PWM_TEST_S 15
 void motors_pwm_test(int percent);
 bool motors_get_debug(int16_t output[RAINBOW_NUM_WHEELS], float target[RAINBOW_NUM_WHEELS]);
+// Load since boot, per wheel: time powered (or cut by the stall guard), time at
+// or above the stall guard's high output (RAINBOW_STALL_OUTPUT_PCT, "full power"),
+// time cut by the stall guard, and the number of cuts.
+typedef struct {
+    uint32_t driven_ms, full_ms, cut_ms, cuts;
+} motor_load_t;
+void motors_get_load(motor_load_t load[RAINBOW_NUM_WHEELS]);
 
 // Lidar (MS200): 360 one-degree bins, refreshed once per revolution.
 #define LIDAR_POINTS 360

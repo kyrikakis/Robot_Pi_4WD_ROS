@@ -68,7 +68,7 @@ Rainbow's ROS 2 packages live in `src/`:
 |---|---|
 | `rainbow_description` | URDF of the robot: chassis, sensors and the pan/tilt head |
 | `rainbow_bringup` | Launch files and all configuration (EKF, BNO055, SLAM, Nav2) |
-| `rainbow_drivers` | Head, eyes, ToF depth camera, velocity watchdog, lidar power, sleep (power manager), IP publisher, Nav2 plan for Foxglove (`/plan_viz`) |
+| `rainbow_drivers` | Head, eyes, ToF depth camera, velocity watchdog, lidar power, sleep (power manager), motor load log, IP publisher, Nav2 plan for Foxglove (`/plan_viz`) |
 | `rainbow_voice` | Text to speech; the ears: wake word, utterances, local commands on the ReSpeaker Lite |
 | `rainbow_brain` | Local brain ([design](docs/brain.md)): skills (go to a place, turn, drive, stop), named places on the map, memory, photos and faces, greeting people, head tracking, pick-up and low-battery modes, the link to the Mac agent |
 | `rainbow_web` | Phone remote: a web page served from the robot (camera, map, places, joysticks) |

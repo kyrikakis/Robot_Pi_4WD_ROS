@@ -3,7 +3,8 @@
 The ESP runs the motors, servos, lidar, IMU, odometry and battery reading.
 lidar_power (rainbow_drivers) turns the lidar on while something needs /scan
 (the ToF follows it); power_manager (rainbow_drivers) puts Nav2 and the Hailo
-to sleep after 5 min without interaction.
+to sleep after 5 min without interaction; motor_load (rainbow_drivers) keeps
+how long each wheel ran at full power (/data/rainbow/motor_load.yaml).
 
 Run as its own supervisor program (rainbow_microros), so restarting the base
 does not drop the ESP. Our firmware (firmware/) reconnects by itself within
@@ -46,6 +47,14 @@ def generate_launch_description():
             package='rainbow_drivers',
             executable='power_manager',
             name='power_manager',
+            respawn=True,
+            respawn_delay=5.0,
+        ),
+        # Each wheel's time driven, at full power and cut by the ESP's stall guard
+        Node(
+            package='rainbow_drivers',
+            executable='motor_load',
+            name='motor_load',
             respawn=True,
             respawn_delay=5.0,
         ),
