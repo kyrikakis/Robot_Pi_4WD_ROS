@@ -100,6 +100,7 @@ from nav_msgs.msg import Odometry
 from rainbow_brain.battery import BatteryMonitor
 from rainbow_brain.commands import parse, phrases
 from rainbow_brain.faces import save_outcome
+from rainbow_brain.goal_client import GoalClient
 from rainbow_brain.greeting import Attention
 from rainbow_brain.lift import LIFT_PHRASES, LiftDetector, pick_phrase, PUT_DOWN_PHRASES
 from rainbow_brain.link import LinkServer, load_token
@@ -351,9 +352,11 @@ class BrainNode(Node):
         self.current = None
 
         g = {'callback_group': self.group}
-        self.nav_client = ActionClient(self, NavigateToPose, 'navigate_to_pose', **g)
-        self.spin_client = ActionClient(self, Spin, 'spin', **g)
-        self.drive_client = ActionClient(self, DriveOnHeading, 'drive_on_heading', **g)
+        # Nav2's actions over their services only: an ActionClient decodes every
+        # feedback message of every goal (navigate_to_pose: 100 a second), see goal_client
+        self.nav_client = GoalClient(self, NavigateToPose, 'navigate_to_pose', **g)
+        self.spin_client = GoalClient(self, Spin, 'spin', **g)
+        self.drive_client = GoalClient(self, DriveOnHeading, 'drive_on_heading', **g)
         self.head_client = ActionClient(self, MoveHead, '/head/move', **g)
         self.track_client = self.create_client(Track, '/tracker/start', **g)
         self.untrack_client = self.create_client(Trigger, '/tracker/stop', **g)
@@ -751,6 +754,8 @@ class BrainNode(Node):
                 previous['nav'].cancel_goal_async()
         self.state_changed()
         try:
+            # GoalClient gets no feedback: our actions' progress relays stay silent
+            # (nothing read them: neither the agent nor the web page)
             nav = await client.send_goal_async(goal, feedback_callback=feedback)
             if not nav.accepted:
                 return False, 'navigation refused the goal'
