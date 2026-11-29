@@ -52,11 +52,13 @@ controller_server:
     use_realtime_priority: false
 
     # Was 0.5 m in 10 s: in a small room the robot often turns and creeps
-    # for longer than that, which Nav2 read as "stuck".
+    # for longer than that, which Nav2 read as "stuck". 15 s (2026-11-29: 10)
+    # left it pushing at a stuck spot for 15 s before every recovery; the
+    # recoveries are short now (nudge, small spins)
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
       required_movement_radius: 0.15
-      movement_time_allowance: 15.0
+      movement_time_allowance: 10.0
     general_goal_checker:
       plugin: "nav2_controller::SimpleGoalChecker"
       stateful: True
@@ -71,7 +73,10 @@ controller_server:
     # heading; commands reach the robot ~0.3 s late, so the gain stays low.
     FollowPath:
       plugin: "nav2_graceful_controller::GracefulController"
-      transform_tolerance: 0.2
+      # map -> odom age it accepts. 0.2 aborted whole goals (TF_ERROR, no recovery)
+      # when AMCL fell ~0.7 s behind on the busy Pi (2026-11-29); control itself
+      # runs in odom, so an older map -> odom only shifts the path a little
+      transform_tolerance: 1.0
       # Steers towards a point on the path this far ahead
       min_lookahead: 0.25
       max_lookahead: 0.8
@@ -87,9 +92,11 @@ controller_server:
       v_linear_min: 0.05
       v_linear_max: 0.40        # was 0.32; faster in the open
       v_angular_max: 0.8        # was 1.0; slower turns bend the lidar scans less
-      # The motors do not move below ~0.15-0.2 rad/s; keeps the last bit of a
-      # turn from stalling
-      v_angular_min_in_place: 0.25
+      # Slowest turn in place. 0.25 stalled: on the rugs turns below ~0.5 rad/s
+      # do not move the robot at all (recorded 2026-11-29: 0.43 rad/s commanded
+      # for 15 s, no rotation; 0.6+ turned); the yaw tolerance (0.25 rad) absorbs
+      # the small overshoot
+      v_angular_min_in_place: 0.6
       slowdown_radius: 0.3      # slow down only close to the goal (was 0.5)
       # Turn in place only while the path is more than ~46 deg off, then drive
       # and finish the turn on the move (0.5 = 29 deg stopped at every corner)
