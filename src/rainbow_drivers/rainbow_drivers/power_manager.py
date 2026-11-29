@@ -27,6 +27,8 @@ check_period_s that Nav2 and the Hailo program are still off (a restart of
 either turns them on again) and turns them off again.
 
 Publishes: /power/state (std_msgs/String, latched): awake, sleeping, asleep, waking.
+Service:   /power/sleep (std_srvs/Trigger): sleep now, without waiting for
+           sleep_after_s (any interaction still wakes it, the page's camera view too).
 
 Parameters:
   sleep_after_s      300.0
@@ -52,6 +54,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, Empty, String
+from std_srvs.srv import Trigger
 
 
 def read(path):
@@ -113,6 +116,7 @@ class PowerManager(Node):
         self.create_subscription(String, '/power/interaction',
                                  lambda m: self.touch(m.data or 'interaction'), 10)
         self.create_subscription(PoseStamped, '/goal_pose', self.on_goal, 10)
+        self.create_service(Trigger, '/power/sleep', self.on_sleep_request)
 
         self.lock = threading.Lock()
         self.last_interaction = time.monotonic()
@@ -122,6 +126,7 @@ class PowerManager(Node):
         self.state = None
         self.slept_at = 0.0
         self.turned_off = set()     # what this node turned off: 'nav2', 'hailo'
+        self.sleep_requested = False
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
@@ -137,6 +142,15 @@ class PowerManager(Node):
             self.sensors_active = msg.data
         if msg.data:
             self.touch('activity')
+
+    def on_sleep_request(self, _request, response):
+        with self.lock:
+            state = self.state
+            if state == 'awake':
+                self.sleep_requested = True
+        response.success = state == 'awake'
+        response.message = 'going to sleep' if response.success else f'not awake ({state})'
+        return response
 
     def on_goal(self, msg):
         with self.lock:
@@ -168,10 +182,13 @@ class PowerManager(Node):
             with self.lock:
                 state, last, source = self.state, self.last_interaction, self.last_source
                 active = self.sensors_active
-            if active:
+                requested, self.sleep_requested = self.sleep_requested, False
+            if active and not requested:
                 self.touch('activity')
                 last = time.monotonic()
-            if state == 'awake' and should_sleep(now, last, self.sleep_after):
+            if state == 'awake' and (requested or should_sleep(now, last, self.sleep_after)):
+                if requested:
+                    self.get_logger().info('sleep requested (/power/sleep)')
                 self.go_to_sleep()
                 next_check = time.monotonic() + self.check_period
             elif state == 'asleep' and last > self.slept_at:
