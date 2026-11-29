@@ -50,6 +50,13 @@ face_seen events, and a face it does not know, steadily in view for unknown_afte
 seconds, a face_unknown event (the agent then asks the name); remember_face and
 forget_face ask the Hailo node to save or delete a face.
 set_pose_estimate publishes /initialpose for AMCL (startup localization).
+Quiet (off unless switched on; saved in <data_dir>/settings.json): the robot says
+nothing on its own, not even the low-battery warning or a call for help; it still
+answers for answer_window_s (30 s) after the wake word or an utterance, and the
+agent's replies to people (link say with answer true). Switched with /brain/set_quiet
+(std_srvs/SetBool; the phone page's button), "be quiet" / "you can talk" and the
+agent's set_quiet skill. The phone page's Say box calls /speech/say itself: it
+always speaks.
 Greeting people (rainbow_brain.greeting, on unless switched off with the
 greet_people skill; saved in <data_dir>/settings.json): someone in view (a person
 or a face) for a second while the robot is idle gets one look: the tracker
@@ -127,7 +134,7 @@ from rclpy.task import Future
 from rclpy.time import Time
 from sensor_msgs.msg import CompressedImage, Imu, LaserScan
 from std_msgs.msg import Bool, Empty, String, UInt16
-from std_srvs.srv import Empty as EmptySrv, Trigger
+from std_srvs.srv import Empty as EmptySrv, SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
 from visualization_msgs.msg import Marker, MarkerArray
@@ -228,6 +235,10 @@ class BrainNode(Node):
         self.greet_talk_s = self.declare_parameter('greet_talk_s', 45.0).value
         self.settings_path = os.path.join(self.data_dir, 'settings.json')
         self.greet = self.load_settings().get('greet_people', True)
+        # Quiet: speak only to answer (see the module docstring)
+        self.quiet = bool(self.load_settings().get('quiet', False))
+        self.answer_window = self.declare_parameter('answer_window_s', 30.0).value
+        self.last_asked = -1e9          # the wake word or an utterance (monotonic s)
         # "Look around": localize_turns full turns in one go, then again if AMCL is not
         # sure yet, at most localize_rounds times
         self.localize_turns = self.declare_parameter('localize_turns', 4).value
@@ -324,7 +335,7 @@ class BrainNode(Node):
                                  callback_group=self.group)
         self.create_subscription(Bool, '/sensors/active', self.on_sensors_active, LATCHED,
                                  callback_group=self.group)
-        self.create_subscription(Empty, '/voice/wake', lambda _m: self.busy(), 10,
+        self.create_subscription(Empty, '/voice/wake', self.on_wake, 10,
                                  callback_group=self.group)
         self.create_timer(5.0, self.check_idle_sleep, callback_group=self.group)
         self.pick = None
@@ -401,6 +412,7 @@ class BrainNode(Node):
         ]
 
         self.create_service(Trigger, '~/stop', self.on_stop, **g)
+        self.create_service(SetBool, '~/set_quiet', self.on_set_quiet, **g)
         self.create_service(WhereAmI, '~/where_am_i', self.on_where_am_i, **g)
         self.create_service(GetState, '~/get_state', self.on_get_state, **g)
         self.create_service(SavePlace, '/places/save', self.on_save_place, **g)
@@ -460,7 +472,7 @@ class BrainNode(Node):
             nav2_ready=self.nav_client.server_is_ready(),
             speech_ready=self.say_client.service_is_ready(),
             faces_ready=self.save_face_client.service_is_ready(),
-            places=len(s['places']), last_event=self.last_event,
+            places=len(s['places']), quiet=self.quiet, last_event=self.last_event,
             last_command=self.last_command, uptime=time.monotonic() - self.started)
         msg.stamp = self.get_clock().now().to_msg()
         if self.localizing:
@@ -759,6 +771,7 @@ class BrainNode(Node):
                'battery_low': self.low_battery,
                'lifted': self.lifted,
                'greeting_people': self.greet,
+               'quiet': self.quiet,
                'activity': current['label'] if current else 'idle', 'places': names}
         if self.tracking:
             out['head_following'] = self.tracking
@@ -903,8 +916,13 @@ class BrainNode(Node):
                 client.call_async(CancelGoal.Request())
         self.get_logger().info('stop: cancelled all Nav2 goals')
 
-    def say(self, text):
+    def say(self, text, answer=False):
+        """Speak; while quiet only an answer (or within answer_window of being asked)."""
         if not text:
+            return
+        if self.quiet and not answer and \
+                time.monotonic() - self.last_asked > self.answer_window:
+            self.get_logger().info(f'quiet, not saying: {text}')
             return
         self.get_logger().info(f'say: {text}')
         if self.say_client.service_is_ready():
@@ -1038,18 +1056,33 @@ class BrainNode(Node):
         except (OSError, ValueError):
             return {}
 
-    def set_greet(self, enabled):
-        self.greet = bool(enabled)
-        if self.greet:
-            self.attention.rearm()      # look at whoever is here now, not only newcomers
+    def save_setting(self, key, value):
         settings = self.load_settings()
-        settings['greet_people'] = self.greet
+        settings[key] = value
         try:
             os.makedirs(self.data_dir, exist_ok=True)
             with open(self.settings_path, 'w') as f:
                 json.dump(settings, f)
         except OSError as e:
             self.get_logger().error(f'could not save {self.settings_path}: {e}')
+
+    def set_quiet(self, enabled):
+        self.quiet = bool(enabled)
+        self.save_setting('quiet', self.quiet)
+        self.get_logger().info(f'quiet: {"on" if self.quiet else "off"}')
+        self.state_changed()
+
+    def on_set_quiet(self, request, response):
+        self.set_quiet(request.data)
+        response.success = True
+        response.message = 'quiet: I only answer when asked' if self.quiet else 'talking again'
+        return response
+
+    def set_greet(self, enabled):
+        self.greet = bool(enabled)
+        if self.greet:
+            self.attention.rearm()      # look at whoever is here now, not only newcomers
+        self.save_setting('greet_people', self.greet)
         if not self.greet and self.attention.attending:
             self.attention.release()
             self.stop_tracking()
@@ -1262,8 +1295,13 @@ class BrainNode(Node):
         self.stop()
         self.emit({'kind': 'stopped_by_voice'})
 
+    def on_wake(self, _msg):
+        self.busy()
+        self.last_asked = time.monotonic()
+
     def on_utterance(self, msg):
         self.busy()
+        self.last_asked = time.monotonic()
         command = None
         # An answer to the agent's question goes to the agent: Vosk squeezes anything
         # into its few phrases ("Stefanos", the answer to "what is your name?", came out
@@ -1356,6 +1394,14 @@ class BrainNode(Node):
             else:
                 done = 'did not sleep: the power manager is not running'
                 self.say("I can't sleep right now.")
+        elif command['action'] == 'quiet':
+            self.set_quiet(True)
+            done = 'switched quiet mode on: I only speak when someone talks to me'
+            self.say("Okay, I'll be quiet.")
+        elif command['action'] == 'talk':
+            self.set_quiet(False)
+            done = 'switched quiet mode off'
+            self.say('Okay, I can talk again.')
         elif command['action'] == 'watch_me':
             self.release_attention()        # asked for: not ended by the greeting's timer
             self.executor.create_task(self.track, 'face')
@@ -1552,8 +1598,8 @@ class LinkHandler:
         s.pop('ok', None)
         return s
 
-    def say(self, text):
-        self.node.executor.create_task(self.node.say, text)
+    def say(self, text, answer=False):
+        self.node.executor.create_task(self.node.say, text, answer)
 
     async def call(self, skill, args):
         handler = getattr(self, f'skill_{skill}', None)
@@ -1695,6 +1741,11 @@ class LinkHandler:
             return {'ok': False, 'message': 'cannot sleep: the power manager is not running'}
         return {'ok': True, 'message': 'going to sleep: navigation and the camera are off '
                 'until someone talks to me, calls a skill or uses the phone page'}
+
+    def skill_set_quiet(self, enabled):
+        self.node.set_quiet(enabled in (True, 'true', 'True', 1))
+        return {'ok': True, 'message': 'quiet: I will only speak when someone talks to me'
+                if self.node.quiet else 'I can talk on my own again'}
 
     def skill_greet_people(self, enabled):
         self.node.set_greet(enabled in (True, 'true', 'True', 1))

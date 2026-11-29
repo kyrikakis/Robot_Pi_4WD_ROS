@@ -206,10 +206,12 @@ class Conversation:
             self.last_turn = time.monotonic()
 
     async def robot_event(self, event):
-        """An event from the robot. Returns a reply to speak, or None."""
+        """An event from the robot. Returns a reply to speak, or None (always in quiet mode)."""
         note = describe_event(event)
         spoken = event.get('kind') in SPOKEN_EVENTS or (
             event.get('kind') == 'face_seen' and event.get('greet'))
+        if getattr(self.robot, 'quiet', False):
+            spoken = False          # quiet: say nothing unless someone talks to us
         if not spoken:
             self.pending_events.append(note)
             return None

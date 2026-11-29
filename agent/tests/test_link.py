@@ -36,8 +36,8 @@ class FakeBrain:
             raise RuntimeError('broken skill')
         return {'ok': True, 'skill': skill, 'args': args}
 
-    def say(self, text):
-        self.said.append(text)
+    def say(self, text, answer=False):
+        self.said.append((text, answer))
         self.changed.set()
 
     def on_connected(self, connected):
@@ -106,7 +106,8 @@ def test_call_say_state_and_events(server):
         boom = await robot.call('boom', {})
         assert not boom['ok'] and 'broken skill' in boom['message']
         await robot.say('Hello!')
-        assert await until(lambda: brain.said == ['Hello!'])
+        await robot.say('Yes.', answer=True)
+        assert await until(lambda: brain.said == [('Hello!', False), ('Yes.', True)])
         assert await until(lambda: 'kitchen, sofa' in robot.snapshot())
         link.send_event({'kind': 'arrived', 'place': 'kitchen'})
         event = await asyncio.wait_for(robot.events.get(), 2.0)

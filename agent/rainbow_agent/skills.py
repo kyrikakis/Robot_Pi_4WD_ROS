@@ -94,6 +94,12 @@ TOOLS = [
           '"stop greeting people", "leave me alone", "don\'t look at everyone": false; '
           '"you can greet people again": true. ("stop watching" is stop_tracking.)',
           {'enabled': {'type': 'boolean'}}, ['enabled']),
+    _tool('set_quiet',
+          'Quiet mode: when true you say nothing on your own (no greetings, no warnings, '
+          'no calls for help) and only answer when someone talks to you. "be quiet", '
+          '"shush", "stop talking", "silent mode": true; "you can talk again": false. '
+          'Not for "stop" (moving) or "go to sleep".',
+          {'enabled': {'type': 'boolean'}}, ['enabled']),
     _tool('forget_face',
           'Forget the face saved under a name.',
           {'name': _TEXT}, ['name']),

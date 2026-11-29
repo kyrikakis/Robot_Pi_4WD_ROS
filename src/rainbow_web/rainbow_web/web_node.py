@@ -88,7 +88,7 @@ from rclpy.qos import (DurabilityPolicy, qos_profile_sensor_data, QoSProfile,
 from rclpy.time import Time
 from sensor_msgs.msg import CompressedImage, LaserScan, PointCloud2, Temperature
 from std_msgs.msg import Bool, String
-from std_srvs.srv import Empty, Trigger
+from std_srvs.srv import Empty, SetBool, Trigger
 import tf2_ros
 from visualization_msgs.msg import MarkerArray
 import websockets
@@ -176,6 +176,7 @@ class WebNode(Node):
         self.srv = {
             'stop': self.create_client(Trigger, '/brain/stop'),
             'sleep': self.create_client(Trigger, '/power/sleep'),
+            'quiet': self.create_client(SetBool, '/brain/set_quiet'),
             'relocalize': self.create_client(Empty, '/reinitialize_global_localization'),
             'head_center': self.create_client(Trigger, '/head/center'),
             'head_pose': self.create_client(SetHeadPose, '/head/set_pose'),
@@ -328,7 +329,7 @@ class WebNode(Node):
             'battery_age': round(msg.battery_age, 1), 'scan_age': round(msg.scan_age, 1),
             'odom_age': round(msg.odom_age, 1),
             'nav2': msg.nav2_ready, 'speech': msg.speech_ready, 'faces': msg.faces_ready,
-            'places': msg.places, 'last_event': msg.last_event,
+            'places': msg.places, 'quiet': msg.quiet, 'last_event': msg.last_event,
             'last_command': msg.last_command, 'uptime': round(msg.uptime),
             'agent': {k: getattr(a, k) for k in a.get_fields_and_field_types()
                       if isinstance(getattr(a, k), (bool, int, float, str))},
@@ -932,6 +933,9 @@ class Server:
             return res.success, res.message
         if op == 'sleep':
             res = await self.ros_call('sleep', Trigger.Request())
+            return res.success, res.message
+        if op == 'quiet':
+            res = await self.ros_call('quiet', SetBool.Request(data=bool(args.get('on'))))
             return res.success, res.message
         if op == 'relocalize':
             await self.ros_call('relocalize', Empty.Request())

@@ -151,11 +151,11 @@ async def chat(cfg, real=False):
         if not await robot.wait_connected(10.0):
             print('could not reach the robot yet; still trying in the background')
 
-    async def speak(reply):
+    async def speak(reply, answer=True):
         print(f'{BOLD}rainbow>{RESET} {reply}', end='')
         status.log('info', f'rainbow> {reply}')
         if real:
-            await robot.say(reply)
+            await robot.say(reply, answer=answer)
 
     whisper = None
 
@@ -167,7 +167,7 @@ async def chat(cfg, real=False):
             note('robot event', event)
             reply = await conversation.robot_event(event)
             if reply:
-                await speak(reply)
+                await speak(reply, answer=False)
                 print()
             print('you> ', end='', flush=True)
 
@@ -222,11 +222,11 @@ async def run_agent(cfg):
     await robot.start()
     print('agent running; Ctrl-C to stop')
 
-    async def reply_with(reply, seconds=None):
+    async def reply_with(reply, seconds=None, answer=False):
         took = '' if seconds is None else f'  {DIM}({seconds:.1f} s){RESET}'
         print(f'{BOLD}rainbow>{RESET} {reply}{took}')
         status.log('info', f'rainbow> {reply}')
-        await robot.say(reply)
+        await robot.say(reply, answer=answer)
 
     async def events():
         while True:
@@ -263,7 +263,7 @@ async def run_agent(cfg):
             status.log('info', f'you> {text} (heard in {seconds:.2f} s)')
             start = time.monotonic()
             reply = await conversation.user_says(text)
-            await reply_with(reply, time.monotonic() - start)
+            await reply_with(reply, time.monotonic() - start, answer=True)
 
     try:
         await asyncio.gather(events(), utterances(), idle_sessions(conversation),

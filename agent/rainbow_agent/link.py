@@ -141,10 +141,17 @@ class LinkRobot:
         finally:
             self._pending.pop(call_id, None)
 
-    async def say(self, text):
+    async def say(self, text, answer=False):
+        """Speak; answer: a reply to a person (spoken even in quiet mode)."""
         if self._ws is not None and text:
             with contextlib.suppress(websockets.ConnectionClosed):
-                await self._ws.send(json.dumps({'type': 'say', 'text': text}))
+                await self._ws.send(json.dumps({'type': 'say', 'text': text,
+                                                'answer': bool(answer)}))
+
+    @property
+    def quiet(self):
+        """Quiet mode: the robot speaks only to answer someone."""
+        return bool(self.state.get('quiet'))
 
     def report(self, status):
         """Send what the agent is doing (changed AgentStatus fields); kept for reconnects."""
@@ -173,6 +180,8 @@ class LinkRobot:
             parts.append(f"Battery {s['battery_volts']:.1f} V.")
         if s.get('greeting_people') is False:
             parts.append('Greeting people is off.')
+        if s.get('quiet'):
+            parts.append('Quiet mode is on: you only speak when someone talks to you.')
         if s.get('battery_low'):
             parts.append('Battery empty: everything is paused and you cannot drive until '
                          'you are charged.')

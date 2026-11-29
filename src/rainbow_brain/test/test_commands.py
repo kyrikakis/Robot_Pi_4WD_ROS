@@ -29,3 +29,9 @@ def test_sleep():
     assert parse('Good night', PLACES) == {'action': 'sleep'}
     assert 'go to sleep' in phrases(PLACES)
     assert parse('go to sleep', PLACES + ['sleep']) == {'action': 'sleep'}
+
+
+def test_quiet():
+    assert parse('be quiet', PLACES) == {'action': 'quiet'}
+    assert parse('You can talk again', PLACES) == {'action': 'talk'}
+    assert 'be quiet' in phrases(PLACES) and 'you can talk' in phrases(PLACES)

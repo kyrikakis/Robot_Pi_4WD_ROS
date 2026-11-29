@@ -1109,6 +1109,11 @@ function renderStatus() {
     let act = s.activity && s.activity !== 'idle' ? s.activity : '';
     if (state.tracker && state.tracker.active) act = (act ? act + ' · ' : '') + `following ${state.tracker.target}`;
     $('#activity').textContent = act;
+    const q = $('#btn-quiet');
+    q.textContent = s.quiet ? '🤫' : '🗣️';
+    q.classList.toggle('on', !!s.quiet);
+    q.title = s.quiet ? 'Quiet: speaks only when someone talks to it. Tap to let it talk'
+      : 'Talks on its own. Tap for quiet: speaks only when someone talks to it';
   }
   if (f.temperature !== undefined || f.cpu !== undefined) {
     // one chip for the Pi: CPU load and temperature, coloured by the worse of the two
@@ -1490,6 +1495,10 @@ function setup() {
         setCameraOn(true, false);
       }
     });
+  });
+  // Quiet mode (the brain's /brain/set_quiet); the button follows /brain/status
+  $('#btn-quiet').addEventListener('click', () => {
+    call('quiet', { on: !(state.status && state.status.quiet) });
   });
   $('#pip-on').checked = state.pip;
   $('#pip-on').addEventListener('change', (e) => {
