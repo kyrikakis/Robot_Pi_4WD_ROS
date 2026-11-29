@@ -65,9 +65,11 @@ def generate_launch_description():
                                parameters=[params_file]),
             ],
         ),
-        # Holds AMCL's last map -> odom while the lidar idles (AMCL's tolerance)
+        # Holds AMCL's last map -> odom while the lidar idles (AMCL's tolerance). 4 Hz,
+        # not 10: stamped 0.5 s ahead, the newest is always >= 0.25 s in the future, and
+        # every /tf message is decoded by ~12 Nav2 TF listeners (2026-11-29)
         Node(package='rainbow_drivers', executable='map_tf_keeper', name='map_tf_keeper',
-             parameters=[{'transform_tolerance_s': 0.5}], output='screen'),
+             parameters=[{'transform_tolerance_s': 0.5, 'rate_hz': 4.0}], output='screen'),
         # The last saved pose once AMCL is active and has the map, else global
         # localization
         Node(package='rainbow_drivers', executable='pose_keeper', name='pose_keeper',
