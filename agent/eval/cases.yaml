@@ -133,6 +133,18 @@
 - id: greet-again
   say: "You can greet people again."
   expect: [{name: greet_people, args: {enabled: true}}]
+- id: be-quiet
+  say: "Be quiet please."
+  expect: [{name: set_quiet, args: {enabled: true}}]
+  forbid: [sleep, stop]
+- id: talk-again
+  robot: {quiet: true}
+  say: "You can talk again."
+  expect: [{name: set_quiet, args: {enabled: false}}]
+- id: good-night-is-not-quiet
+  say: "Good night Rainbow."
+  expect: [{name: sleep}]
+  forbid: [set_quiet]
 - id: stop-watching-is-not-greeting
   say: "Stop watching me."
   expect: [{name: stop_tracking}]

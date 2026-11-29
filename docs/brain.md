@@ -211,6 +211,8 @@ brain on `/voice/grammar` whenever the places change:
   following" (ends any tracking, centres the head and switches greeting people
   off), "watch for people", "greet people" (switches it on), "watch me" (follows
   the face in front of it)
+- Quiet mode: "be quiet", "quiet mode", "be silent" (on); "you can talk", "you
+  can talk again", "talk again" (off)
 
 One unknown word after a phrase is accepted ("go to the sofa please"); more
 means a longer sentence, which goes to the agent. On test clips nothing that
@@ -238,6 +240,7 @@ The head has `look` (see [Head](#head)).
 | `look(pan_degrees, tilt_degrees)` | Point the head (+ left, + up from straight ahead); returns once it has settled |
 | `track(what)`, `stop_tracking()` | Keep the head on a face, a person (by name) or a detected thing; `track_lost` event when it goes out of view; stopping centres the head |
 | `greet_people(enabled)` | Turn greeting people who come by on or off (saved; on by default) |
+| `set_quiet(enabled)` | Quiet mode (saved; off by default): the robot says nothing on its own, not even the low-battery warning or a call for help, and answers only for 30 s after the wake word or an utterance, plus the agent's replies to people (link `say` with `answer: true`); the agent does not answer events. Also "be quiet" / "you can talk", the phone page's 🤫 button and `/brain/set_quiet` (SetBool). The page's Say box always speaks |
 | `sleep()` | Sleep now (power_manager's `/power/sleep`: Nav2 and the Hailo off until any interaction); also "go to sleep" / "good night" locally, and the brain on its own after 2 min with nothing going on |
 | `remember_face(name)`, `forget_face(name)` | Save the face in view under a name (after the person confirmed it), or delete one |
 | `turn(angle)`, `drive(distance)` | Corner cases: Nav2 Spin / DriveOnHeading (forward only) |

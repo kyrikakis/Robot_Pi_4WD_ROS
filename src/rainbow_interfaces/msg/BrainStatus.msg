@@ -27,6 +27,8 @@ bool nav2_ready
 bool speech_ready
 bool faces_ready
 uint32 places
+# Quiet mode: the robot speaks only to answer someone
+bool quiet
 # The last event for the agent (e.g. "arrived kitchen") and the last local voice command
 string last_event
 string last_command

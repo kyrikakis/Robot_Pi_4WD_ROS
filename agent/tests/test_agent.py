@@ -84,6 +84,15 @@ def test_events_failure_starts_a_turn_others_wait():
     assert reply == "I couldn't reach the balcony."
 
 
+def test_quiet_mode_mutes_event_replies():
+    conv, llm, robot = make(message('Hi!'))
+    robot.quiet = True
+    assert run(conv.robot_event({'kind': 'failed', 'place': 'balcony', 'message': 'x'})) is None
+    assert run(conv.robot_event({'kind': 'face_unknown'})) is None
+    assert llm.requests == []
+    assert run(conv.user_says('hello')) == 'Hi!'     # asked: still answers
+
+
 def test_idle_session_starts_fresh():
     conv, _, _ = make(message('One.'), message('Two.'), session_idle=0.0)
     run(conv.user_says('a'))

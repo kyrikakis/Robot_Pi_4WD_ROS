@@ -59,6 +59,7 @@ class SimRobot:
         self.battery = battery
         self.battery_low = False        # as the brain's low-battery mode
         self.greet = True               # greeting people (the brain's greet_people)
+        self.quiet = False              # quiet mode (the brain's set_quiet)
         self.activity = 'idle'
         self.tracking = ''
         self.faces = {}                 # name -> True; the face in view is 'in_view'
@@ -251,6 +252,11 @@ class SimRobot:
         self.greet = enabled in (True, 'true', 'True', 1)
         return {'ok': True, 'message': 'I will greet people I see' if self.greet
                 else 'I will not turn to people or greet them until you say so'}
+
+    async def _set_quiet(self, enabled):
+        self.quiet = enabled in (True, 'true', 'True', 1)
+        return {'ok': True, 'message': 'quiet: I will only speak when someone talks to me'
+                if self.quiet else 'I can talk on my own again'}
 
     async def _forget_face(self, name):
         name = str(name).strip()

@@ -482,6 +482,11 @@ when new work comes up, add it here.
   Sticks checked on domain 77 with synthetic touches (20 Hz, zeros on release).
   The ESP was unplugged then (no `/dev/ttyUSB*`), so no drive yet. Still to do with
   the owner: a drive on the phone, the head stick's feel, the page on an iPhone.
+- Quiet mode (brain `set_quiet`, built 2026-11-29, tested on the Mac only: agent
+  tests, command parsing): still to see on the robot: the phone's 🤫 button,
+  "be quiet" / "you can talk" recognised by Vosk, greetings and the battery
+  warning silent, answers to a question still spoken. Run the agent eval for
+  the new cases (be-quiet, talk-again, good-night-is-not-quiet).
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo face recognition (with object detection) was re-enabled on 2026-11-25

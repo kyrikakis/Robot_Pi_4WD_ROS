@@ -7,12 +7,13 @@ replaces the old one. Protocol, JSON text messages (docs/brain.md):
   hello {token}                       welcome {robot, map, protocol} | error {message}
   ping                                pong
   call {id, skill, args}              result {id, result}
-  say {text}                          event {event}      state {state}
+  say {text, answer}                  event {event}      state {state}
   status {status}                     utterance {audio (base64 16-bit PCM), rate,
   log {level, text}                              follow_up} or {handled, text, action}
 
 status is what the agent is doing (rainbow_interfaces/AgentStatus fields, sent on
 change), log its log lines (level debug, info, warn or error); both are for Foxglove.
+say's answer (optional, false) marks a reply to a person: spoken even in quiet mode.
 
 The agent must say hello with the right token first, then ping at least every
 heartbeat_timeout seconds; otherwise it is dropped and the brain goes back to
@@ -21,7 +22,7 @@ few) and sent as one link_restored event when an agent connects again.
 
 The brain plugs in through a handler object with:
   async call(skill, args) -> dict    run a skill (on the link's loop)
-  say(text)                          speak
+  say(text, answer)                  speak (answer: a reply to a person)
   on_connected(connected: bool)      the mode changed
   state() -> dict                    the state to push
   on_agent_status(status: dict)      the agent's status
@@ -180,7 +181,7 @@ class LinkServer:
         if kind == 'ping':
             await self._send(ws, {'type': 'pong'})
         elif kind == 'say':
-            self.handler.say(str(msg.get('text', '')))
+            self.handler.say(str(msg.get('text', '')), msg.get('answer') is True)
         elif kind == 'call':
             asyncio.ensure_future(self._call(ws, msg))
         elif kind == 'status' and isinstance(msg.get('status'), dict):
