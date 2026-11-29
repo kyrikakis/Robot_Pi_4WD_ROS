@@ -54,7 +54,6 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, Empty, String
 
 
-
 def read(path):
     try:
         with open(path, 'rb') as f:
