@@ -28,7 +28,10 @@ publishes `/odom_raw`, `/scan` in `laser_frame`, `/imu` in `imu_frame` (our
 firmware: off by default, build option `RAINBOW_PUBLISH_IMU`), and
 `/battery` (UInt16, volts x 10, 1 Hz; the owner's pack runs ~6.9-8.0 V). The ESP's IMU is mounted wrongly and
 unused; the EKF fuses `/odom_raw` with the BNO055 (`/bno055/imu`, `imu2_frame`).
-Our firmware adds `/esp_firmware` (latched version string), `servo_goal`
+Our firmware adds `/esp_firmware` (latched version string), `/wheels`
+(Int32MultiArray, best effort, only while driving: per wheel M1..M4 the encoder
+count, PID output (+-200 = full power) and target; `odom_raw` averages each side,
+which hides a dead wheel), `servo_goal`
 (`rainbow_esp_msgs/HeadServoGoal`: the head node's moves, run on the ESP; the
 package is compiled into micro-ROS by `firmware/build.sh`), the
 `lidar/enable` service (SetBool: MS200 standby / run; standby stops its motor)
@@ -236,11 +239,8 @@ The code you edit is the code the robot runs. Lessons learned:
   (republished by `plan_viz`), not `/plan`.
 - Turning: commands reach the gyro ~0.3 s late (recorded) and the robot turns
   at ~90% of the commanded rate (65 mm wheels, motor PID 3.0/0.6). On
-  2026-11-29 it turned at only ~20-30% (gyro vs command, hallway carpet, spins
-  at 1.0 rad/s; 0.6 rad/s did not turn at all), and arcs to the left came out
-  nearly straight: in spins the wheels' own counts show the left side moving
-  and the right side hardly at all, in both directions (straight driving is
-  fine). See Open work. The velocity
+  2026-11-29 it turned at only ~20-30% and arcs to the left came out nearly
+  straight: M4 (right rear) does not drive (see Open work). The velocity
   watchdog multiplies turn rate by `angular_gain` 1.1. The controller is Nav2's graceful controller: it turns
   in place with speed proportional to the angle left
   (`rotation_scaling_factor` 0.6), so it slows into the heading. `beta` 0.1
@@ -288,7 +288,13 @@ The code you edit is the code the robot runs. Lessons learned:
 - Frames and IMU are verified: base_footprint -> base_link is a fixed joint, so
   mixing them across configs is fine; the BNO055 remap (P2) is right on all axes.
   Wheel odometry over-reports rotation ~16% (skid-steer slip); the EKF takes
-  only forward/sideways speed from the wheels, yaw and yaw rate from the BNO055.
+  only forward/sideways speed from the wheels and only the yaw rate (gyro) from
+  the BNO055, with no rejection threshold on it. Not the BNO055's absolute yaw:
+  its NDOF fusion follows the magnetometer, which the motors disturb (a spin of
+  +61 deg by the gyro and a lidar scan match read +169 and slid 100 deg more
+  after the stop, 2026-11-29); AMCL followed it and was lost. Since then AMCL
+  matches the gyro and scan match within 1-3 deg in spins. Roll and pitch (ToF
+  levelling, lift) come from gravity and are fine.
 - Wheel slip (rugs grip the robot, wheels keep turning) fuses or rotates rooms
   in the SLAM map. A lidar-vs-wheels "slip guard" was tried and dropped: its
   crude lidar estimate zeroed real motion and broke the map in straight lines.
@@ -368,17 +374,29 @@ git config core.sshCommand "ssh -i ~/.ssh/id_ed25519_personal.pub -o IdentitiesO
 Keep this list current: when an item is done, remove it in the same commit;
 when new work comes up, add it here.
 
-- Weak turning (found 2026-11-29 in a navigation test): spins at 1.0 rad/s
-  turned 20-30 % of the command, the right wheels barely moved in spins (left
-  ones did), and Nav2's left arcs ran straight (it drove into a parcel box in
-  the hall). Check with the owner: the PVC tape on the right tyres (worn off?),
-  hair or fluff in the right wheels, the right motors and their connectors. Then
-  re-run the navigation test (place to place) to see the goal and recovery
+- M4 (right rear wheel) does not drive (found 2026-11-29 with `/wheels`): in
+  every move its encoder reads 0 while its PID sits at full power (+-200); on
+  straight runs M3 needs ~2x the left wheels' PWM to hold speed (it drags M4) and
+  in spins M3 stalls too, so the robot pivots on its right side (spins 15-30 %
+  of the command, right spins ~0, left arcs straight) and the right side of
+  `odom_raw` reads half (EKF forward speed ~25 % low). Motor code and pins are
+  unchanged since 11-27, when M4 worked: hardware. Check with the owner: M4's
+  6-pin cable at the board and at the motor (motor and encoder share it; a zero
+  count with no noise fits a loose plug), the wheel binding (PVC tape rubbing
+  the chassis since 11-28?), the gearbox. A stalled motor at full power heats:
+  until it is fixed, avoid long drives. Then re-run `angular_gain` (spins vs the
+  gyro) and the navigation test (place to place) to see the goal and recovery
   changes of 2026-11-29 work end to end: they are deployed but were not seen
   finishing a goal because of this. Turns in place are commanded at least
   0.6 rad/s now (`v_angular_min_in_place`). AMCL fell ~0.7 s behind while
   driving (controller `transform_tolerance` 1.0 s now): check its CPU
   (`max_particles` 5000).
+- Velocity watchdog `track_width` 0.12 vs the firmware's effective track 0.23
+  (`RAINBOW_HALF_TRACK_MM` 115): its tight-arc rule (`min_inner_ratio` 0.15)
+  switches to a turn in place at w/v > 12.3, where the ESP already runs the
+  inner wheels backwards at 0.41 v (inner wheels stop at w/v = 8.7). Tuned by
+  eye with 0.12, so do not just change it: with M4 fixed, watch Nav2's curves
+  with the owner and set track_width 0.23 with a matching ratio.
 
 - Drive test with the ESP on (teleop, head directions, lidar/odometry, Nav2
   in a small room). The image rebuild of the refactor is done.
