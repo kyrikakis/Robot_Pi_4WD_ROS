@@ -1,6 +1,6 @@
 // micro-ROS node YB_Car_Node: the ROS contract of the stock Yahboom firmware,
-// plus lidar/enable, the lidar_speed_hz and pid_* parameters, esp_firmware, wheels and servo_goal. See
-// firmware/README.md and firmware/DELTAS.md.
+// plus lidar/enable, the lidar_speed_hz, pwm_test and pid_* parameters, esp_firmware, wheels,
+// motor_load and servo_goal. See firmware/README.md and firmware/DELTAS.md.
 //
 // Connection state machine: wait for the agent (ping), create the entities, spin
 // and ping once a second; three missed pings in a row (or an agent restart) tear
@@ -55,7 +55,7 @@ static rcl_allocator_t s_alloc;
 static rclc_support_t s_support;
 static rcl_node_t s_node;
 static rclc_executor_t s_exec;
-static rcl_publisher_t s_pub_odom, s_pub_scan, s_pub_battery, s_pub_version, s_pub_wheels;
+static rcl_publisher_t s_pub_odom, s_pub_scan, s_pub_battery, s_pub_version, s_pub_wheels, s_pub_load;
 static rcl_subscription_t s_sub_cmd, s_sub_s1, s_sub_s2, s_sub_goal, s_sub_beep;
 static rcl_service_t s_srv_lidar;
 static rclc_parameter_server_t s_params;
@@ -80,6 +80,14 @@ static std_msgs__msg__UInt16 s_battery;
 static std_msgs__msg__Int32MultiArray s_wheels;
 static int32_t s_wheels_data[WHEELS_FIELDS];
 static int64_t s_wheels_active_us;
+// motor_load: per wheel (M1..M4) driven ms, ms at full power, ms cut by the stall
+// guard, and cuts, all since boot; every LOAD_PERIOD_S (motor_load in rainbow_drivers
+// keeps the totals).
+#define LOAD_FIELDS (4 * RAINBOW_NUM_WHEELS)
+#define LOAD_PERIOD_S 5
+static std_msgs__msg__Int32MultiArray s_load;
+static int32_t s_load_data[LOAD_FIELDS];
+static int s_load_ticks;
 static std_msgs__msg__String s_version;
 static geometry_msgs__msg__Twist s_cmd;
 static std_msgs__msg__Int32 s_s1, s_s2;
@@ -120,6 +128,8 @@ static void init_messages(void)
 
     s_wheels.data.data = s_wheels_data;
     s_wheels.data.size = s_wheels.data.capacity = WHEELS_FIELDS;
+    s_load.data.data = s_load_data;
+    s_load.data.size = s_load.data.capacity = LOAD_FIELDS;
 
     set_string(&s_imu.header.frame_id, "imu_frame");
     s_imu.orientation.w = 1.0;
@@ -302,6 +312,18 @@ static void on_battery_timer(rcl_timer_t *timer, int64_t last_call)
 {
     s_battery.data = (uint16_t)lroundf(battery_volts() * 10.0f);
     SOFT(rcl_publish(&s_pub_battery, &s_battery, NULL));
+
+    if (++s_load_ticks < LOAD_PERIOD_S * 1000 / BATTERY_PERIOD_MS) return;
+    s_load_ticks = 0;
+    motor_load_t load[RAINBOW_NUM_WHEELS];
+    motors_get_load(load);
+    for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
+        s_load_data[i] = (int32_t)load[i].driven_ms;
+        s_load_data[RAINBOW_NUM_WHEELS + i] = (int32_t)load[i].full_ms;
+        s_load_data[2 * RAINBOW_NUM_WHEELS + i] = (int32_t)load[i].cut_ms;
+        s_load_data[3 * RAINBOW_NUM_WHEELS + i] = (int32_t)load[i].cuts;
+    }
+    SOFT(rcl_publish(&s_pub_load, &s_load, NULL));
 }
 
 // --- entities ------------------------------------------------------------------
@@ -328,6 +350,8 @@ static bool create_entities(void)
                                    "battery"));
     OK(rclc_publisher_init_best_effort(&s_pub_wheels, &s_node,
                                        ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int32MultiArray), "wheels"));
+    OK(rclc_publisher_init_best_effort(&s_pub_load, &s_node,
+                                       ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int32MultiArray), "motor_load"));
     rmw_qos_profile_t latched = rmw_qos_profile_default;
     latched.durability = RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL;
     latched.depth = 1;
@@ -429,6 +453,7 @@ static void destroy_entities(void)
     SOFT(rcl_publisher_fini(&s_pub_battery, &s_node));
     SOFT(rcl_publisher_fini(&s_pub_version, &s_node));
     SOFT(rcl_publisher_fini(&s_pub_wheels, &s_node));
+    SOFT(rcl_publisher_fini(&s_pub_load, &s_node));
     SOFT(rcl_node_fini(&s_node));
     SOFT(rclc_support_fini(&s_support));
 }
