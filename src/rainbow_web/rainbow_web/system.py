@@ -132,7 +132,7 @@ def executable(cmdline):
 
 
 def process_label(cmdline):
-    """A process's name for the System tab: its ROS node name, else its executable."""
+    """Name a process for the System tab: its ROS node name, else its executable."""
     args = [a for a in cmdline.split('\0') if a]
     for i, a in enumerate(args):
         if a.startswith('__node:=') and i > 0 and args[i - 1] == '-r':
