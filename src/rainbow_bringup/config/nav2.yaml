@@ -34,6 +34,8 @@ bt_navigator:
     error_code_names:
       - compute_path_error_code
       - follow_path_error_code
+    # The tree's GoalReached: no re-planning this close to the goal (see the tree)
+    goal_reached_tol: 0.4
 
 controller_server:
   ros__parameters:
