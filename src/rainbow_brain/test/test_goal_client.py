@@ -9,7 +9,7 @@ import pytest
 os.environ['ROS_DOMAIN_ID'] = '77'      # never the robot's Nav2 (domain 20)
 rclpy = pytest.importorskip('rclpy')
 
-from action_msgs.msg import GoalStatus  # noqa: E402
+from action_msgs.msg import GoalStatus  # noqa: E402, I100
 from nav2_msgs.action import NavigateToPose  # noqa: E402
 from rainbow_brain.goal_client import GoalClient  # noqa: E402
 from rclpy.action import ActionServer, CancelResponse  # noqa: E402
@@ -20,7 +20,7 @@ ACTION = 'test_goal_client/navigate_to_pose'
 
 
 def execute(goal_handle):
-    """x 1: succeed, x 2: abort, x 3: run (with feedback) until cancelled."""
+    """Succeed for x 1, abort for x 2, run (with feedback) until cancelled for x 3."""
     x = goal_handle.request.pose.pose.position.x
     result = NavigateToPose.Result()
     if x == 2.0:
