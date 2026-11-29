@@ -13,13 +13,28 @@
         <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
         <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
         <RateController hz="1.0">
-          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
-            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
-            <Sequence>
-              <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
-              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
-            </Sequence>
-          </RecoveryNode>
+          <!-- Rainbow: no re-planning within goal_reached_tol (bt_navigator, 0.4 m) of
+               the goal while the path is still valid. Every new path resets the graceful
+               controller's "xy reached, only rotate" latch (setPlan), and the final turn
+               in place drifts the robot a few cm out of xy_goal_tolerance: it then drove
+               back with a hard turn, rotated, drifted out again, and dithered for minutes
+               at the goal (recorded 2026-11-29: 90 s within 17 cm, never finished) -->
+          <Fallback name="ReplanUnlessNearGoal">
+            <ReactiveSequence name="KeepPathNearGoal">
+              <Inverter>
+                <GlobalUpdatedGoal/>
+              </Inverter>
+              <GoalReached goal="{goal}"/>
+              <IsPathValid path="{path}"/>
+            </ReactiveSequence>
+            <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+              <Sequence>
+                <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+                <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+              </Sequence>
+            </RecoveryNode>
+          </Fallback>
         </RateController>
         <RecoveryNode number_of_retries="1" name="FollowPath">
           <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
@@ -41,16 +56,21 @@
               <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
               <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
             </Sequence>
-            <!-- Both ways, with free_spin (nav2.yaml): no collision check and past
-                 the collision monitor, so an obstacle at the nose cannot keep the
-                 robot from turning away from it -->
-            <Spin name="SpinLeft" server_name="free_spin" spin_dist="1.57" error_code_id="{spin_error_code}"/>
-            <Spin name="SpinRight" server_name="free_spin" spin_dist="-1.57" error_code_id="{spin_error_code}"/>
+            <!-- Rainbow: small moves first. A blocked controller was usually freed by a
+                 short drive forward or a small turn, and the 90 deg spins took ~5-7 s each.
+                 DriveOnHeading checks the local costmap ahead and fails at once when the
+                 nose is blocked, so the RoundRobin moves straight on to the spins -->
+            <DriveOnHeading name="NudgeForward" dist_to_travel="0.08" speed="0.08" time_allowance="4.0" error_code_id="{drive_on_heading_error_code}"/>
+            <!-- With free_spin (nav2.yaml): no collision check and past the collision
+                 monitor, so an obstacle at the nose cannot keep the robot from turning
+                 away from it. Left 35 deg, then right 70 deg (35 deg past the start) -->
+            <Spin name="SpinLeft" server_name="free_spin" spin_dist="0.6" time_allowance="6.0" error_code_id="{spin_error_code}"/>
+            <Spin name="SpinRight" server_name="free_spin" spin_dist="-1.2" time_allowance="8.0" error_code_id="{spin_error_code}"/>
             <!-- Nose against an obstacle (within ~2 cm) the front corners hit it
                  turning either way: back up 10 cm, slowly, into the space it just
                  drove through (BackUp checks the local costmap first) -->
             <BackUp backup_dist="0.10" backup_speed="0.05" error_code_id="{backup_error_code}"/>
-            <Wait wait_duration="5.0"/>
+            <Wait wait_duration="2.0"/>
           </RoundRobin>
         </ReactiveFallback>
       </Sequence>
