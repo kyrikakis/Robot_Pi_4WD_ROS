@@ -155,6 +155,9 @@ The code you edit is the code the robot runs. Lessons learned:
   and `/odom_raw`. Frequent topics go on a second small node with its own
   `SingleThreadedExecutor` thread (the brain's `brain_inputs`); its main thread
   then idles at ~1%.
+  Nav2's actions are called over their services only (`goal_client.py`):
+  an rclpy ActionClient decodes every feedback message of every goal, and
+  bt_navigator sends navigate_to_pose feedback each BT tick (10 ms, 100 Hz).
 - `supervisorctl tail` can fail on non-UTF-8 log output; read
   `/var/log/supervisor/<program>-stdout*.log` directly.
 - **ROS params files** (`config/*.yaml`) must only have node names at the top
