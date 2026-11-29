@@ -11,7 +11,13 @@ The lidar is on:
     a second;
   - for rest_delay_s after a pose estimate (/initialpose: AMCL needs scans to
     settle it) or a goal (/goal_pose, e.g. Foxglove's or RViz's goal tool:
-    Nav2 needs the scan before the robot starts moving).
+    Nav2 needs the scan before the robot starts moving);
+  - while a Nav2 goal (navigate_to_pose / navigate_through_poses, from any
+    sender) is accepted or running, and rest_delay_s after it ends. Without it
+    a goal sent to the action directly (not on /goal_pose, not by the brain)
+    deadlocked at rest: the collision monitor stops everything while it has no
+    scan ("invalid source"), so /cmd_vel stayed zero and the lidar off (67 s
+    until a recovery spin, which bypasses the monitor, moved it; 2026-11-29).
 Never while /lifted (std_msgs/Bool) is true: a robot in the hand has no use for
 it (its location is lost anyway), unless it is mapping. Subscribers to /scan do
 not count: Foxglove or a status check never turn it on.
@@ -36,6 +42,7 @@ Parameters:
 import subprocess
 import time
 
+from action_msgs.msg import GoalStatus, GoalStatusArray
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 import rclpy
 from rclpy.experimental import EventsExecutor
@@ -46,6 +53,9 @@ from std_srvs.srv import SetBool
 
 CALL_TIMEOUT_S = 15.0  # the firmware answers within ~5 s (10 s while changing speed)
 MOTION_EPS = 1e-3
+NAV2_ACTIONS = ('navigate_to_pose', 'navigate_through_poses')
+ACTIVE_GOAL = (GoalStatus.STATUS_ACCEPTED, GoalStatus.STATUS_EXECUTING,
+               GoalStatus.STATUS_CANCELING)
 
 
 def running_programs(status_output):
@@ -63,8 +73,13 @@ def is_motion(twist):
     return abs(twist.linear.x) > MOTION_EPS or abs(twist.angular.z) > MOTION_EPS
 
 
+def goal_active(status_array):
+    """Whether a GoalStatusArray has a goal that is accepted, running or cancelling."""
+    return any(s.status in ACTIVE_GOAL for s in status_array.status_list)
+
+
 def lidar_reasons(now, mapping, last_motion, rest_delay, wanted_at, wanted_timeout, lifted,
-                  pose_at=None, goal_at=None):
+                  pose_at=None, goal_at=None, navigating=False):
     """Why the lidar should be on now; empty when it should be in standby."""
     if mapping:
         return ['mapping']
@@ -79,6 +94,8 @@ def lidar_reasons(now, mapping, last_motion, rest_delay, wanted_at, wanted_timeo
         reasons.append('pose estimate')
     if goal_at is not None and now - goal_at < rest_delay:
         reasons.append('goal')
+    if navigating:
+        reasons.append('navigating')
     return reasons
 
 
@@ -103,6 +120,12 @@ class LidarPower(Node):
         self.create_subscription(Bool, 'lifted', self.on_lifted, latched)
         self.create_subscription(PoseWithCovarianceStamped, 'initialpose', self.on_pose, 10)
         self.create_subscription(PoseStamped, 'goal_pose', self.on_goal, 10)
+        # Action status: reliable, transient local (rclcpp's default for it)
+        self.navigating = {}
+        for action in NAV2_ACTIONS:
+            self.create_subscription(
+                GoalStatusArray, f'{action}/_action/status',
+                lambda m, a=action: self.on_nav_status(a, m), latched)
 
         self.last_motion = None
         self.wanted_at = None
@@ -147,6 +170,13 @@ class LidarPower(Node):
         """Remember a goal: Nav2 needs the scan to drive there."""
         self.goal_at = time.monotonic()
 
+    def on_nav_status(self, action, msg):
+        """Follow Nav2's goals; the end of one counts as a goal (rest_delay_s more)."""
+        active = goal_active(msg)
+        if self.navigating.get(action) and not active:
+            self.goal_at = time.monotonic()
+        self.navigating[action] = active
+
     def on_lifted(self, msg):
         """Follow the lifted state."""
         self.lifted = msg.data
@@ -170,7 +200,7 @@ class LidarPower(Node):
         self.check_mapping(now)
         reasons = lidar_reasons(now, self.mapping, self.last_motion, self.rest_delay,
                                 self.wanted_at, self.wanted_timeout, self.lifted,
-                                self.pose_at, self.goal_at)
+                                self.pose_at, self.goal_at, any(self.navigating.values()))
         if reasons != self.reasons:
             why = ', '.join(reasons) if reasons else ('lifted' if self.lifted else 'not needed')
             self.get_logger().info(f'lidar {"wanted" if reasons else "standby"}: {why}')
