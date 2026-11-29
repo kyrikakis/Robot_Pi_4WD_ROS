@@ -1,5 +1,5 @@
-from rainbow_web.system import (cpu_percent, cpu_times, executable, meminfo, throttled,
-                                tree_ticks, wifi)
+from rainbow_web.system import (cpu_percent, cpu_times, executable, meminfo, process_label,
+                                program_processes, throttled, tree_ticks, wifi)
 
 STAT_1 = """cpu  100 0 100 800 0 0 0 0 0 0
 cpu0 25 0 25 200 0 0 0 0 0 0
@@ -86,3 +86,25 @@ def test_executable():
                       '\0--ros-args\0') == 'eyes'
     assert executable('/opt/ros/jazzy/lib/robot_localization/ekf_node\0--ros-args\0') == 'ekf_node'
     assert executable('') == ''
+
+
+def test_process_label():
+    assert process_label('/opt/ros/jazzy/lib/rclcpp_components/component_container_isolated'
+                         '\0--ros-args\0-r\0__node:=nav2_container\0--params-file\0x') == \
+        'nav2_container'
+    assert process_label('/usr/bin/python3\0/ws/lib/rainbow_drivers/eyes\0--ros-args\0') == 'eyes'
+    assert process_label('arecord\0-D\0plughw:1\0') == 'arecord'
+
+
+def test_program_processes():
+    # 1 rainbow_launch.sh -> 2 ros2 launch -> 3 voice node -> 4 arecord; 5 bash helper
+    table = {1: (0, 0), 2: (1, 0), 3: (2, 0), 4: (3, 0), 5: (2, 0), 9: (0, 0)}
+    cmdlines = {
+        1: '/bin/bash\0/ws/scripts/rainbow_launch.sh\0voice.launch.py\0',
+        2: '/usr/bin/python3\0/opt/ros/jazzy/bin/ros2\0launch\0rainbow_bringup\0',
+        3: '/usr/bin/python3\0/ws/lib/rainbow_voice/voice\0--ros-args\0-r\0__node:=voice\0',
+        4: 'arecord\0-D\0plughw:1\0',
+        5: '/bin/bash\0-c\0sleep 1\0',
+    }
+    assert program_processes(table, 1, cmdlines) == [('arecord', 4), ('voice', 3)]
+    assert program_processes(table, 9, {}) == []
