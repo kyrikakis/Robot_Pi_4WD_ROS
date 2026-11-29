@@ -36,9 +36,11 @@ def generate_launch_description():
             launch_arguments={'joint_state_publisher': 'false'}.items(),
         ),
 
+        # The stock bno055 driver's setup with a leaner read: only /bno055/imu at
+        # 50 Hz and temp at 1 Hz (rainbow_drivers/bno055_lean.py)
         Node(
-            package='bno055',
-            executable='bno055',
+            package='rainbow_drivers',
+            executable='bno055_lean',
             parameters=[config('bno055.yaml')],
             respawn=True,
             respawn_delay=2.0,
