@@ -458,8 +458,11 @@ when new work comes up, add it here.
   stayed at 15 fps, chip ~73% busy; no chip temperature: that needs HailoRT's
   library, which the robot container does not have), BNO055
   temperature and calibration, battery trend) costs ~1.5% of a core while open;
-  the BNO055's `/bno055/temp` is 50 Hz, so it is read once every 5 s (a steady
-  subscription cost ~9%).
+  it reads the BNO055's `/bno055/temp` once every 5 s (1 Hz since bno055_lean;
+  at the stock driver's 50 Hz a steady subscription cost ~9%).
+  The BNO055 runs as `bno055_lean` (rainbow_drivers, 2026-11-29): the stock
+  driver's setup, publishing only `/bno055/imu` (50 Hz) and `temp` (1 Hz);
+  ~3.5% of a core, the stock node ~9.4% (it built five messages per read).
   Listen (🔊 in the top bar, 2026-11-28): the robot's mic from the voice node's
   audio tap, sent as G.711 mu-law (16 kHz, 128 kbit/s, no encoder process; ~0.01 ms
   per 80 ms chunk on the Pi), played with Web Audio ~0.25 s behind. Not yet heard on
