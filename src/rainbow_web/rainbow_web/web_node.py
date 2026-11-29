@@ -255,6 +255,7 @@ class WebNode(Node):
                 sub(Temperature, '/rpi5_temperature', self.on_temperature, 10),
                 sub(String, '/esp_firmware', self.on_firmware, LATCHED),
                 sub(String, '/power/state', partial(self.on_flag, 'power'), LATCHED),
+                sub(Bool, '/sensors/active', partial(self.on_flag, 'sensors'), LATCHED),
                 sub(MarkerArray, '/places/markers', self.on_markers, LATCHED),
                 sub(Log, '/agent/log', partial(self.on_log, 'agent'), 50),
                 sub(Log, '/rosout', partial(self.on_log, 'ros'), 50),
