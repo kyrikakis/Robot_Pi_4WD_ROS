@@ -3,10 +3,11 @@
 Two levels below fully on:
   idle   (lidar_power, rest_delay_s 30 s): lidar and ToF off while nothing moves
          or asks for them; this node keeps the rest on.
-  asleep (this node, after sleep_after_s without interaction): Nav2 paused
-         (lifecycle PAUSE: its servers inactive) and the Hailo's face
-         recognition program stopped (camera, faces, objects). Voice, base, brain
-         and the web page stay on.
+  asleep (this node, after sleep_after_s without interaction): Nav2's program
+         (rainbow_navigation) and the Hailo's face recognition program (camera,
+         faces, objects) stopped. Voice, base, localization, brain and the web
+         page stay on. Nav2 is stopped, not paused: a paused Nav2 keeps its ~12
+         TF listeners decoding /tf (~37% of a core at rest, 2026-11-29).
 
 Interaction (keeps it awake, wakes it from sleep):
   - /sensors/active true (lidar_power: motion, goals, pose estimates, mapping,
@@ -14,9 +15,10 @@ Interaction (keeps it awake, wakes it from sleep):
   - /voice/wake (wake word) and /voice/utterance (anything said after it);
   - /power/interaction (std_msgs/String, the source): the web page on its
     commands and while it shows the camera, the brain on the agent's skills.
-Waking resumes Nav2 and starts the Hailo program again (~4 s to its first
-detections). A /goal_pose that arrives while asleep or waking (Nav2 ignores
-it then) is sent again once awake. The brain waits for /power/state "awake"
+Waking starts Nav2 again and waits until it is active (bt_navigator; ~10 s)
+before "awake", and starts the Hailo program meanwhile (~4 s to its first
+detections). A /goal_pose that arrives while asleep or waking (Nav2 is not
+there then) is sent again once awake. The brain waits for /power/state "awake"
 before a move or a photo.
 
 What it turned off is written to <state_dir>/asleep, so a restart of this node
@@ -28,8 +30,9 @@ Publishes: /power/state (std_msgs/String, latched): awake, sleeping, asleep, wak
 
 Parameters:
   sleep_after_s      300.0
-  nav2_manager       'lifecycle_manager_navigation'
-  nav2_probe_node    'bt_navigator'  (its lifecycle state tells whether Nav2 is paused)
+  nav2_program       'rainbow_navigation'  (supervisor program)
+  nav2_probe_node    'bt_navigator'  (active once Nav2 is up)
+  nav2_start_timeout_s 90.0
   hailo_program      'face_recognition'
   check_period_s     30.0
   state_dir          '/data/rainbow/power'
@@ -44,14 +47,12 @@ import time
 from geometry_msgs.msg import PoseStamped
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
-from nav2_msgs.srv import ManageLifecycleNodes
 from rainbow_interfaces.msg import Utterance
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, Empty, String
 
-CALL_TIMEOUT_S = 60.0   # Nav2 activates its 11 servers one after another
 
 
 def read(path):
@@ -93,14 +94,14 @@ class PowerManager(Node):
     def __init__(self):
         super().__init__('power_manager')
         self.sleep_after = self.declare_parameter('sleep_after_s', 300.0).value
-        manager = self.declare_parameter('nav2_manager', 'lifecycle_manager_navigation').value
+        self.nav2_program = self.declare_parameter('nav2_program', 'rainbow_navigation').value
         probe = self.declare_parameter('nav2_probe_node', 'bt_navigator').value
+        self.nav2_start_timeout = self.declare_parameter('nav2_start_timeout_s', 90.0).value
         self.hailo_program = self.declare_parameter('hailo_program', 'face_recognition').value
         self.check_period = self.declare_parameter('check_period_s', 30.0).value
         self.marker = Path(self.declare_parameter('state_dir', '/data/rainbow/power').value,
                            'asleep')
 
-        self.nav2_client = self.create_client(ManageLifecycleNodes, f'/{manager}/manage_nodes')
         self.probe_client = self.create_client(GetState, f'/{probe}/get_state')
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
@@ -141,7 +142,7 @@ class PowerManager(Node):
     def on_goal(self, msg):
         with self.lock:
             if self.state != 'awake':
-                self.pending_goal = msg   # Nav2 is paused: send it again once awake
+                self.pending_goal = msg   # Nav2 is stopped: send it again once awake
         self.touch('goal')
 
     # ---- state ----------------------------------------------------------------
@@ -187,7 +188,7 @@ class PowerManager(Node):
         self.set_state('sleeping')
         # Only what is on now: what was off before (by hand) stays off on waking
         self.turned_off = set()
-        if self.nav2_state() == State.PRIMARY_STATE_ACTIVE:
+        if self.program(self.nav2_program, 'status') in ('RUNNING', 'STARTING'):
             self.turned_off.add('nav2')
         if self.hailo('status') == 'RUNNING':
             self.turned_off.add('hailo')
@@ -197,7 +198,7 @@ class PowerManager(Node):
         except OSError as e:
             self.get_logger().warn(f'cannot write {self.marker}: {e}')
         if 'nav2' in self.turned_off:
-            self.nav2('pause')
+            self.program(self.nav2_program, 'stop')
         if 'hailo' in self.turned_off:
             self.hailo('stop')
         self.slept_at = time.monotonic()
@@ -210,8 +211,10 @@ class PowerManager(Node):
         if 'hailo' in self.turned_off:
             hailo = threading.Thread(target=self.hailo, args=('start',), daemon=True)
             hailo.start()
-        if 'nav2' in self.turned_off and self.nav2_state() == State.PRIMARY_STATE_INACTIVE:
-            self.nav2('resume')
+        if 'nav2' in self.turned_off:
+            if self.program(self.nav2_program, 'status') not in ('RUNNING', 'STARTING'):
+                self.program(self.nav2_program, 'start')
+            self.wait_nav2_active()
         if hailo is not None:
             hailo.join()
         self.turned_off = set()
@@ -222,9 +225,10 @@ class PowerManager(Node):
 
     def keep_asleep(self):
         """Turn off again what a restart turned on."""
-        if 'nav2' in self.turned_off and self.nav2_state() == State.PRIMARY_STATE_ACTIVE:
-            self.get_logger().info('Nav2 active while asleep (restarted?): pausing it')
-            self.nav2('pause')
+        if 'nav2' in self.turned_off and \
+                self.program(self.nav2_program, 'status') in ('RUNNING', 'STARTING'):
+            self.get_logger().info('Nav2 running while asleep (started by hand?): stopping it')
+            self.program(self.nav2_program, 'stop')
         if 'hailo' in self.turned_off and self.hailo('status') == 'RUNNING':
             self.get_logger().info('Hailo program running while asleep: stopping it')
             self.hailo('stop')
@@ -254,22 +258,33 @@ class PowerManager(Node):
         result = self.wait(self.probe_client.call_async(GetState.Request()), 5.0)
         return result.current_state.id if result is not None else None
 
-    def nav2(self, what):
-        command = {'pause': ManageLifecycleNodes.Request.PAUSE,
-                   'resume': ManageLifecycleNodes.Request.RESUME}[what]
-        if not self.nav2_client.wait_for_service(timeout_sec=2.0):
-            self.get_logger().warn(f'Nav2 {what}: its lifecycle manager is not running')
-            return False
+    def wait_nav2_active(self):
+        """Wait until Nav2's servers are active (it was just started), up to the timeout."""
         started = time.monotonic()
-        result = self.wait(self.nav2_client.call_async(
-            ManageLifecycleNodes.Request(command=command)), CALL_TIMEOUT_S)
-        ok = result is not None and result.success
-        took = time.monotonic() - started
-        if ok:
-            self.get_logger().info(f'Nav2 {what}d in {took:.1f} s')
-        else:
-            self.get_logger().warn(f'Nav2 {what} failed after {took:.1f} s')
-        return ok
+        while time.monotonic() - started < self.nav2_start_timeout:
+            if self.nav2_state() == State.PRIMARY_STATE_ACTIVE:
+                self.get_logger().info(f'Nav2 active in {time.monotonic() - started:.1f} s')
+                return True
+            time.sleep(1.0)
+        self.get_logger().warn(f'Nav2 not active after {self.nav2_start_timeout:.0f} s')
+        return False
+
+    def program(self, name, what):
+        """Run supervisorctl start/stop/status on one of this container's programs.
+
+        status returns its state (RUNNING, STOPPED, ...), or None.
+        """
+        try:
+            out = subprocess.run(['supervisorctl', what, name], capture_output=True,
+                                 text=True, timeout=60).stdout.strip()
+        except (OSError, subprocess.SubprocessError) as e:
+            self.get_logger().warn(f'{name} {what}: {e}')
+            return None
+        if what == 'status':
+            parts = out.split()
+            return parts[1] if len(parts) > 1 else None
+        self.get_logger().info(out)
+        return out
 
     # ---- Hailo ----------------------------------------------------------------
 
