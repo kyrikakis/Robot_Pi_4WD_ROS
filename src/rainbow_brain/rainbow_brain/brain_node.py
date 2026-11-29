@@ -242,7 +242,8 @@ class BrainNode(Node):
             f'{len(self.places.places)} places for map {self.map_name} in {self.places.path}')
 
         self.group = ReentrantCallbackGroup()
-        # Frequent inputs (/tf ~40 Hz, the IMU 50 Hz, /cmd_vel and /odom_raw 20 Hz) go to
+        # Frequent inputs (/tf ~40 Hz, the IMU 50 Hz, /cmd_vel and /odom_raw 20 Hz, the
+        # Hailo's detections 15 Hz, one per camera frame even with nobody in view) go to
         # a second node with its own single-threaded executor (spin_inputs). On this node
         # every message woke the multi-threaded executor, which rebuilds its wait set over
         # all of the brain's ~70 entities in Python each time: ~23% of a core (2026-11-26).
@@ -334,8 +335,10 @@ class BrainNode(Node):
                                  callback_group=self.group)
         self.create_subscription(Empty, '/voice/stop', self.on_voice_stop, 10,
                                  callback_group=self.group)
-        self.create_subscription(Detection2DArray, faces_topic, self.on_faces,
-                                 qos_profile_sensor_data, callback_group=self.group)
+        # On brain_inputs (15 Hz); on_faces already ran on worker threads (reentrant
+        # group), so its calls (emit, say, attention) are no new concurrency there
+        self.inputs.create_subscription(Detection2DArray, faces_topic, self.on_faces,
+                                        qos_profile_sensor_data)
         self.initialpose_pub = self.create_publisher(
             PoseWithCovarianceStamped, '/initialpose', 10)
         # The head node's state: no photos while it moves or settles
