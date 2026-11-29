@@ -50,6 +50,26 @@ menu "Rainbow firmware"
             parameters pid_kp, pid_ki, pid_kd, pid_kf of YB_Car_Node, live until
             the next reset.
 
+    config RAINBOW_STALL_MS
+        int "Stall guard: full power without turning this long cuts the wheel, ms"
+        default 1000
+        help
+            A wheel whose PID output is at least RAINBOW_STALL_OUTPUT_PCT of full
+            power for this long, and that turned slower than
+            RAINBOW_STALL_MIN_SPEED_MM_S meanwhile, gets no power for
+            RAINBOW_STALL_REST_MS (short beep), then may try again; a zero or
+            reversed command resets it at once. Stalled motors at full power wore
+            out the 310 motors (2026-11-29). Also guards pwm_test at >= ~95 %.
+    config RAINBOW_STALL_OUTPUT_PCT
+        int "Stall guard: PID output counted as full power, % of the maximum"
+        default 90
+    config RAINBOW_STALL_MIN_SPEED_MM_S
+        int "Stall guard: slower than this (wheel surface, mm/s) counts as not turning"
+        default 20
+    config RAINBOW_STALL_REST_MS
+        int "Stall guard: a cut wheel rests this long before it may try again, ms"
+        default 2000
+
     config RAINBOW_CMD_TIMEOUT_MS
         int "Stop the motors when cmd_vel is silent this long, ms"
         default 500

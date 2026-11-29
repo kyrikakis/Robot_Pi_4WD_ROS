@@ -30,6 +30,7 @@ were read from its NVS: domain 20, serial agent at 921600 baud, servo offsets
 | Agent restart | connects once; after an agent restart the board needs a reset | pings the agent every second; after 3 misses tears down, stops the motors and reconnects (~10 s, tested) | restarting `rainbow_microros` no longer needs a board reset |
 | `cmd_vel` silent | wheels keep the last command | stop after 0.5 s | safety if the Pi side stops; the velocity watchdog republishes at 10 Hz |
 | Encoder sign | | right encoders (M3, M4) inverted: turned forward by hand they count down; uninverted the right PID ran away to full power and spun the robot | measured 2026-11-27 |
+| Stall | | a wheel at >= 90 % PID output that turns slower than 0.02 m/s for 1 s gets no power for 2 s (short beep), then tries again; a zero or reversed command resets it (`stall_guard.c`, build options `RAINBOW_STALL_*`) | stalls at full power wore out the 310 motors (2026-11-29) |
 | Runaway | | a wheel at full PID output reading the opposite way to its target for 0.3 s stops all wheels and beeps 0.5 s, until a zero command | a wrong encoder sign cannot spin the robot away |
 | Zero wheel target | PID keeps running, hunts around zero through the dead zone | that wheel brakes, its PID resets | no jitter at standstill |
 | Servos at boot | jump to the firmware's default pose | no pulse until the first command | the head does not swing on every reset; the head node resends its pose every second |
@@ -45,6 +46,7 @@ were read from its NVS: domain 20, serial agent at 921600 baud, servo offsets
 | WiFi, BLE, WiFi agent | built in | not built | serial only; less power and heat |
 | Serial config tool (`config_robot.py`: domain, baud, PID, offsets, namespace, WiFi into NVS) | yes | no: settings are build options | we rebuild and reflash instead; one source of truth in git |
 | New: `/esp_firmware` | | latched version string | see what is flashed |
+| New: `pwm_test` | | node parameter: fixed duty on all wheels from the ESP, 15 s at most | tell a weak motor from a weak driver or supply |
 | New: `/wheels` | | per-wheel counts, PID output, target, only while driving | see a dead motor or encoder (the side averages in `odom_raw` hide which wheel) |
 | New: `lidar/enable` | | SetBool service: MS200 standby / run | lidar on/off (see below) |
 | New: `lidar_speed_hz` | | node parameter, 5-15 Hz | lidar rotation speed |
