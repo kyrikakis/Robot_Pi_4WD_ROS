@@ -22,7 +22,8 @@ THROTTLE_BITS = {0: 'under-voltage', 1: 'clock capped', 2: 'throttled', 3: 'soft
 
 # Nodes shown on their own row under the program that runs them (their CPU is
 # also in the program's): {program: [node executable]}
-NODE_ROWS = {'rainbow_base': ['eyes']}
+# Launch plumbing, not listed under a program: the wrapper scripts and `ros2 launch`
+PLUMBING = {'ros2', 'bash', 'sh', 'timeout', 'setsid'}
 
 
 def read(path, default=''):
@@ -130,12 +131,30 @@ def executable(cmdline):
     return os.path.basename(args[0]) if args else ''
 
 
-def find_node(table, root, name, proc='/proc'):
-    """PID of the process running executable name under root, or None."""
+def process_label(cmdline):
+    """A process's name for the System tab: its ROS node name, else its executable."""
+    args = [a for a in cmdline.split('\0') if a]
+    for i, a in enumerate(args):
+        if a.startswith('__node:=') and i > 0 and args[i - 1] == '-r':
+            return a.split(':=', 1)[1]
+    return executable(cmdline)
+
+
+def program_processes(table, root, cmdlines):
+    """[(label, pid)] of the processes under a program, without the launch plumbing.
+
+    cmdlines: {pid: /proc/<pid>/cmdline text}. Sorted by label.
+    """
+    out = []
     for pid in descendants(table, root):
-        if pid != root and executable(read(f'{proc}/{pid}/cmdline')) == name:
-            return pid
-    return None
+        if pid == root:
+            continue
+        cmdline = cmdlines.get(pid, '')
+        name = executable(cmdline)
+        if not name or name in PLUMBING or name.endswith('.sh'):
+            continue
+        out.append((process_label(cmdline), pid))
+    return sorted(out)
 
 
 class _UnixConnection(http.client.HTTPConnection):
@@ -326,27 +345,34 @@ class Sampler:
     def programs(self, now, sups):
         """[(container, program, state, cpu % of one core or None)].
 
-        A node from NODE_ROWS follows its program as 'program/node'.
+        Each process a program runs (its nodes, and e.g. arecord or ffmpeg) follows it
+        as 'program/process', with its own CPU (the program's row is the sum).
         """
         table = process_table()
         rows = []
+
+        def add(container, name, st, pid):
+            rows.append([container, name, st, pid, True])
+            if not pid:
+                return
+            cmdlines = {p: read(f'/proc/{p}/cmdline') for p in descendants(table, pid)}
+            for label, cpid in program_processes(table, pid, cmdlines):
+                rows.append([container, f'{name}/{label}', st, cpid, False])
+
         for name, st, pid in supervisor_programs():
-            rows.append(['robot', name, st, pid])
-            for node in NODE_ROWS.get(name, ()) if pid else ():
-                npid = find_node(table, pid, node)
-                rows.append(['robot', f'{name}/{node}', st if npid else 'STOPPED', npid])
+            add('robot', name, st, pid)
         for sup in sups:
             nsmap = ns_pid_map(table, sup)
             for name, st, pid in supervisor_programs(f'/proc/{sup}/root/run/supervisor.sock'):
-                rows.append(['hailo', name, st, nsmap.get(pid)])
+                add('hailo', name, st, nsmap.get(pid))
         dt = None if self.before_time is None else now - self.before_time
         ticks_now = {}
         out = []
-        for container, name, st, pid in rows:
+        for container, name, st, pid, tree in rows:
             pct = None
-            if pid is not None:
+            if pid is not None and pid in table:
                 key = (container, name, pid)
-                ticks_now[key] = tree_ticks(table, pid)
+                ticks_now[key] = tree_ticks(table, pid) if tree else table[pid][1]
                 if dt and key in self.ticks_before:
                     pct = round(100.0 * (ticks_now[key] - self.ticks_before[key])
                                 / self.tick_hz / dt)
