@@ -13,7 +13,7 @@ from rclpy.clock import Clock  # noqa: E402
 
 
 def sample_buffer(quat=(16000, -3000, 2000, 1000)):
-    """A 45-byte sensor read: accel, mag, gyro, euler, quaternion, linear acc, gravity, temp."""
+    """Build a 45-byte sensor read: accel, mag, gyro, euler, quaternion, linear acc, gravity, temp."""
     words = [123, -456, 980,  -30, 40, -50,  17, -900, 32000,  0, 0, 0,
              *quat,  -12, 345, -678,  1, 2, 981]
     return bytearray(struct.pack('<22h', *words) + bytes([31]))
