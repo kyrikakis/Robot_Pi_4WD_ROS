@@ -37,7 +37,8 @@ and the parameter `lidar_speed_hz` (5-15 Hz; keep the sensor's 10 Hz: at 15 Hz
 frugal: the ESP boots it in standby and `lidar_power` (rainbow_drivers, in
 `microros.launch.py`) turns it on only while mapping (`rainbow_slam`), while
 moving (non-zero `/cmd_vel`) and 30 s after, for 30 s after a pose estimate
-(`/initialpose`) or goal (`/goal_pose`), or while `/lidar/wanted` is true;
+(`/initialpose`) or goal (`/goal_pose`), while a Nav2 goal is active (from any
+sender, via the actions' status) and 30 s after, or while `/lidar/wanted` is true;
 never while `/lifted`. Subscribers to `/scan` (Foxglove, the brain's status) do
 not count. No `/scan` at rest is normal. AMCL publishes map -> odom only while it
 gets scans; without them the map frame expired and Nav2 aborted its bringup
@@ -234,7 +235,12 @@ The code you edit is the code the robot runs. Lessons learned:
   path poses have no frame_id, which Foxglove rejects: view `/plan_viz`
   (republished by `plan_viz`), not `/plan`.
 - Turning: commands reach the gyro ~0.3 s late (recorded) and the robot turns
-  at ~90% of the commanded rate (65 mm wheels, motor PID 3.0/0.6). The velocity
+  at ~90% of the commanded rate (65 mm wheels, motor PID 3.0/0.6). On
+  2026-11-29 it turned at only ~20-30% (gyro vs command, hallway carpet, spins
+  at 1.0 rad/s; 0.6 rad/s did not turn at all), and arcs to the left came out
+  nearly straight: in spins the wheels' own counts show the left side moving
+  and the right side hardly at all, in both directions (straight driving is
+  fine). See Open work. The velocity
   watchdog multiplies turn rate by `angular_gain` 1.1. The controller is Nav2's graceful controller: it turns
   in place with speed proportional to the angle left
   (`rotation_scaling_factor` 0.6), so it slows into the heading. `beta` 0.1
@@ -266,8 +272,13 @@ The code you edit is the code the robot runs. Lessons learned:
   m/s^2) cannot delay an emergency stop. Teleop does not pass through it.
 - Nav2 does not drive backwards (`allow_backward: false`): nothing sees low
   obstacles behind. The only exception is the recovery in
-  `rainbow_bringup/behavior_trees/`: spin left, spin right, then back up 10 cm
-  at 5 cm/s. The recovery spins use `free_spin` (a second behavior server,
+  `rainbow_bringup/behavior_trees/`: a nudge forward (8 cm, costmap-checked, fails
+  at once when blocked), spin left 35 deg, spin right 70 deg, then back up 10 cm
+  at 5 cm/s (small moves since 2026-11-29: the 90 deg spins took 5-7 s each). The
+  navigate_to_pose tree does not re-plan within 0.4 m of the goal
+  (`goal_reached_tol`) while the path stays valid: each new path reset the
+  graceful controller's "only rotate" latch and it dithered at goals for
+  minutes. The recovery spins use `free_spin` (a second behavior server,
   `free_spin_server` in nav2.yaml): no collision check and past the smoother and
   collision monitor, so an obstacle at the nose (the owner's case: obstacle in
   front, free to the sides and behind) cannot keep the robot from turning away;
@@ -356,6 +367,18 @@ git config core.sshCommand "ssh -i ~/.ssh/id_ed25519_personal.pub -o IdentitiesO
 
 Keep this list current: when an item is done, remove it in the same commit;
 when new work comes up, add it here.
+
+- Weak turning (found 2026-11-29 in a navigation test): spins at 1.0 rad/s
+  turned 20-30 % of the command, the right wheels barely moved in spins (left
+  ones did), and Nav2's left arcs ran straight (it drove into a parcel box in
+  the hall). Check with the owner: the PVC tape on the right tyres (worn off?),
+  hair or fluff in the right wheels, the right motors and their connectors. Then
+  re-run the navigation test (place to place) to see the goal and recovery
+  changes of 2026-11-29 work end to end: they are deployed but were not seen
+  finishing a goal because of this. Turns in place are commanded at least
+  0.6 rad/s now (`v_angular_min_in_place`). AMCL fell ~0.7 s behind while
+  driving (controller `transform_tolerance` 1.0 s now): check its CPU
+  (`max_particles` 5000).
 
 - Drive test with the ESP on (teleop, head directions, lidar/odometry, Nav2
   in a small room). The image rebuild of the refactor is done.
