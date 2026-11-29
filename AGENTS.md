@@ -196,6 +196,13 @@ The code you edit is the code the robot runs. Lessons learned:
   is fine with our firmware: it notices the agent is gone, stops the motors and
   reconnects within ~10 s (tested 2026-11-26). The stock firmware needed a board
   reset (with the agent running).
+- The micro-ROS agent is patched (`patches/micro-ros-agent-graph-off.patch`,
+  applied in the Dockerfile): its graph manager, which mirrors the whole ROS
+  graph for clients built with `RMW_UXRCE_GRAPH` (our firmware is not), starts
+  only with `MICRO_ROS_AGENT_GRAPH` set. It rebuilt the mirror ~73 times a second
+  at rest: ~19% of a core for the agent, 2.3% without (2026-11-29). The running
+  container got it by a rebuild of `micro_ros_agent` in `/uros_ws` (the old
+  binary is beside it as `micro_ros_agent.old`).
 - The ToF is in both costmaps (STVL). The node does the floor filtering and
   publishes `/tof/obstacles` (1.2-16 cm above the floor within 0.8 m, 2.5-16 cm
   beyond; Nav2 marks only from this; 1.2 cm catches a desk foot on the hard floor
