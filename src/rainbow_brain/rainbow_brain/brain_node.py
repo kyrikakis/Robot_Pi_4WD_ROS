@@ -36,6 +36,10 @@ Topics:
   /power/state        std_msgs/String (latched) in: power_manager's awake/asleep
   /power/interaction  std_msgs/String out: the agent called a skill, or a move,
                       photo or tracking needs Nav2 or the Hailo (wakes the robot)
+  /power/sleep        std_srvs/Trigger (client): sleep now, on "go to sleep" / "good
+                      night", the agent's sleep skill, or after idle_sleep_s (120 s)
+                      with no move, look, person in view, voice, command or
+                      /power/interaction (the page's camera view keeps it awake)
 Head: look points the head (the head node's /head/move action, which returns once
 the head has settled); capture_photo skips frames while /head/moving is true.
 track / stop_tracking start and stop the tracker node (/tracker/start, /tracker/stop);
@@ -303,11 +307,26 @@ class BrainNode(Node):
         self.lidar_users = 0            # moves running or about to (they need the lidar)
         self.lidar_wanted_pub = self.create_publisher(Bool, '/lidar/wanted', 10)
         self.create_timer(1.0, self.publish_lidar_wanted)
-        # Sleep (power_manager): wait this long for Nav2 and the Hailo to wake
-        self.power_wait = param('power_wait_s', 30.0).value
+        # Sleep (power_manager): wait this long for Nav2 (started again, ~10-20 s) and the
+        # Hailo to wake
+        self.power_wait = param('power_wait_s', 60.0).value
         self.power_state = None         # None: no power_manager, everything on
         self.interaction_pub = self.create_publisher(String, '/power/interaction', 10)
         self.create_subscription(String, '/power/state', self.on_power_state, LATCHED)
+        # Sleeping on request (voice, the agent's sleep skill) and when nothing goes on
+        # for idle_sleep_s (0: never; power_manager still sleeps after its own timeout)
+        self.sleep_client = self.create_client(Trigger, '/power/sleep', callback_group=self.group)
+        self.idle_sleep = param('idle_sleep_s', 120.0).value
+        self.last_busy = time.monotonic()
+        self.sleep_asked = -1e9
+        self.sensors_active = False
+        self.create_subscription(String, '/power/interaction', lambda _m: self.busy(), 10,
+                                 callback_group=self.group)
+        self.create_subscription(Bool, '/sensors/active', self.on_sensors_active, LATCHED,
+                                 callback_group=self.group)
+        self.create_subscription(Empty, '/voice/wake', lambda _m: self.busy(), 10,
+                                 callback_group=self.group)
+        self.create_timer(5.0, self.check_idle_sleep, callback_group=self.group)
         self.pick = None
         self.pick_time = None
         self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self.on_amcl, LATCHED)
@@ -483,6 +502,7 @@ class BrainNode(Node):
     def on_cmd_vel(self, msg):
         if abs(msg.linear.x) > 1e-3 or abs(msg.angular.z) > 1e-3:
             self.last_motion = time.monotonic()
+            self.last_busy = self.last_motion
 
     def on_imu(self, msg):
         now = time.monotonic()
@@ -546,6 +566,36 @@ class BrainNode(Node):
 
     def on_power_state(self, msg):
         self.power_state = msg.data
+
+    def busy(self):
+        """Something is going on: the idle sleep counts from now."""
+        self.last_busy = time.monotonic()
+
+    def on_sensors_active(self, msg):
+        self.sensors_active = msg.data
+        if msg.data:
+            self.busy()
+
+    def request_sleep(self):
+        """Ask power_manager to sleep now; False when it is not running."""
+        if not self.sleep_client.service_is_ready():
+            return False
+        self.sleep_client.call_async(Trigger.Request())
+        return True
+
+    def check_idle_sleep(self):
+        """Sleep after idle_sleep_s without a move, a look, a person, a voice or a command."""
+        if self.idle_sleep <= 0 or self.power_state != 'awake':
+            return
+        now = time.monotonic()
+        if (self.current is not None or self.tracking or self.attention.attending
+                or self.sensors_active or self.low_battery):
+            self.last_busy = now
+            return
+        if now - self.last_busy >= self.idle_sleep and now - self.sleep_asked >= self.idle_sleep:
+            self.sleep_asked = now
+            self.get_logger().info(f'nothing going on for {self.idle_sleep:.0f} s: going to sleep')
+            self.request_sleep()
 
     def interaction(self, source):
         self.interaction_pub.publish(String(data=source))
@@ -947,6 +997,7 @@ class BrainNode(Node):
                 self.faces_seen[name] = now
         if someone:
             self.attention.seen(time.monotonic())
+            self.busy()
         if not unknown or not self.greet:
             return
         if now - self.unknown_last > 1.0:
@@ -1212,6 +1263,7 @@ class BrainNode(Node):
         self.emit({'kind': 'stopped_by_voice'})
 
     def on_utterance(self, msg):
+        self.busy()
         command = None
         # An answer to the agent's question goes to the agent: Vosk squeezes anything
         # into its few phrases ("Stefanos", the answer to "what is your name?", came out
@@ -1296,6 +1348,14 @@ class BrainNode(Node):
             self.set_greet(True)
             done = 'switched greeting people on'
             self.say("Okay, I'll look out for people.")
+        elif command['action'] == 'sleep':
+            self.stop()
+            if self.request_sleep():
+                done = 'went to sleep'
+                self.say('Good night.')
+            else:
+                done = 'did not sleep: the power manager is not running'
+                self.say("I can't sleep right now.")
         elif command['action'] == 'watch_me':
             self.release_attention()        # asked for: not ended by the greeting's timer
             self.executor.create_task(self.track, 'face')
@@ -1627,6 +1687,14 @@ class LinkHandler:
         if next_step:
             out['next'] = next_step
         return out
+
+    def skill_sleep(self):
+        node = self.node
+        node.stop()
+        if not node.request_sleep():
+            return {'ok': False, 'message': 'cannot sleep: the power manager is not running'}
+        return {'ok': True, 'message': 'going to sleep: navigation and the camera are off '
+                'until someone talks to me, calls a skill or uses the phone page'}
 
     def skill_greet_people(self, enabled):
         self.node.set_greet(enabled in (True, 'true', 'True', 1))

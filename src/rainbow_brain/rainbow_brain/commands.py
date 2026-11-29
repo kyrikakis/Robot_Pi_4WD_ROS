@@ -12,12 +12,14 @@ LOCALIZE = ('look around', 'find yourself', 'localize')
 STOP_WATCHING = ('stop watching', 'stop following', 'stop watching me', 'stop following me')
 GREET_ON = ('watch for people', 'greet people')
 WATCH_ME = ('watch me', 'follow me with your eyes')
+# Sleep now (power_manager's /power/sleep): Nav2 and the Hailo off until woken
+SLEEP = ('go to sleep', 'good night')
 
 
 def phrases(place_names):
     """Return the command phrases for these places."""
     out = (list(STOP) + list(HOME) + list(LOCALIZE) + list(STOP_WATCHING) + list(GREET_ON)
-           + list(WATCH_ME))
+           + list(WATCH_ME) + list(SLEEP))
     for name in place_names:
         out += [f'go to the {name}', f'go to {name}']
     return out
@@ -29,7 +31,7 @@ def parse(text, place_names):
     {'action': 'stop'}, {'action': 'localize'}, {'action': 'go_to', 'place':
     name} (going home goes to the place named home), {'action': 'stop_watching'}
     (ends any head tracking and switches greeting people off), {'action':
-    'greet_on'} or {'action': 'watch_me'}.
+    'greet_on'}, {'action': 'watch_me'} or {'action': 'sleep'}.
     """
     text = ' '.join(text.lower().split())
     if text in STOP:
@@ -40,6 +42,8 @@ def parse(text, place_names):
         return {'action': 'greet_on'}
     if text in WATCH_ME:
         return {'action': 'watch_me'}
+    if text in SLEEP:
+        return {'action': 'sleep'}
     if text in LOCALIZE:
         return {'action': 'localize'}
     if text in HOME:

@@ -22,3 +22,10 @@ def test_the_recogniser_hears_them():
     said = phrases(PLACES)
     for p in ('stop watching', 'watch for people', 'greet people', 'watch me'):
         assert p in said
+
+
+def test_sleep():
+    assert parse('go to sleep', PLACES) == {'action': 'sleep'}
+    assert parse('Good night', PLACES) == {'action': 'sleep'}
+    assert 'go to sleep' in phrases(PLACES)
+    assert parse('go to sleep', PLACES + ['sleep']) == {'action': 'sleep'}

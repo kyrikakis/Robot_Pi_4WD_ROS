@@ -1073,7 +1073,9 @@ function renderStatus() {
     } else chip('#chip-battery', '🔋 --', 'bad');
     const loc = { sure: 'ok', roughly: 'warn' }[s.certainty] || 'bad';
     chip('#chip-loc', `📍 ${{ sure: 'sure', roughly: 'rough' }[s.certainty] || '?'}`, loc);
-    chip('#chip-nav', 'Nav', s.nav2 ? 'ok' : 'bad');
+    const power = f.power || 'awake';
+    if (power === 'awake') chip('#chip-nav', 'Nav', s.nav2 ? 'ok' : 'bad');
+    else chip('#chip-nav', power === 'asleep' ? 'Nav 💤' : `Nav ${power}…`, 'warn');
     const espOk = s.battery_age >= 0 && s.battery_age < 3;
     chip('#chip-esp', 'ESP', espOk ? 'ok' : 'bad');
     let act = s.activity && s.activity !== 'idle' ? s.activity : '';
@@ -1442,16 +1444,23 @@ function setup() {
   });
   mapView.setRotation(mapView.userRot);   // the rotation saved last time
   $('#camera-on').checked = state.cameraOn;
-  $('#camera-on').addEventListener('change', (e) => {
-    state.cameraOn = e.target.checked;
-    store.set('cameraOn', state.cameraOn);
+  const setCameraOn = (on) => {
+    state.cameraOn = on;
+    store.set('cameraOn', on);
+    $('#camera-on').checked = on;
     sendWant();
-    if (!state.cameraOn) {
+    if (!on) {
       const c = camera.el;
       c.getContext('2d').clearRect(0, 0, c.width, c.height);
       camera.lastFrame = 0;
     }
     camera.updateNote();
+  };
+  $('#camera-on').addEventListener('change', (e) => setCameraOn(e.target.checked));
+  // Sleep: this page's camera view off first, or it would wake the robot straight away
+  $('#btn-sleep').addEventListener('click', () => {
+    setCameraOn(false);
+    call('sleep');
   });
   $('#pip-on').checked = state.pip;
   $('#pip-on').addEventListener('change', (e) => {

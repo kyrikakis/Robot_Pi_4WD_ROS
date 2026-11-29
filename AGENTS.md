@@ -50,7 +50,11 @@ published on `/sensors/active` (latched); the ToF follows it (camera closed,
 after 5 min without interaction: Nav2's program stopped (supervisorctl; since
 2026-11-29, was a lifecycle PAUSE, which kept its ~12 TF listeners decoding /tf:
 ~37% of a core) and the Hailo's `face_recognition` program stopped over its supervisor socket
-(~4 s back to detections); voice, base, brain and web stay on. Interaction is
+(~4 s back to detections); voice, base, brain and web stay on. Sleep now:
+`/power/sleep` (Trigger), called by the page's 💤 button (it turns that page's
+camera view off first), "go to sleep" / "good night", the agent's `sleep` skill,
+and the brain after `idle_sleep_s` (120 s) with no move, look, person in view,
+voice, command or `/power/interaction`. Interaction is
 `/sensors/active`, the wake word, an utterance, or `/power/interaction` (the
 web page's commands and camera view, the agent's skills). The brain waits for
 `/power/state` "awake" before a move, photo or tracking; a `/goal_pose` sent

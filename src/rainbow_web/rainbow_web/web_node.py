@@ -175,6 +175,7 @@ class WebNode(Node):
 
         self.srv = {
             'stop': self.create_client(Trigger, '/brain/stop'),
+            'sleep': self.create_client(Trigger, '/power/sleep'),
             'relocalize': self.create_client(Empty, '/reinitialize_global_localization'),
             'head_center': self.create_client(Trigger, '/head/center'),
             'head_pose': self.create_client(SetHeadPose, '/head/set_pose'),
@@ -253,6 +254,7 @@ class WebNode(Node):
                 sub(TrackerStatus, '/tracker/status', self.on_tracker, LATCHED),
                 sub(Temperature, '/rpi5_temperature', self.on_temperature, 10),
                 sub(String, '/esp_firmware', self.on_firmware, LATCHED),
+                sub(String, '/power/state', partial(self.on_flag, 'power'), LATCHED),
                 sub(MarkerArray, '/places/markers', self.on_markers, LATCHED),
                 sub(Log, '/agent/log', partial(self.on_log, 'agent'), 50),
                 sub(Log, '/rosout', partial(self.on_log, 'ros'), 50),
@@ -926,6 +928,9 @@ class Server:
         node = self.node
         if op == 'stop':
             res = await self.ros_call('stop', Trigger.Request())
+            return res.success, res.message
+        if op == 'sleep':
+            res = await self.ros_call('sleep', Trigger.Request())
             return res.success, res.message
         if op == 'relocalize':
             await self.ros_call('relocalize', Empty.Request())

@@ -44,6 +44,13 @@
 - id: stop
   say: Stop!
   expect: [{name: stop}]
+- id: sleep
+  say: Rainbow, time to go to sleep. Good night!
+  expect: [{name: sleep}]
+- id: stop-is-not-sleep
+  say: Stop!
+  expect: [{name: stop}]
+  forbid: [sleep]
 - id: stop-midway
   say: ['Go to the hallway.', 'No wait, stop.']
   expect: [{name: go_to_place, args: {place: hallway}}, {name: stop}]

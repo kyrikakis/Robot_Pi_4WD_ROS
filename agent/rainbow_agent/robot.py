@@ -241,6 +241,12 @@ class SimRobot:
                             f'one side and the other, so I learn their face from more angles'),
                 'next': 'the extra views are added by themselves: call nothing'}
 
+    async def _sleep(self):
+        await self._stop()
+        self.activity = 'asleep'
+        return {'ok': True, 'message': 'going to sleep: navigation and the camera are off '
+                'until someone talks to me, calls a skill or uses the phone page'}
+
     async def _greet_people(self, enabled):
         self.greet = enabled in (True, 'true', 'True', 1)
         return {'ok': True, 'message': 'I will greet people I see' if self.greet

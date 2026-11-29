@@ -238,6 +238,7 @@ The head has `look` (see [Head](#head)).
 | `look(pan_degrees, tilt_degrees)` | Point the head (+ left, + up from straight ahead); returns once it has settled |
 | `track(what)`, `stop_tracking()` | Keep the head on a face, a person (by name) or a detected thing; `track_lost` event when it goes out of view; stopping centres the head |
 | `greet_people(enabled)` | Turn greeting people who come by on or off (saved; on by default) |
+| `sleep()` | Sleep now (power_manager's `/power/sleep`: Nav2 and the Hailo off until any interaction); also "go to sleep" / "good night" locally, and the brain on its own after 2 min with nothing going on |
 | `remember_face(name)`, `forget_face(name)` | Save the face in view under a name (after the person confirmed it), or delete one |
 | `turn(angle)`, `drive(distance)` | Corner cases: Nav2 Spin / DriveOnHeading (forward only) |
 | `say(text)` | espeak |
