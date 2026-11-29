@@ -1,0 +1,27 @@
+Rainbow: the micro-ROS agent's graph manager only when MICRO_ROS_AGENT_GRAPH is set.
+
+The graph manager mirrors the whole ROS graph for micro-ROS clients that use
+RMW_UXRCE_GRAPH; our ESP firmware does not. On the robot it rebuilt and
+republished that mirror ~73 times a second at rest: ~16% of a core
+(2026-11-29, gdb: GraphManager::publish_microros_graph). Every callback in this
+block only feeds the graph manager.
+
+--- a/micro_ros_agent/src/agent/Agent.cpp
++++ b/micro_ros_agent/src/agent/Agent.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include <agent/Agent.hpp>
+ 
++#include <cstdlib>
+ #include <utility>
+ #include <memory>
+ 
+@@ -33,7 +34,7 @@
+         char** argv)
+ {
+     bool result = xrce_dds_agent_instance_.create(argc, argv);
+-    if (result)
++    if (result && std::getenv("MICRO_ROS_AGENT_GRAPH") != nullptr)
+     {
+         /**
+          * Add CREATE_PARTICIPANT callback.

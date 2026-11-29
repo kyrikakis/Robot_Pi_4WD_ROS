@@ -135,6 +135,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl gnupg && \
 RUN echo "export ROS_DOMAIN_ID=20" >> ~/.bashrc
 RUN echo "source /opt/ros/$ROS_DISTRO/setup.bash" >> ~/.bashrc
 
+# The agent's graph manager only with MICRO_ROS_AGENT_GRAPH set (our firmware does
+# not use the ROS graph; it cost ~16% of a core): patches/micro-ros-agent-graph-off.patch
+COPY patches/micro-ros-agent-graph-off.patch /tmp/
 RUN source /opt/ros/$ROS_DISTRO/setup.bash && \
     mkdir /uros_ws && cd /uros_ws && \
     git clone -b $ROS_DISTRO https://github.com/micro-ROS/micro_ros_setup.git src/micro_ros_setup && \
@@ -144,6 +147,7 @@ RUN source /opt/ros/$ROS_DISTRO/setup.bash && \
     source install/local_setup.bash && \
     ros2 run micro_ros_setup create_agent_ws.sh && \
     git -C src/uros/micro-ROS-Agent checkout $MICRO_ROS_AGENT_COMMIT && \
+    git -C src/uros/micro-ROS-Agent apply /tmp/micro-ros-agent-graph-off.patch && \
     git -C src/uros/micro_ros_msgs checkout $MICRO_ROS_MSGS_COMMIT && \
     ros2 run micro_ros_setup build_agent.sh
     
