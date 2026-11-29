@@ -7,9 +7,11 @@
 //
 // Differences: a wheel whose target is zero brakes and its PID resets (the stock
 // PID hunted around zero through the dead zone), the motors stop when cmd_vel is
-// silent for CONFIG_RAINBOW_CMD_TIMEOUT_MS, and a runaway guard stops them all
+// silent for CONFIG_RAINBOW_CMD_TIMEOUT_MS, a runaway guard stops them all
 // when a wheel at full power reads the opposite way to its target (a reversed
-// encoder makes the PID push harder the faster the wheel turns).
+// encoder makes the PID push harder the faster the wheel turns), and a stall
+// guard (stall_guard.c) cuts a wheel that sits at full power without turning,
+// lets it rest, then lets it try again.
 
 #include <math.h>
 #include <string.h>
@@ -22,6 +24,7 @@
 #include "sdkconfig.h"
 
 #include "rainbow.h"
+#include "stall_guard.h"
 
 #define PWM_RESOLUTION_HZ 10000000
 #define PWM_FREQ_HZ 25000
@@ -32,6 +35,7 @@
 #define PCNT_LIMIT 1000
 #define RUNAWAY_PERIODS 30  // 0.3 s at full power the wrong way
 #define RUNAWAY_BEEP_MS 500
+#define STALL_BEEP_MS 100
 
 typedef struct {
     int pwm_a;     // GPIO driven for forward
@@ -64,11 +68,14 @@ static int64_t s_last_command_us;
 static bool s_fault;  // runaway: all wheels stopped until a zero command
 static volatile int16_t s_output[RAINBOW_NUM_WHEELS];  // last PID output, for diagnostics
 static volatile float s_applied_target[RAINBOW_NUM_WHEELS];
+static volatile int s_test_percent;  // fixed-duty test, 0 = off
+static volatile int64_t s_test_until_us;
 
 static volatile float s_gain[MOTOR_NUM_GAINS];  // kp, ki, kd, kf
 static float s_m_per_count;
 static float s_half_track;
 static float s_max_speed;
+static stall_config_t s_stall;
 
 float motors_metres_per_count(void) { return s_m_per_count; }
 float motors_half_track(void) { return s_half_track; }
@@ -168,6 +175,7 @@ static void motor_task(void *arg)
 {
     pid_state_t pid[RAINBOW_NUM_WHEELS] = {0};
     int wrong_way[RAINBOW_NUM_WHEELS] = {0};
+    stall_guard_t stall[RAINBOW_NUM_WHEELS] = {0};
     int last[RAINBOW_NUM_WHEELS];
     for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) last[i] = read_count(i);
 
@@ -186,12 +194,47 @@ static void motor_task(void *arg)
         taskEXIT_CRITICAL(&s_lock);
 
         for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) s_applied_target[i] = target[i];
+        int test = s_test_percent;
+        if (test != 0 && now > s_test_until_us) {
+            s_test_percent = test = 0;
+            for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
+                memset(&stall[i], 0, sizeof(stall[i]));
+                s_output[i] = 0;
+                motor_drive(i, 0);
+            }
+        }
+        if (test != 0) {  // fixed duty from the ESP itself: no cmd_vel, no PID
+            uint32_t ticks = (uint32_t)(abs(test) * PWM_PERIOD_TICKS / 100);
+            int16_t test_out = (int16_t)((test > 0 ? 1 : -1) * ((int)ticks - PWM_DEAD_ZONE));
+            for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
+                int c = read_count(i);
+                float measured = (float)(c - last[i]);
+                last[i] = c;
+                memset(&pid[i], 0, sizeof(pid[i]));
+                wrong_way[i] = 0;
+                if (stall_guard_step(&stall[i], &s_stall, (float)test, test_out, measured)) {
+                    if (stall[i].rest == s_stall.rest_periods) beep_command(STALL_BEEP_MS);
+                    s_output[i] = 0;
+                    motor_drive(i, 0);
+                    continue;
+                }
+                if (test > 0) {
+                    bdc_motor_forward(s_motor[i]);
+                } else {
+                    bdc_motor_reverse(s_motor[i]);
+                }
+                bdc_motor_set_speed(s_motor[i], ticks);
+                s_output[i] = test_out;
+            }
+            continue;
+        }
         for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
             int c = read_count(i);
             float measured = (float)(c - last[i]);
             last[i] = c;
             if (target[i] == 0.0f) {
                 memset(&pid[i], 0, sizeof(pid[i]));
+                memset(&stall[i], 0, sizeof(stall[i]));
                 wrong_way[i] = 0;
                 s_output[i] = 0;
                 motor_drive(i, 0);
@@ -212,11 +255,19 @@ static void motor_task(void *arg)
                 taskEXIT_CRITICAL(&s_lock);
                 for (int j = 0; j < RAINBOW_NUM_WHEELS; j++) {
                     memset(&pid[j], 0, sizeof(pid[j]));
+                    memset(&stall[j], 0, sizeof(stall[j]));
                     wrong_way[j] = 0;
                     s_output[j] = 0;
                     motor_drive(j, 0);
                 }
                 break;
+            }
+            if (stall_guard_step(&stall[i], &s_stall, target[i], out, measured)) {
+                if (stall[i].rest == s_stall.rest_periods) beep_command(STALL_BEEP_MS);
+                memset(&pid[i], 0, sizeof(pid[i]));  // ramps up from zero on the retry
+                s_output[i] = 0;
+                motor_drive(i, 0);
+                continue;
             }
             s_output[i] = (int16_t)out;
             motor_drive(i, (int)out);
@@ -251,9 +302,20 @@ void motors_stop(void)
     taskEXIT_CRITICAL(&s_lock);
 }
 
+void motors_pwm_test(int percent)
+{
+    if (percent > 100) percent = 100;
+    if (percent < -100) percent = -100;
+    s_test_until_us = esp_timer_get_time() + (int64_t)PWM_TEST_S * 1000000;
+    s_test_percent = percent;
+    if (percent == 0) {
+        s_test_until_us = 0;
+    }
+}
+
 bool motors_get_debug(int16_t output[RAINBOW_NUM_WHEELS], float target[RAINBOW_NUM_WHEELS])
 {
-    bool active = false;
+    bool active = s_test_percent != 0;
     for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
         output[i] = s_output[i];
         target[i] = s_applied_target[i];
@@ -276,6 +338,12 @@ void motors_init(void)
     s_m_per_count = CONFIG_RAINBOW_WHEEL_CIRCUMFERENCE_UM / 1e6f / CONFIG_RAINBOW_ENCODER_COUNTS_PER_REV;
     s_half_track = CONFIG_RAINBOW_HALF_TRACK_MM / 1000.0f;
     s_max_speed = CONFIG_RAINBOW_MAX_WHEEL_SPEED_MM_S / 1000.0f;
+    s_stall.high_output = PID_OUTPUT_MAX * CONFIG_RAINBOW_STALL_OUTPUT_PCT / 100.0f;
+    s_stall.stall_periods = CONFIG_RAINBOW_STALL_MS / PID_PERIOD_MS;
+    // counts the wheel turns in stall_periods at the minimum speed
+    s_stall.min_counts = (int)(CONFIG_RAINBOW_STALL_MIN_SPEED_MM_S / 1000.0f * CONFIG_RAINBOW_STALL_MS /
+                               1000.0f / s_m_per_count);
+    s_stall.rest_periods = CONFIG_RAINBOW_STALL_REST_MS / PID_PERIOD_MS;
     for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
         pcnt_init_one(i);
         motor_init_one(i);

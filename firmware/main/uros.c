@@ -180,6 +180,11 @@ static bool on_parameter(const Parameter *old_param, const Parameter *new_param,
         motors_set_gain((motor_gain_t)g, (float)v);
         return true;
     }
+    if (strcmp(new_param->name.data, "pwm_test") == 0) {
+        if (new_param->value.type != RCLC_PARAMETER_INT) return false;
+        motors_pwm_test((int)new_param->value.integer_value);
+        return true;
+    }
     if (strcmp(new_param->name.data, "lidar_speed_hz") != 0) return false;
     if (new_param->value.type != RCLC_PARAMETER_INT) return false;
     return lidar_command_speed((int)new_param->value.integer_value) != 0;
@@ -354,7 +359,7 @@ static bool create_entities(void)
     s_exec = rclc_executor_get_zero_initialized_executor();
     rclc_parameter_options_t popts = {
         .notify_changed_over_dds = false,
-        .max_params = 1 + MOTOR_NUM_GAINS,
+        .max_params = 2 + MOTOR_NUM_GAINS,
         .allow_undeclared_parameters = false,
         .low_mem_mode = false,
     };
@@ -372,6 +377,10 @@ static bool create_entities(void)
     OK(rclc_add_parameter(&s_params, "lidar_speed_hz", RCLC_PARAMETER_INT));
     OK(rclc_parameter_set_int(&s_params, "lidar_speed_hz", 0));
     OK(rclc_add_parameter_constraint_integer(&s_params, "lidar_speed_hz", LIDAR_MIN_HZ, LIDAR_MAX_HZ, 1));
+    // pwm_test: fixed duty on all wheels from the ESP, -100..100 %, 15 s at most.
+    OK(rclc_add_parameter(&s_params, "pwm_test", RCLC_PARAMETER_INT));
+    OK(rclc_parameter_set_int(&s_params, "pwm_test", 0));
+    OK(rclc_add_parameter_constraint_integer(&s_params, "pwm_test", -100, 100, 1));
     for (int g = 0; g < MOTOR_NUM_GAINS; g++) {  // current gains: kept across reconnects
         OK(rclc_add_parameter(&s_params, GAIN_PARAMS[g], RCLC_PARAMETER_DOUBLE));
         OK(rclc_parameter_set_double(&s_params, GAIN_PARAMS[g], motors_get_gain((motor_gain_t)g)));

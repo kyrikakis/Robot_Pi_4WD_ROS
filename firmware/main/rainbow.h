@@ -36,6 +36,10 @@ float motors_get_gain(motor_gain_t g);
 void motors_set_gain(motor_gain_t g, float value);
 // Diagnostics: each wheel's last PID output (PWM ticks before the dead zone,
 // signed) and target (encoder counts per 10 ms); true while any target is non-zero.
+// Test: drive all wheels at a fixed duty, -100..100 % (bypasses cmd_vel and the
+// PID), for PWM_TEST_S at most; 0 stops it.
+#define PWM_TEST_S 15
+void motors_pwm_test(int percent);
 bool motors_get_debug(int16_t output[RAINBOW_NUM_WHEELS], float target[RAINBOW_NUM_WHEELS]);
 
 // Lidar (MS200): 360 one-degree bins, refreshed once per revolution.
