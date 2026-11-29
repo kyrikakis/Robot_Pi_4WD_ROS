@@ -45,6 +45,7 @@ were read from its NVS: domain 20, serial agent at 921600 baud, servo offsets
 | WiFi, BLE, WiFi agent | built in | not built | serial only; less power and heat |
 | Serial config tool (`config_robot.py`: domain, baud, PID, offsets, namespace, WiFi into NVS) | yes | no: settings are build options | we rebuild and reflash instead; one source of truth in git |
 | New: `/esp_firmware` | | latched version string | see what is flashed |
+| New: `/wheels` | | per-wheel counts, PID output, target, only while driving | see a dead motor or encoder (the side averages in `odom_raw` hide which wheel) |
 | New: `lidar/enable` | | SetBool service: MS200 standby / run | lidar on/off (see below) |
 | New: `lidar_speed_hz` | | node parameter, 5-15 Hz | lidar rotation speed |
 | Lidar at boot | spinning (never sends it anything) | standby; the Pi's `lidar_power` turns it on when needed | frugal: no hum, no wear while the robot rests |

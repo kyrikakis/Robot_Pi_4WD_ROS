@@ -62,6 +62,8 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static float s_target_counts[RAINBOW_NUM_WHEELS];  // counts per PID period
 static int64_t s_last_command_us;
 static bool s_fault;  // runaway: all wheels stopped until a zero command
+static volatile int16_t s_output[RAINBOW_NUM_WHEELS];  // last PID output, for diagnostics
+static volatile float s_applied_target[RAINBOW_NUM_WHEELS];
 
 static volatile float s_gain[MOTOR_NUM_GAINS];  // kp, ki, kd, kf
 static float s_m_per_count;
@@ -183,6 +185,7 @@ static void motor_task(void *arg)
         memcpy(target, s_target_counts, sizeof(target));
         taskEXIT_CRITICAL(&s_lock);
 
+        for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) s_applied_target[i] = target[i];
         for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
             int c = read_count(i);
             float measured = (float)(c - last[i]);
@@ -190,6 +193,7 @@ static void motor_task(void *arg)
             if (target[i] == 0.0f) {
                 memset(&pid[i], 0, sizeof(pid[i]));
                 wrong_way[i] = 0;
+                s_output[i] = 0;
                 motor_drive(i, 0);
                 continue;
             }
@@ -209,10 +213,12 @@ static void motor_task(void *arg)
                 for (int j = 0; j < RAINBOW_NUM_WHEELS; j++) {
                     memset(&pid[j], 0, sizeof(pid[j]));
                     wrong_way[j] = 0;
+                    s_output[j] = 0;
                     motor_drive(j, 0);
                 }
                 break;
             }
+            s_output[i] = (int16_t)out;
             motor_drive(i, (int)out);
         }
     }
@@ -243,6 +249,17 @@ void motors_stop(void)
     taskENTER_CRITICAL(&s_lock);
     memset(s_target_counts, 0, sizeof(s_target_counts));
     taskEXIT_CRITICAL(&s_lock);
+}
+
+bool motors_get_debug(int16_t output[RAINBOW_NUM_WHEELS], float target[RAINBOW_NUM_WHEELS])
+{
+    bool active = false;
+    for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
+        output[i] = s_output[i];
+        target[i] = s_applied_target[i];
+        if (target[i] != 0.0f) active = true;
+    }
+    return active;
 }
 
 void motors_get_counts(int64_t counts[RAINBOW_NUM_WHEELS])
