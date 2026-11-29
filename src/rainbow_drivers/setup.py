@@ -29,6 +29,7 @@ setup(
             'power_manager = rainbow_drivers.power_manager:main',
             'map_tf_keeper = rainbow_drivers.map_tf_keeper:main',
             'pose_keeper = rainbow_drivers.pose_keeper:main',
+            'bno055_lean = rainbow_drivers.bno055_lean:main',
         ],
     },
 )
