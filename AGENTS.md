@@ -31,7 +31,8 @@ unused; the EKF fuses `/odom_raw` with the BNO055 (`/bno055/imu`, `imu2_frame`).
 Our firmware adds `/esp_firmware` (latched version string), `/wheels`
 (Int32MultiArray, best effort, only while driving: per wheel M1..M4 the encoder
 count, PID output (+-200 = full power) and target; `odom_raw` averages each side,
-which hides a dead wheel), `servo_goal`
+which hides a dead wheel), the `pwm_test` parameter (fixed duty on all wheels
+straight from the ESP, 15 s at most; wheels in the air only), `servo_goal`
 (`rainbow_esp_msgs/HeadServoGoal`: the head node's moves, run on the ESP; the
 package is compiled into micro-ROS by `firmware/build.sh`), the
 `lidar/enable` service (SetBool: MS200 standby / run; standby stops its motor)
@@ -240,7 +241,7 @@ The code you edit is the code the robot runs. Lessons learned:
 - Turning: commands reach the gyro ~0.3 s late (recorded) and the robot turns
   at ~90% of the commanded rate (65 mm wheels, motor PID 3.0/0.6). On
   2026-11-29 it turned at only ~20-30% and arcs to the left came out nearly
-  straight: M4 (right rear) does not drive (see Open work). The velocity
+  straight: the motors were worn out (see Motors below and Open work). The velocity
   watchdog multiplies turn rate by `angular_gain` 1.1. The controller is Nav2's graceful controller: it turns
   in place with speed proportional to the angle left
   (`rotation_scaling_factor` 0.6), so it slows into the heading. `beta` 0.1
@@ -255,6 +256,21 @@ The code you edit is the code the robot runs. Lessons learned:
   at 1.0 and 1.5 rad/s (so not the tread), and the stock PID gains give the same
   12 Hz, stronger. The turn rate itself is steady (+-6-9 %, on target). Do not
   chase it with the motor PID; softer or smoother tyres would help.
+- Motors: Yahboom 310 encoder motors, 1:20, 7.4 V, 0.4 kg cm rated, 450 rpm
+  (13-line Hall encoder x4 x20 = the firmware's 1040 counts per wheel turn). On
+  the 65 mm wheels that is ~0.12 kg of push per wheel at rated torque, ~44 %
+  less than on the old 45 mm wheels: skid-steer spins (tyres scraping sideways)
+  need far more, so spins run them at or past stall. By 2026-11-29 three were
+  worn (free speed in the air at 100 % duty, `pwm_test`: left front 1.71 m/s,
+  like new; left rear 1.0, right rear 0.93 and sticky, right front 0.31; the
+  battery held 7.8 V, every port gave 7.8 V unloaded, a swap test showed the
+  weakness follows the motor, windings all 3.5-6 Ohm; same weakness on the stock
+  firmware): likely the carpet stalls before the tape (below), Nav2's recovery
+  spins, and stalled spin tests by an agent (~15 x 3 s at full power, 11-29).
+  The firmware's stall guard (`stall_guard.c`, since 11-29) cuts a wheel that
+  sits at >= 90 % output turning < 0.02 m/s for 1 s, rests it 2 s, then retries.
+  **Never run spin or stall tests that hold a wheel at full power; watch
+  `/wheels` and stop at the first stall.**
 - Thick carpet stopped spins in place (2026-11-28, recorded at 7.8-8.0 V):
   1.31 rad/s commanded, the wheels reached 25-50 % of it (PID saturated, full
   power) and the gyro read 0.03-0.5 rad/s, sometimes ~0: the tyres dig into the
@@ -374,20 +390,20 @@ git config core.sshCommand "ssh -i ~/.ssh/id_ed25519_personal.pub -o IdentitiesO
 Keep this list current: when an item is done, remove it in the same commit;
 when new work comes up, add it here.
 
-- M4 (right rear wheel) does not drive (found 2026-11-29 with `/wheels`): in
-  every move its encoder reads 0 while its PID sits at full power (+-200); on
-  straight runs M3 needs ~2x the left wheels' PWM to hold speed (it drags M4) and
-  in spins M3 stalls too, so the robot pivots on its right side (spins 15-30 %
-  of the command, right spins ~0, left arcs straight) and the right side of
-  `odom_raw` reads half (EKF forward speed ~25 % low). Motor code and pins are
-  unchanged since 11-27, when M4 worked: hardware. Check with the owner: M4's
-  6-pin cable at the board and at the motor (motor and encoder share it; a zero
-  count with no noise fits a loose plug), the wheel binding (PVC tape rubbing
-  the chassis since 11-28?), the gearbox. A stalled motor at full power heats:
-  until it is fixed, avoid long drives. Then re-run `angular_gain` (spins vs the
-  gyro) and the navigation test (place to place) to see the goal and recovery
+- Worn motors (found 2026-11-29, see Motors above): the owner is buying four new
+  310 1:20 motors (other models do not fit the chassis). Replace all four at
+  once (mixed motors make one side do the stalling). Then: flash the current
+  firmware (the stall guard; the ESP was left on a build without it, the robot
+  is off), compare the new motors with `pwm_test` (wheels in the air, the owner
+  says "go"), re-check the PID and `angular_gain` (spins vs the gyro) with the
+  owner watching, tape on all four tyres from the start, no spins on thick
+  carpet. Consider gentler spins (teleop/Nav2 max turn rate, smaller recovery
+  spins) and the old 45 mm wheels (~44 % more push). Mecanum wheels would turn
+  without scraping (less torque) but need new kinematics (`linear.y`) in the
+  firmware and the EKF, and roll poorly on carpet.
+  Then run the navigation test (place to place) to see the goal and recovery
   changes of 2026-11-29 work end to end: they are deployed but were not seen
-  finishing a goal because of this. Turns in place are commanded at least
+  finishing a goal because of the motors. Turns in place are commanded at least
   0.6 rad/s now (`v_angular_min_in_place`). AMCL fell ~0.7 s behind while
   driving (controller `transform_tolerance` 1.0 s now): check its CPU
   (`max_particles` 5000).
@@ -395,7 +411,7 @@ when new work comes up, add it here.
   (`RAINBOW_HALF_TRACK_MM` 115): its tight-arc rule (`min_inner_ratio` 0.15)
   switches to a turn in place at w/v > 12.3, where the ESP already runs the
   inner wheels backwards at 0.41 v (inner wheels stop at w/v = 8.7). Tuned by
-  eye with 0.12, so do not just change it: with M4 fixed, watch Nav2's curves
+  eye with 0.12, so do not just change it: with the new motors, watch Nav2's curves
   with the owner and set track_width 0.23 with a matching ratio.
 
 - Drive test with the ESP on (teleop, head directions, lidar/odometry, Nav2
