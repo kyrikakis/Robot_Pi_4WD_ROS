@@ -99,7 +99,7 @@ from nav2_msgs.action import DriveOnHeading, NavigateToPose, Spin
 from nav_msgs.msg import Odometry
 from rainbow_brain.battery import BatteryMonitor
 from rainbow_brain.commands import parse, phrases
-from rainbow_brain.faces import save_outcome
+from rainbow_brain.faces import detection_count, save_outcome
 from rainbow_brain.goal_client import GoalClient
 from rainbow_brain.greeting import Attention
 from rainbow_brain.lift import LIFT_PHRASES, LiftDetector, pick_phrase, PUT_DOWN_PHRASES
@@ -114,10 +114,11 @@ from rcl_interfaces.msg import Log
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.executors import (ExternalShutdownException, MultiThreadedExecutor,
-                             SingleThreadedExecutor)
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message
 from rclpy.task import Future
 from rclpy.time import Time
 from sensor_msgs.msg import CompressedImage, Imu, LaserScan
@@ -337,8 +338,8 @@ class BrainNode(Node):
                                  callback_group=self.group)
         # On brain_inputs (15 Hz); on_faces already ran on worker threads (reentrant
         # group), so its calls (emit, say, attention) are no new concurrency there
-        self.inputs.create_subscription(Detection2DArray, faces_topic, self.on_faces,
-                                        qos_profile_sensor_data)
+        self.inputs.create_subscription(Detection2DArray, faces_topic, self.on_faces_raw,
+                                        qos_profile_sensor_data, raw=True)
         self.initialpose_pub = self.create_publisher(
             PoseWithCovarianceStamped, '/initialpose', 10)
         # The head node's state: no photos while it moves or settles
@@ -914,6 +915,12 @@ class BrainNode(Node):
         self.grammar_pub.publish(String(data=json.dumps(phrases(self.place_names()))))
 
     # Camera and faces
+
+    def on_faces_raw(self, raw):
+        """Decode only arrays with detections: nearly every frame's is empty."""
+        if detection_count(raw) == 0:
+            return
+        self.on_faces(deserialize_message(raw, Detection2DArray))
 
     def on_faces(self, msg):
         """Tell the agent who is in view; the Hailo node puts names in class_id."""
@@ -1638,7 +1645,9 @@ class LinkHandler:
 
 def spin_inputs(node):
     """Spin the brain's frequent inputs (BrainNode.inputs) on their own thread."""
-    executor = SingleThreadedExecutor()
+    # Events executor: /tf at ~50 Hz cost ~7% of a core in the single-threaded one
+    # (the ToF node: ~9% -> ~3.5% for /tf and the IMU)
+    executor = EventsExecutor()
     executor.add_node(node)
     try:
         executor.spin()

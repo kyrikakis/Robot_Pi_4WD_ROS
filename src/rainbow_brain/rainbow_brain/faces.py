@@ -27,3 +27,23 @@ def save_outcome(result, message):
             return 'other_name'
         return 'same'
     return {2: 'many', 3: 'none'}.get(result, 'error')
+
+
+def detection_count(raw):
+    """Detections in a serialized vision_msgs/Detection2DArray (CDR), or None if unreadable.
+
+    The Hailo publishes one array per camera frame (15 Hz), nearly always empty;
+    counting from the bytes skips decoding those. Layout: 4-byte encapsulation
+    header (byte 1: 1 little-endian, 0 big-endian), stamp (sec, nanosec: 8 bytes),
+    frame_id (uint32 length with the NUL, the bytes), padding to 4 within the body,
+    then the detections' uint32 count.
+    """
+    if len(raw) < 16 or raw[1] not in (0, 1):
+        return None
+    order = 'little' if raw[1] == 1 else 'big'
+    length = int.from_bytes(raw[12:16], order)
+    offset = 16 + length
+    offset += -(offset - 4) % 4
+    if offset + 4 > len(raw):
+        return None
+    return int.from_bytes(raw[offset:offset + 4], order)
