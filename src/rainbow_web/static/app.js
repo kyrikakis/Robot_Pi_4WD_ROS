@@ -1062,9 +1062,39 @@ function chip(id, text, cls) {
   if (cls) el.classList.add(cls);
 }
 
+function setCameraOn(on, persist = true) {
+  state.cameraOn = on;
+  if (persist) store.set('cameraOn', on);
+  $('#camera-on').checked = on;
+  sendWant();
+  if (!on) {
+    const c = camera.el;
+    c.getContext('2d').clearRect(0, 0, c.width, c.height);
+    camera.lastFrame = 0;
+  }
+  camera.updateNote();
+}
+
+// The power level: active (sensors on), idle (sensors off), asleep (power_manager)
+function powerText(f) {
+  if (f.power === undefined) return ['--', ''];
+  if (f.power === 'asleep') return ['💤 Asleep', 'warn'];
+  if (f.power === 'sleeping') return ['Going to sleep…', 'warn'];
+  if (f.power === 'waking') return ['Waking…', 'warn'];
+  return f.sensors ? ['● Active', 'ok'] : ['○ Idle', 'ok'];
+}
+
 function renderStatus() {
   const s = state.status;
   const f = state.flags;
+  chip('#chip-power', ...powerText(f));
+  // The camera view the sleep button turned off comes back once the robot is awake
+  if (state.cameraOffForSleep && f.power === 'awake' && state.sawSleep) {
+    state.cameraOffForSleep = false;
+    state.sawSleep = false;
+    setCameraOn(true, false);
+  }
+  if (f.power && f.power !== 'awake') state.sawSleep = true;
   if (s) {
     const v = s.battery;
     if (v > 0) {
@@ -1073,9 +1103,7 @@ function renderStatus() {
     } else chip('#chip-battery', '🔋 --', 'bad');
     const loc = { sure: 'ok', roughly: 'warn' }[s.certainty] || 'bad';
     chip('#chip-loc', `📍 ${{ sure: 'sure', roughly: 'rough' }[s.certainty] || '?'}`, loc);
-    const power = f.power || 'awake';
-    if (power === 'awake') chip('#chip-nav', 'Nav', s.nav2 ? 'ok' : 'bad');
-    else chip('#chip-nav', power === 'asleep' ? 'Nav 💤' : `Nav ${power}…`, 'warn');
+    chip('#chip-nav', 'Nav', s.nav2 ? 'ok' : f.power && f.power !== 'awake' ? 'warn' : 'bad');
     const espOk = s.battery_age >= 0 && s.battery_age < 3;
     chip('#chip-esp', 'ESP', espOk ? 'ok' : 'bad');
     let act = s.activity && s.activity !== 'idle' ? s.activity : '';
@@ -1104,6 +1132,7 @@ function renderStatusTab() {
   const age = (a) => (a < 0 ? 'none yet' : `${a.toFixed(1)} s ago`);
   const rows = [
     ['Activity', s.activity],
+    ['Power', f.power === undefined ? '' : `${powerText(f)[0]} (${f.power}${f.sensors ? ', sensors on' : ', sensors off'})`],
     ['Mode', s.mode],
     ['Map', s.map],
     ['Localization', `${s.certainty || '?'}${s.position_std >= 0 ? ` (±${(s.position_std * 100).toFixed(0)} cm, ±${deg(s.yaw_std)})` : ''}`],
@@ -1444,23 +1473,23 @@ function setup() {
   });
   mapView.setRotation(mapView.userRot);   // the rotation saved last time
   $('#camera-on').checked = state.cameraOn;
-  const setCameraOn = (on) => {
-    state.cameraOn = on;
-    store.set('cameraOn', on);
-    $('#camera-on').checked = on;
-    sendWant();
-    if (!on) {
-      const c = camera.el;
-      c.getContext('2d').clearRect(0, 0, c.width, c.height);
-      camera.lastFrame = 0;
-    }
-    camera.updateNote();
-  };
-  $('#camera-on').addEventListener('change', (e) => setCameraOn(e.target.checked));
-  // Sleep: this page's camera view off first, or it would wake the robot straight away
+  $('#camera-on').addEventListener('change', (e) => {
+    state.cameraOffForSleep = false;    // the user's own choice from now on
+    setCameraOn(e.target.checked);
+  });
+  // Sleep: this page's camera view off for the sleep (it would wake the robot straight
+  // away), not saved; back on once the robot is awake again (renderStatus)
   $('#btn-sleep').addEventListener('click', () => {
-    setCameraOn(false);
-    call('sleep');
+    if (state.cameraOn) {
+      state.cameraOffForSleep = true;
+      setCameraOn(false, false);
+    }
+    call('sleep').then((res) => {
+      if (!res.ok && state.cameraOffForSleep) {    // refused: nothing to wake from
+        state.cameraOffForSleep = false;
+        setCameraOn(true, false);
+      }
+    });
   });
   $('#pip-on').checked = state.pip;
   $('#pip-on').addEventListener('change', (e) => {
