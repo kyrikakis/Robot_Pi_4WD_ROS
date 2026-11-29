@@ -1,5 +1,5 @@
 // micro-ROS node YB_Car_Node: the ROS contract of the stock Yahboom firmware,
-// plus lidar/enable, the lidar_speed_hz and pid_* parameters, esp_firmware and servo_goal. See
+// plus lidar/enable, the lidar_speed_hz and pid_* parameters, esp_firmware, wheels and servo_goal. See
 // firmware/README.md and firmware/DELTAS.md.
 //
 // Connection state machine: wait for the agent (ping), create the entities, spin
@@ -26,6 +26,7 @@
 #include <sensor_msgs/msg/imu.h>
 #include <sensor_msgs/msg/laser_scan.h>
 #include <std_msgs/msg/int32.h>
+#include <std_msgs/msg/int32_multi_array.h>
 #include <std_msgs/msg/string.h>
 #include <std_msgs/msg/u_int16.h>
 #include <std_srvs/srv/set_bool.h>
@@ -54,7 +55,7 @@ static rcl_allocator_t s_alloc;
 static rclc_support_t s_support;
 static rcl_node_t s_node;
 static rclc_executor_t s_exec;
-static rcl_publisher_t s_pub_odom, s_pub_scan, s_pub_battery, s_pub_version;
+static rcl_publisher_t s_pub_odom, s_pub_scan, s_pub_battery, s_pub_version, s_pub_wheels;
 static rcl_subscription_t s_sub_cmd, s_sub_s1, s_sub_s2, s_sub_goal, s_sub_beep;
 static rcl_service_t s_srv_lidar;
 static rclc_parameter_server_t s_params;
@@ -72,6 +73,13 @@ static nav_msgs__msg__Odometry s_odom;
 static sensor_msgs__msg__Imu s_imu;
 static sensor_msgs__msg__LaserScan s_scan;
 static std_msgs__msg__UInt16 s_battery;
+// wheels: per wheel (M1..M4) encoder count since boot, PID output (PWM ticks before
+// the dead zone) and target x100 (counts per 10 ms); while driving and 1 s after.
+#define WHEELS_FIELDS (3 * RAINBOW_NUM_WHEELS)
+#define WHEELS_LINGER_US 1000000
+static std_msgs__msg__Int32MultiArray s_wheels;
+static int32_t s_wheels_data[WHEELS_FIELDS];
+static int64_t s_wheels_active_us;
 static std_msgs__msg__String s_version;
 static geometry_msgs__msg__Twist s_cmd;
 static std_msgs__msg__Int32 s_s1, s_s2;
@@ -109,6 +117,9 @@ static void init_messages(void)
     s_odom.pose.pose.orientation.w = 1.0;
     s_odom.pose.covariance[0] = s_odom.pose.covariance[7] = s_odom.pose.covariance[35] = 0.001;
     s_odom.twist.covariance[0] = s_odom.twist.covariance[7] = s_odom.twist.covariance[35] = 0.0001;
+
+    s_wheels.data.data = s_wheels_data;
+    s_wheels.data.size = s_wheels.data.capacity = WHEELS_FIELDS;
 
     set_string(&s_imu.header.frame_id, "imu_frame");
     s_imu.orientation.w = 1.0;
@@ -235,6 +246,18 @@ static void on_odom_timer(rcl_timer_t *timer, int64_t last_call)
     s_odom.twist.twist.angular.z = dth / dt;
     stamp(&s_odom.header.stamp);
     SOFT(rcl_publish(&s_pub_odom, &s_odom, NULL));
+
+    int16_t out[RAINBOW_NUM_WHEELS];
+    float target[RAINBOW_NUM_WHEELS];
+    if (motors_get_debug(out, target)) s_wheels_active_us = now;
+    if (s_wheels_active_us != 0 && now - s_wheels_active_us < WHEELS_LINGER_US) {
+        for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
+            s_wheels_data[i] = (int32_t)counts[i];
+            s_wheels_data[RAINBOW_NUM_WHEELS + i] = out[i];
+            s_wheels_data[2 * RAINBOW_NUM_WHEELS + i] = (int32_t)lroundf(target[i] * 100.0f);
+        }
+        SOFT(rcl_publish(&s_pub_wheels, &s_wheels, NULL));
+    }
 }
 
 #if CONFIG_RAINBOW_PUBLISH_IMU
@@ -298,6 +321,8 @@ static bool create_entities(void)
                                    "scan"));
     OK(rclc_publisher_init_default(&s_pub_battery, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, UInt16),
                                    "battery"));
+    OK(rclc_publisher_init_best_effort(&s_pub_wheels, &s_node,
+                                       ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int32MultiArray), "wheels"));
     rmw_qos_profile_t latched = rmw_qos_profile_default;
     latched.durability = RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL;
     latched.depth = 1;
@@ -394,6 +419,7 @@ static void destroy_entities(void)
     SOFT(rcl_publisher_fini(&s_pub_scan, &s_node));
     SOFT(rcl_publisher_fini(&s_pub_battery, &s_node));
     SOFT(rcl_publisher_fini(&s_pub_version, &s_node));
+    SOFT(rcl_publisher_fini(&s_pub_wheels, &s_node));
     SOFT(rcl_node_fini(&s_node));
     SOFT(rclc_support_fini(&s_support));
 }

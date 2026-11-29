@@ -34,6 +34,9 @@ float motors_half_track(void);
 typedef enum { MOTOR_GAIN_KP, MOTOR_GAIN_KI, MOTOR_GAIN_KD, MOTOR_GAIN_KF, MOTOR_NUM_GAINS } motor_gain_t;
 float motors_get_gain(motor_gain_t g);
 void motors_set_gain(motor_gain_t g, float value);
+// Diagnostics: each wheel's last PID output (PWM ticks before the dead zone,
+// signed) and target (encoder counts per 10 ms); true while any target is non-zero.
+bool motors_get_debug(int16_t output[RAINBOW_NUM_WHEELS], float target[RAINBOW_NUM_WHEELS]);
 
 // Lidar (MS200): 360 one-degree bins, refreshed once per revolution.
 #define LIDAR_POINTS 360
