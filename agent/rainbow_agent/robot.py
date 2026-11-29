@@ -82,7 +82,9 @@ class SimRobot:
         """A short state summary for the model's context."""
         low = (' Battery empty: everything is paused and you cannot drive until you are '
                'charged.' if self.battery_low else '')
-        return (f'Activity: {self.activity}. Battery {self.battery:.1f} V.{low} '
+        quiet = (' Quiet mode is on: you only speak when someone talks to you.'
+                 if self.quiet else '')
+        return (f'Activity: {self.activity}. Battery {self.battery:.1f} V.{low}{quiet} '
                 f'Known places: {", ".join(sorted(self.places))}.')
 
     # Moves
