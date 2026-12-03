@@ -162,6 +162,7 @@ button.speed {
   padding: 2px 8px; font-size: 11px; border-radius: 999px; margin-left: 4px;
   background: var(--panel);
 }
+button.speed.on { background: var(--accent); color: #fff; }
 
 /* ---- map tools ---- */
 #maptools {

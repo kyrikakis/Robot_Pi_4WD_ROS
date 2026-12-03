@@ -512,7 +512,7 @@ class BrainNode(Node):
     # Picked up
 
     def on_cmd_vel(self, msg):
-        if abs(msg.linear.x) > 1e-3 or abs(msg.angular.z) > 1e-3:
+        if abs(msg.linear.x) > 1e-3 or abs(msg.linear.y) > 1e-3 or abs(msg.angular.z) > 1e-3:
             self.last_motion = time.monotonic()
             self.last_busy = self.last_motion
 

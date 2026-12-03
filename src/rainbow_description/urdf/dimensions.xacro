@@ -5,9 +5,11 @@
   Measured with a ruler (marked "measured"):
     wheel diameter 4.5 cm, wheelbase 13 cm, outer width across the tyres 14 cm,
     lidar base 14 cm, BNO055 7 cm, cameras 13 cm high and 8 cm apart.
-  Since 2026-11-27 the wheels are 6.5 cm: the heights above were measured on the
-  4.5 cm wheels and are raised by ride_lift (1 cm, half the diameter change);
-  not re-measured yet. The outer width was not re-measured either.
+  Since 2026-12-03 the wheels are 6 cm mecanum wheels, 2.8 cm wide (6.5 cm rubber
+  wheels from 2026-11-27): the heights above were measured on the 4.5 cm wheels
+  and are raised by ride_lift (0.75 cm, half the diameter change); not
+  re-measured yet. Outer width 15 cm: the owner's estimate (the wheels stick
+  out ~5 mm each side of the 14 cm chassis), not measured.
   Everything else is scaled from the photos in images/ using the wheel
   diameter (about +/-1 cm). Values marked TODO are placeholders.
 
@@ -18,15 +20,15 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!-- Wheels and chassis -->
-  <xacro:property name="wheel_diameter" value="0.065"/>   <!-- the new wheels' size -->
+  <xacro:property name="wheel_diameter" value="0.060"/>   <!-- mecanum wheels -->
   <!-- The heights below were measured on 4.5 cm wheels: the chassis rides higher
        by half the diameter change. -->
   <xacro:property name="measured_wheel_diameter" value="0.045"/>
   <xacro:property name="ride_lift" value="${(wheel_diameter - measured_wheel_diameter) / 2}"/>
   <xacro:property name="wheel_radius"   value="${wheel_diameter / 2}"/>
-  <xacro:property name="wheel_width"    value="0.020"/>
+  <xacro:property name="wheel_width"    value="0.028"/>
   <xacro:property name="wheelbase"      value="0.130"/>   <!-- measured: front axle to rear axle -->
-  <xacro:property name="outer_width"    value="0.140"/>   <!-- measured: outside of tyre to outside of tyre -->
+  <xacro:property name="outer_width"    value="0.150"/>   <!-- estimate: outside of wheel to outside of wheel -->
   <xacro:property name="track_width"    value="${outer_width - wheel_width}"/> <!-- tyre centre to tyre centre -->
 
   <xacro:property name="chassis_length"   value="0.158"/>

@@ -2,8 +2,8 @@ import math
 
 import numpy as np
 from rainbow_web.grids import (clamp, compact_scan, compose, costmap_rgba, drive_command,
-                               jpeg_from_cdr, map_rgba, quaternion_from_yaw, thin_path,
-                               voxel_columns, yaw_from_quaternion)
+                               jpeg_from_cdr, map_rgba, quaternion_from_yaw, strafe_command,
+                               thin_path, voxel_columns, yaw_from_quaternion)
 
 
 def test_yaw_round_trip():
@@ -74,6 +74,12 @@ def test_drive_command_limits():
     lin, ang = drive_command(1, 1, 0.2, 0.3, 0.1, 1.0)
     assert math.isclose(lin, 0.06) and ang == 0.5   # turning keeps half speed
     assert clamp(2, 0, 1) == 1
+
+
+def test_strafe_command():
+    assert strafe_command(1, 1, 0.15) == 0.15
+    assert strafe_command(-3, 0.5, 0.15) == -0.075
+    assert strafe_command(0.5, 2, 0.2) == 0.1      # speed setting clamped to 1
 
 
 def test_split_access_units():

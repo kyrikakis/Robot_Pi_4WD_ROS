@@ -22,8 +22,9 @@ compose setup lives in `~/hailo_tappas_ros2` on the host.
 | Hailo container ([hailo_tappas_ros2](https://github.com/kyrikakis/hailo_tappas_ros2)) | Face recognition and object detection (COCO) on the Hailo, capturing the RGB camera itself | No. Only `hailo_msgs` is built here, to read its messages |
 
 Contracts with the ESP firmware (node `YB_Car_Node`, do not rename): it
-subscribes to `cmd_vel` (skid-steer: it ignores `linear.y`, tested with the wheels
-lifted 2026-11-24), `servo_s1` (pan), `servo_s2` (tilt) and `/beep`, and
+subscribes to `cmd_vel` (mecanum wheels since 2026-12-03: `linear.x`, `linear.y`
+left and `angular.z`, build option `RAINBOW_MECANUM`; the skid-steer build ignores
+`linear.y`, tested with the wheels lifted 2026-11-24), `servo_s1` (pan), `servo_s2` (tilt) and `/beep`, and
 publishes `/odom_raw`, `/scan` in `laser_frame`, `/imu` in `imu_frame` (our
 firmware: off by default, build option `RAINBOW_PUBLISH_IMU`), and
 `/battery` (UInt16, volts x 10, 1 Hz; the owner's pack runs ~6.9-8.0 V). The ESP's IMU is mounted wrongly and
@@ -240,6 +241,18 @@ The code you edit is the code the robot runs. Lessons learned:
   the controller's footprint check and the collision monitor catch that. Its
   path poses have no frame_id, which Foxglove rejects: view `/plan_viz`
   (republished by `plan_viz`), not `/plan`.
+- Mecanum wheels (60 mm, 28 mm wide, fitted 2026-12-03; the rubber-wheel notes
+  below are history unless they say otherwise): the firmware gives each wheel its
+  own speed (`kinematics.c`, k = half wheelbase + half track 0.126 m, from the
+  owner's ~15 cm outer width estimate) and `/odom_raw` reports sideways speed,
+  which the EKF already fuses (vy). Nav2 stays non-holonomic on purpose
+  (`velocity_smoother` vy limits 0, graceful controller): a sideways move is as
+  blind as reversing (the ToF sees only +-24 deg ahead). Sideways moves are
+  teleop only: the phone page's strafe toggle (the drive stick's left/right, off
+  on every load, `max_lateral` 0.15 m/s). The watchdog's tight-arc rule is off
+  (`min_inner_ratio` 0) and `angular_gain` 1.0, both unmeasured on these wheels.
+  A cut wheel (stall guard) holds the other three: three mecanum wheels push
+  the robot sideways or round.
 - Turning: commands reach the gyro ~0.3 s late (recorded) and the robot turns
   at ~90% of the commanded rate (65 mm wheels, motor PID 3.0/0.6). On
   2026-11-29 it turned at only ~20-30% and arcs to the left came out nearly
@@ -283,7 +296,7 @@ The code you edit is the code the robot runs. Lessons learned:
   (the wheels never stopped). One layer of smooth (PVC) tape round all four
   tyres fixed it. Tape all four alike: tape on one axle moves the turning centre
   off `base_link`. Re-check `angular_gain` and hard-floor braking with the tape.
-- Tight arcs (inner wheels below `min_inner_ratio` 0.15 of the outer) become
+- Rubber wheels only: tight arcs (inner wheels below `min_inner_ratio` 0.15 of the outer) become
   turns in place in the velocity watchdog: pivoting on one side scrubs both
   sides and the wheel odometry reports motion that did not happen. At 0.3 slow
   curves stopped too often.
@@ -373,7 +386,9 @@ The code you edit is the code the robot runs. Lessons learned:
   (colcon picked up `firmware/`), `v1.0.0-rc.4` (2026-11-27) is rc.3 with
   `firmware/COLCON_IGNORE`; `v1.0.0-rc.5` (2026-11-28) adds the phone remote
   (`rainbow_web`), the lidar on pose estimates and goals, `map_tf_keeper` and the
-  Pi at stock 2.4 GHz. Tag releases
+  Pi at stock 2.4 GHz; `v1.0.0-rc.6` (2026-12-03) is `test-run` merged (stall
+  guard, `/motor_load`, power levels, `bno055_lean`, `pose_keeper`); `v1.0.0-rc.7`
+  (2026-12-03) the mecanum wheels (branch `mecanum`). Tag releases
   `vX.Y.Z` (`-rc.N` before production); the firmware's version is `git describe
   --tags` (`firmware/build.sh`), shown on `/esp_firmware`.
 
@@ -405,21 +420,24 @@ when new work comes up, add it here.
   says "go"), re-check the PID and `angular_gain` (spins vs the gyro) with the
   owner watching, tape on all four tyres from the start, no spins on thick
   carpet. Consider gentler spins (teleop/Nav2 max turn rate, smaller recovery
-  spins) and the old 45 mm wheels (~44 % more push). Mecanum wheels would turn
-  without scraping (less torque) but need new kinematics (`linear.y`) in the
-  firmware and the EKF, and roll poorly on carpet.
+  spins).
   Then run the navigation test (place to place) to see the goal and recovery
   changes of 2026-11-29 work end to end: they are deployed but were not seen
   finishing a goal because of the motors. Turns in place are commanded at least
   0.6 rad/s now (`v_angular_min_in_place`). AMCL fell ~0.7 s behind while
   driving (controller `transform_tolerance` 1.0 s now): check its CPU
   (`max_particles` 5000).
-- Velocity watchdog `track_width` 0.12 vs the firmware's effective track 0.23
-  (`RAINBOW_HALF_TRACK_MM` 115): its tight-arc rule (`min_inner_ratio` 0.15)
-  switches to a turn in place at w/v > 12.3, where the ESP already runs the
-  inner wheels backwards at 0.41 v (inner wheels stop at w/v = 8.7). Tuned by
-  eye with 0.12, so do not just change it: with the new motors, watch Nav2's curves
-  with the owner and set track_width 0.23 with a matching ratio.
+- Mecanum wheels (2026-12-03): code built and deployed (firmware flashed, image
+  rebuilt), the kinematics unit-tested on the Mac only; no wheel has turned on
+  them yet. With the owner watching, one test per "go": wheels in the air, forward,
+  strafe left and turn left in place, slowly, checking on `/wheels` that M1 left
+  front, M2 left rear, M3 right front, M4 right rear (from `motor_load.py`) and the
+  roller pattern are right (strafe left: M1 and M4 backward); then on the floor:
+  measure the outer width (footprint, `outer_width`) and the ride height, check
+  `RAINBOW_MECANUM_K_MM` against the gyro (spins), then `angular_gain`, the PID
+  and whether `/odom_raw`'s sideways speed is trustworthy (its covariance is a
+  guess); how they roll on carpet. The worn motors (above) make a mecanum robot
+  veer: test with the new ones.
 
 - Drive test with the ESP on (teleop, head directions, lidar/odometry, Nav2
   in a small room). The image rebuild of the refactor is done.

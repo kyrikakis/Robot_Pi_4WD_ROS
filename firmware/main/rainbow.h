@@ -14,20 +14,23 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "kinematics.h"
+
 #define RAINBOW_NUM_WHEELS 4
 
 // Motors: wheel speed PID at 100 Hz on core 1.
 void motors_init(void);
-// Body command (skid-steer): v forward in m/s, w turn rate in rad/s.
-void motors_command(float v, float w);
+// Body command: vx forward and vy left in m/s (vy ignored on skid-steer), w turn
+// rate in rad/s.
+void motors_command(float vx, float vy, float w);
 // Zero all wheel targets (agent lost, command timeout).
 void motors_stop(void);
 // Encoder counts since boot, per wheel (M1..M4), forward positive.
 void motors_get_counts(int64_t counts[RAINBOW_NUM_WHEELS]);
 // Metres of travel per encoder count.
 float motors_metres_per_count(void);
-// Half track (m) of the kinematics, shared with the odometry.
-float motors_half_track(void);
+// The kinematics (skid-steer or mecanum), shared with the odometry.
+const kin_config_t *motors_kinematics(void);
 // PID gains (on encoder counts per 10 ms -> PWM ticks) and feedforward (ticks
 // per count/10 ms of target), live-tunable through parameters; boot values are
 // the build options.

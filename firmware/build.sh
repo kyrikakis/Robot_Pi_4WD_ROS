@@ -54,6 +54,13 @@ if [ "$(cat "$COMP/.app-colcon.meta.sha256" 2>/dev/null)" != "$META_SUM" ]; then
   echo "$META_SUM" > "$COMP/.app-colcon.meta.sha256"
 fi
 
+# Our options always come from main/Kconfig.projbuild's defaults: idf.py keeps
+# the values an existing sdkconfig has, so a changed default (the wheel size)
+# would otherwise be ignored on a machine that built before.
+if [ -f sdkconfig ]; then
+  sed -i.bak '/CONFIG_RAINBOW_/d' sdkconfig && rm -f sdkconfig.bak
+fi
+
 VERSION=$(git describe --always --dirty --tags 2>/dev/null || echo unknown)
 TTY=$([ -t 0 ] && echo -it || echo -i)
 docker run --rm $TTY -v "$PWD":/project -w /project \

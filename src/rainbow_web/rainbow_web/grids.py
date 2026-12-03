@@ -148,6 +148,14 @@ def drive_command(x, z, scale, max_linear, max_reverse, max_angular):
     return linear, angular
 
 
+def strafe_command(y, scale, max_lateral):
+    """Joystick sideways (y left, -1..1) to a sideways velocity (mecanum wheels).
+
+    Slow on purpose: nothing sees low obstacles at the robot's sides.
+    """
+    return clamp(float(y), -1.0, 1.0) * max_lateral * clamp(float(scale), 0.0, 1.0)
+
+
 def jpeg_from_cdr(buf):
     """Return the data field of a serialized sensor_msgs/CompressedImage (CDR).
 

@@ -69,8 +69,9 @@ def running_programs(status_output):
 
 
 def is_motion(twist):
-    """Whether a command moves the robot (skid-steer: forward speed or turn)."""
-    return abs(twist.linear.x) > MOTION_EPS or abs(twist.angular.z) > MOTION_EPS
+    """Whether a command moves the robot: forward, sideways (mecanum) or turning."""
+    return (abs(twist.linear.x) > MOTION_EPS or abs(twist.linear.y) > MOTION_EPS
+            or abs(twist.angular.z) > MOTION_EPS)
 
 
 def goal_active(status_array):

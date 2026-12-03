@@ -12,10 +12,17 @@ were read from its NVS: domain 20, serial agent at 921600 baud, servo offsets
 - Topic names, types, frame ids (`odom_frame`, `base_footprint`, `imu_frame`,
   `laser_frame`), odometry covariances, scan layout (360 x 1 deg from -pi,
   0.12-8 m) and its angle mapping, battery as volts x 10.
-- Kinematics: wheel speed = v -/+ w x 0.115 m (stock `ROBOT_APB`), 1 m/s wheel
-  limit, 1040 encoder counts per revolution; build options now. The wheel
-  circumference is 204.2 mm since the 65 mm wheels (2026-11-27; stock: 150.8 mm,
-  a 48 mm wheel, with the old 45 mm wheels).
+- Kinematics (skid-steer build, `RAINBOW_MECANUM` off): wheel speed = v -/+ w x
+  0.115 m (stock `ROBOT_APB`), 1 m/s wheel limit, 1040 encoder counts per
+  revolution; build options now. Ours: when a wheel would pass the limit, all
+  four slow down together (stock: each side clamped alone, bending the arc).
+  Wheel circumference: 188.5 mm for the 60 mm mecanum wheels (2026-12-03),
+  204.2 mm for the 65 mm wheels (2026-11-27; stock: 150.8 mm, a 48 mm wheel,
+  with the old 45 mm wheels).
+- Mecanum kinematics (new, `RAINBOW_MECANUM`, default since 2026-12-03): each
+  wheel its own speed from `linear.x`, `linear.y` and `angular.z`
+  (`kinematics.c`, k = half wheelbase + half track, 0.126 m), odometry with
+  sideways speed; a wheel cut by the stall guard holds the other three too.
 - Motor control: 25 kHz PWM, 400-tick period, 200-tick dead zone, incremental
   PID on encoder counts per 10 ms (stock gains 1.0/0.2/0.2; ours since the
   65 mm wheels: 3.0/0.6/0.2, live-tunable as parameters).

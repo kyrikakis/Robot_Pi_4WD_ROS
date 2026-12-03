@@ -48,9 +48,10 @@ While some page listens: {"t": "audio", "ok": bool} when the microphone's stream
 starts or cannot be had (the voice program stopped).
 
 Parameters: port (80), camera_topic, max_linear (m/s), max_reverse (m/s),
-max_angular (rad/s), max_head_rate (rad/s), low_width (px, the "low" camera
-quality's width), h264_width (px), audio_tap (the voice node's socket),
-camera_enabled (live: false sends no camera frames).
+max_lateral (m/s, sideways on mecanum wheels), max_angular (rad/s),
+max_head_rate (rad/s), low_width (px, the "low" camera quality's width),
+h264_width (px), audio_tap (the voice node's socket), camera_enabled (live: false
+sends no camera frames).
 """
 
 import asyncio
@@ -139,6 +140,7 @@ class WebNode(Node):
             'camera_topic', '/hailo_face_recognition/image_bbx/compressed').value
         self.max_linear = param('max_linear', 0.45).value
         self.max_reverse = param('max_reverse', 0.10).value
+        self.max_lateral = param('max_lateral', 0.15).value
         self.max_angular = param('max_angular', 1.8).value
         self.max_head_rate = param('max_head_rate', 1.2).value
         self.low_width = param('low_width', 640).value
@@ -517,11 +519,12 @@ class WebNode(Node):
             self.interaction_sent[source] = now
             self.interaction_pub.publish(String(data=f'web {source}'))
 
-    def drive(self, x, z, speed):
+    def drive(self, x, z, speed, y=0.0):
         linear, angular = grids.drive_command(x, z, speed, self.max_linear,
                                               self.max_reverse, self.max_angular)
         msg = Twist()
         msg.linear.x = linear
+        msg.linear.y = grids.strafe_command(y, speed, self.max_lateral)
         msg.angular.z = angular
         self.cmd_pub.publish(msg)
 
@@ -647,11 +650,12 @@ class Server:
         kind = msg.get('t')
         if kind == 'drive':
             x, z = float(msg.get('x', 0.0)), float(msg.get('z', 0.0))
-            page.driving = x != 0.0 or z != 0.0
+            y = float(msg.get('y', 0.0))
+            page.driving = x != 0.0 or z != 0.0 or y != 0.0
             page.last_drive = time.monotonic()
             if page.driving:
                 self.node.interaction('drive')
-            self.node.drive(x, z, float(msg.get('speed', 1.0)))
+            self.node.drive(x, z, float(msg.get('speed', 1.0)), y)
         elif kind == 'head':
             self.node.interaction('head')
             self.node.jog(msg.get('x', 0.0), msg.get('y', 0.0))

@@ -29,6 +29,7 @@ const state = {
   pipSize: store.get('pipSize', null),   // [w, h] px of the small view, or the default
   quality: store.get('quality', 'low'),
   speed: store.get('speed', 60),
+  strafe: false,      // the drive stick's left/right moves sideways; off on every load
   layers: Object.assign({ scan: true, plan: true, places: true, global_costmap: false,
     local_costmap: false, local_voxels: true }, store.get('layers', {})),
   status: null,
@@ -981,7 +982,8 @@ class Stick {
 }
 
 const driveStick = new Stick($('#zone-drive'), DRIVE_HZ, (x, y) => {
-  send({ t: 'drive', x: y, z: -x, speed: state.speed / 100 });
+  if (state.strafe) send({ t: 'drive', x: y, y: -x, z: 0, speed: state.speed / 100 });
+  else send({ t: 'drive', x: y, z: -x, speed: state.speed / 100 });
 }, () => {
   // Taking the stick cancels what the robot is doing on its own (a trip, a turn)
   const s = state.status;
@@ -996,7 +998,7 @@ const headStick = new Stick($('#zone-head'), HEAD_HZ, (x, y) => {
 const sticks = [driveStick, headStick];
 
 /* Keyboard driving: arrows or W A S D (Up+Right arcs right, like the stick's top
-   right); hold Shift for half speed. Sent at DRIVE_HZ while a key is down, zeros
+   right; with strafe on, Left/Right move sideways); hold Shift for half speed. Sent at DRIVE_HZ while a key is down, zeros
    on release, so the watchdog stops the robot if the page goes away. */
 (function keyboardDrive() {
   const KEYS = { ArrowUp: 'f', w: 'f', W: 'f', ArrowDown: 'b', s: 'b', S: 'b',
@@ -1013,11 +1015,12 @@ const sticks = [driveStick, headStick];
     let z = turn * 0.7;
     if (fwd && turn) { x = fwd * 0.55; z = turn * 0.55; }
     const k = slow ? 0.5 : 1;
-    return [x * k, z * k];
+    if (state.strafe) return [fwd * k, 0, turn * k];
+    return [x * k, z * k, 0];
   };
   const tick = () => {
-    const [x, z] = command();
-    send({ t: 'drive', x, z, speed: state.speed / 100 });
+    const [x, z, y] = command();
+    send({ t: 'drive', x, y, z, speed: state.speed / 100 });
   };
   const stop = () => {
     if (!timer) return;
@@ -1465,6 +1468,12 @@ function setup() {
   $('#speed').addEventListener('click', () => {
     const steps = [30, 60, 100];
     setSpeed(steps[(steps.indexOf(state.speed) + 1) % steps.length] || 60);
+  });
+  // strafe (mecanum): the drive stick's left/right moves sideways instead of turning
+  $('#strafe').addEventListener('click', () => {
+    sticks.forEach((s) => s.release());
+    state.strafe = !state.strafe;
+    $('#strafe').classList.toggle('on', state.strafe);
   });
 
   $$('#quality button').forEach((b) => {
