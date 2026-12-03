@@ -352,8 +352,9 @@ The code you edit is the code the robot runs. Lessons learned:
 - `main` is the finished robot. New work happens on a branch per feature (the brain,
   steps 1-7 of `docs/brain.md`, our own ESP32 firmware, the 65 mm wheels' fixes, the
   head's pan sign, the lidar on pose estimates and goals (`test-run`) and the phone
-  remote (`mobile-web`) are merged; `test-run` is the working branch, at `main` since
-  2026-11-28); do not merge to `main` or suggest merging until the owner says so.
+  remote (`mobile-web`) are merged; `test-run`, the working branch since 2026-11-28,
+  was merged on 2026-12-03 and work continues on `main` since, the owner's choice);
+  do not merge a feature branch to `main` or suggest merging until the owner says so.
 - Python nodes: ament_python, one node per module, `ament_flake8 --linelength 100`
   clean. New services go in `rainbow_interfaces`. Keep the old topics
   (`/head/*_rotation`, `/eyes`, `/speech/*`) working.
