@@ -413,9 +413,7 @@ when new work comes up, add it here.
 
 - Worn motors (found 2026-11-29, see Motors above): the owner is buying four new
   310 1:20 motors (other models do not fit the chassis). Replace all four at
-  once (mixed motors make one side do the stalling). Then: flash the current
-  firmware (the stall guard and `/motor_load`; the ESP was left on a build without
-  them, the robot is off), delete `/data/rainbow/motor_load.yaml` so the new motors
+  once (mixed motors make one side do the stalling). Then: delete `/data/rainbow/motor_load.yaml` so the new motors
   start from zero, compare the new motors with `pwm_test` (wheels in the air, the owner
   says "go"), re-check the PID and `angular_gain` (spins vs the gyro) with the
   owner watching, tape on all four tyres from the start, no spins on thick
