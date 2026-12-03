@@ -2,8 +2,9 @@
 //
 // Kept equal to the stock firmware so the ROS side (velocity watchdog gains, EKF)
 // sees the same robot: 25 kHz PWM with a 400-tick period, a 200-tick dead zone
-// added to any non-zero output, an incremental PID on encoder counts per 10 ms,
-// and wheel speed = v -/+ w * half_track.
+// added to any non-zero output, and an incremental PID on encoder counts per 10 ms.
+// Wheel speeds come from kinematics.c: skid-steer (v -/+ w * half_track, as stock)
+// or mecanum (CONFIG_RAINBOW_MECANUM).
 //
 // Differences: a wheel whose target is zero brakes and its PID resets (the stock
 // PID hunted around zero through the dead zone), the motors stop when cmd_vel is
@@ -11,7 +12,8 @@
 // when a wheel at full power reads the opposite way to its target (a reversed
 // encoder makes the PID push harder the faster the wheel turns), and a stall
 // guard (stall_guard.c) cuts a wheel that sits at full power without turning,
-// lets it rest, then lets it try again.
+// lets it rest, then lets it try again. On mecanum wheels a cut wheel holds the
+// other three too: three mecanum wheels drive the robot sideways or round.
 
 #include <math.h>
 #include <string.h>
@@ -23,6 +25,7 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
+#include "kinematics.h"
 #include "rainbow.h"
 #include "stall_guard.h"
 
@@ -74,12 +77,12 @@ static volatile motor_load_t s_load[RAINBOW_NUM_WHEELS];  // since boot; written
 
 static volatile float s_gain[MOTOR_NUM_GAINS];  // kp, ki, kd, kf
 static float s_m_per_count;
-static float s_half_track;
+static kin_config_t s_kin;
 static float s_max_speed;
 static stall_config_t s_stall;
 
 float motors_metres_per_count(void) { return s_m_per_count; }
-float motors_half_track(void) { return s_half_track; }
+const kin_config_t *motors_kinematics(void) { return &s_kin; }
 float motors_get_gain(motor_gain_t g) { return s_gain[g]; }
 void motors_set_gain(motor_gain_t g, float value) { s_gain[g] = value; }  // one aligned float: atomic
 
@@ -243,10 +246,24 @@ static void motor_task(void *arg)
             }
             continue;
         }
+        bool hold = false;  // mecanum: another wheel is cut, hold this one too
+        if (s_kin.mecanum) {
+            for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
+                if (stall[i].rest > 0) hold = true;
+            }
+        }
         for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
             int c = read_count(i);
             float measured = (float)(c - last[i]);
             last[i] = c;
+            if (hold && stall[i].rest == 0 && target[i] != 0.0f) {
+                memset(&pid[i], 0, sizeof(pid[i]));  // no windup while held
+                wrong_way[i] = 0;
+                count_load(i, 0.0f, false, false);
+                s_output[i] = 0;
+                motor_drive(i, 0);
+                continue;
+            }
             if (target[i] == 0.0f) {
                 memset(&pid[i], 0, sizeof(pid[i]));
                 memset(&stall[i], 0, sizeof(stall[i]));
@@ -293,22 +310,18 @@ static void motor_task(void *arg)
     }
 }
 
-static float clamp_speed(float v)
+void motors_command(float vx, float vy, float w)
 {
-    if (v > s_max_speed) return s_max_speed;
-    if (v < -s_max_speed) return -s_max_speed;
-    return v;
-}
-
-void motors_command(float v, float w)
-{
-    float left = clamp_speed(v - w * s_half_track);
-    float right = clamp_speed(v + w * s_half_track);
+    float wheel[RAINBOW_NUM_WHEELS];
+    kin_wheels(&s_kin, vx, vy, w, s_max_speed, wheel);
     float per_period = s_m_per_count * (1000.0f / PID_PERIOD_MS);  // m/s per count/period
+    bool zero = true;
+    for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
+        if (wheel[i] != 0.0f) zero = false;
+    }
     taskENTER_CRITICAL(&s_lock);
-    if (left == 0.0f && right == 0.0f) s_fault = false;
-    s_target_counts[0] = s_target_counts[1] = left / per_period;
-    s_target_counts[2] = s_target_counts[3] = right / per_period;
+    if (zero) s_fault = false;
+    for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) s_target_counts[i] = wheel[i] / per_period;
     s_last_command_us = esp_timer_get_time();
     taskEXIT_CRITICAL(&s_lock);
 }
@@ -364,7 +377,11 @@ void motors_init(void)
     s_gain[MOTOR_GAIN_KD] = CONFIG_RAINBOW_PID_KD_X100 / 100.0f;
     s_gain[MOTOR_GAIN_KF] = CONFIG_RAINBOW_PID_KF_X100 / 100.0f;
     s_m_per_count = CONFIG_RAINBOW_WHEEL_CIRCUMFERENCE_UM / 1e6f / CONFIG_RAINBOW_ENCODER_COUNTS_PER_REV;
-    s_half_track = CONFIG_RAINBOW_HALF_TRACK_MM / 1000.0f;
+#ifdef CONFIG_RAINBOW_MECANUM
+    s_kin.mecanum = true;
+#endif
+    s_kin.half_track = CONFIG_RAINBOW_HALF_TRACK_MM / 1000.0f;
+    s_kin.k = CONFIG_RAINBOW_MECANUM_K_MM / 1000.0f;
     s_max_speed = CONFIG_RAINBOW_MAX_WHEEL_SPEED_MM_S / 1000.0f;
     s_stall.high_output = PID_OUTPUT_MAX * CONFIG_RAINBOW_STALL_OUTPUT_PCT / 100.0f;
     s_stall.stall_periods = CONFIG_RAINBOW_STALL_MS / PID_PERIOD_MS;

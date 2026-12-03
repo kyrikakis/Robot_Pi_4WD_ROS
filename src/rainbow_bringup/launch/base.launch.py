@@ -55,12 +55,12 @@ def generate_launch_description():
         ),
 
         # 20 Hz so commands reach the ESP as often as Nav2's controller sends them.
-        # angular_gain 1.1: measured (65 mm wheels, motor PID 3.0/0.6, 2026-11-27),
-        # spins in place turn at ~90% of the commanded rate
+        # Mecanum wheels (2026-12-03): angular_gain 1.0 and min_inner_ratio 0 (off)
+        # until measured. The rubber wheels' values were angular_gain 1.1 (65 mm
+        # wheels, spins turned at ~90% of the command: skid-steer slip) and
+        # min_inner_ratio 0.15 (tight arcs pivot and scrub; mecanum wheels do not)
         Node(package='rainbow_drivers', executable='cmd_vel_watchdog',
-             # min_inner_ratio 0.15 (default 0.3): turn in place only when the inner
-             # wheels nearly stop; at 0.3 slow curves stopped the robot too often
-             parameters=[{'rate': 20.0, 'angular_gain': 1.1, 'min_inner_ratio': 0.15}]),
+             parameters=[{'rate': 20.0, 'angular_gain': 1.0, 'min_inner_ratio': 0.0}]),
         Node(package='rainbow_drivers', executable='eyes', respawn=True, respawn_delay=2.0),
         Node(package='rainbow_drivers', executable='ip_publisher'),
     ])

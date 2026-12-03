@@ -57,8 +57,8 @@ def test_is_motion():
     t.angular.z = 0.5
     assert is_motion(t)
     t.angular.z = 0.0
-    t.linear.y = 0.3  # skid-steer: ignored by the ESP
-    assert not is_motion(t)
+    t.linear.y = 0.3  # sideways on mecanum wheels
+    assert is_motion(t)
 
 
 def test_a_running_nav2_goal_keeps_it_on():

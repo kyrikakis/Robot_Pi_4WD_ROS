@@ -14,7 +14,8 @@ min_inner_ratio of the outer wheels (the robot pivots on one side, both sides
 scrub, and the wheel odometry reports forward motion the robot does not make),
 the forward speed is dropped and the robot turns in place instead. It drives
 on once the arc opens up again (above min_inner_ratio + hysteresis). 0 turns
-this off.
+this off (skid-steer only: off for the mecanum wheels). linear.y (sideways,
+mecanum) is passed through as it is.
 
 Subscribes: cmd_vel_stamped (geometry_msgs/Twist)  Nav2's collision monitor
             output; the name is historical, it is not a stamped message.

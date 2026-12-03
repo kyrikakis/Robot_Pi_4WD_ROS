@@ -110,7 +110,8 @@ controller_server:
 
 # Both costmaps use the same layers; keep them in sync when tuning.
 #   footprint:       in base_link, from rainbow_description: chassis and
-#                    wheels 19 x 14 cm, head reaching 10 cm ahead of centre
+#                    wheels 19 x 15 cm (mecanum wheels 5 mm out each side),
+#                    head reaching 10 cm ahead of centre
 #   obstacle_layer:  lidar scan
 #   voxel_layer:     ToF point cloud, for obstacles below the lidar's scan
 #                    plane (15.7 cm)
@@ -123,7 +124,7 @@ global_costmap:
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base_link
-      footprint: "[[0.10, 0.07], [0.10, -0.07], [-0.09, -0.07], [-0.09, 0.07]]"
+      footprint: "[[0.10, 0.075], [0.10, -0.075], [-0.09, -0.075], [-0.09, 0.075]]"
       footprint_padding: 0.0   # the forbidden zone is exactly the robot's half-width
       resolution: 0.02
       track_unknown_space: true
@@ -223,7 +224,7 @@ local_costmap:
       width: 3
       height: 3
       resolution: 0.02
-      footprint: "[[0.10, 0.07], [0.10, -0.07], [-0.09, -0.07], [-0.09, 0.07]]"
+      footprint: "[[0.10, 0.075], [0.10, -0.075], [-0.09, -0.075], [-0.09, 0.075]]"
       footprint_padding: 0.0   # the forbidden zone is exactly the robot's half-width
       plugins: ["obstacle_layer", "voxel_layer", "inflation_layer"]
       obstacle_layer:

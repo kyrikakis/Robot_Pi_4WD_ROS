@@ -124,7 +124,14 @@ static void init_messages(void)
     set_string(&s_odom.child_frame_id, "base_footprint");
     s_odom.pose.pose.orientation.w = 1.0;
     s_odom.pose.covariance[0] = s_odom.pose.covariance[7] = s_odom.pose.covariance[35] = 0.001;
-    s_odom.twist.covariance[0] = s_odom.twist.covariance[7] = s_odom.twist.covariance[35] = 0.0001;
+    s_odom.twist.covariance[0] = s_odom.twist.covariance[35] = 0.0001;
+    // Sideways: mecanum rollers slip more than the wheels roll (unmeasured guess,
+    // 10x forward); skid-steer reports vy = 0, which stays near-certain.
+#ifdef CONFIG_RAINBOW_MECANUM
+    s_odom.twist.covariance[7] = 0.001;
+#else
+    s_odom.twist.covariance[7] = 0.0001;
+#endif
 
     s_wheels.data.data = s_wheels_data;
     s_wheels.data.size = s_wheels.data.capacity = WHEELS_FIELDS;
@@ -158,7 +165,7 @@ static void init_messages(void)
 static void on_cmd_vel(const void *msg)
 {
     const geometry_msgs__msg__Twist *t = msg;
-    motors_command((float)t->linear.x, (float)t->angular.z);  // skid-steer: linear.y ignored
+    motors_command((float)t->linear.x, (float)t->linear.y, (float)t->angular.z);  // vy: mecanum only
 }
 
 static void on_servo_s1(const void *msg) { servos_set(SERVO_S1, ((const std_msgs__msg__Int32 *)msg)->data); }
@@ -245,12 +252,11 @@ static void on_odom_timer(rcl_timer_t *timer, int64_t last_call)
         d[i] = (counts[i] - s_prev_counts[i]) * m;
         s_prev_counts[i] = counts[i];
     }
-    double left = (d[0] + d[1]) / 2, right = (d[2] + d[3]) / 2;
-    double ds = (left + right) / 2;
-    double dth = (right - left) / 2 / motors_half_track();
+    double ds, dy, dth;
+    kin_body(motors_kinematics(), d, &ds, &dy, &dth);
     double mid = s_heading + dth / 2;
-    s_x += ds * cos(mid);
-    s_y += ds * sin(mid);
+    s_x += ds * cos(mid) - dy * sin(mid);
+    s_y += ds * sin(mid) + dy * cos(mid);
     s_heading += dth;
 
     s_odom.pose.pose.position.x = s_x;
@@ -258,6 +264,7 @@ static void on_odom_timer(rcl_timer_t *timer, int64_t last_call)
     s_odom.pose.pose.orientation.z = sin(s_heading / 2);
     s_odom.pose.pose.orientation.w = cos(s_heading / 2);
     s_odom.twist.twist.linear.x = ds / dt;
+    s_odom.twist.twist.linear.y = dy / dt;
     s_odom.twist.twist.angular.z = dth / dt;
     stamp(&s_odom.header.stamp);
     SOFT(rcl_publish(&s_pub_odom, &s_odom, NULL));
