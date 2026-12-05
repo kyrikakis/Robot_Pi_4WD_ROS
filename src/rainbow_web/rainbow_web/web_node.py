@@ -20,10 +20,10 @@ While the map is wanted, the page also gets the state of Nav2's current goal
   {"t": "goal", "state": "active", "remaining": m, "eta": s, "recoveries": n}
   {"t": "goal", "state": "succeeded" | "aborted" | "canceled"}   at the end
   {"t": "goal", "state": "idle"}   no longer followed (no page shows the map)
-      quality: h264 (the page's "Fast" where the browser has WebCodecs) is the
-      camera re-encoded by an ffmpeg process to H.264 at h264_width px (~0.4
-      Mbit/s, ~18% of a core); it runs only while some page shows the camera in
-      h264. low: JPEG at low_width px (~3 Mbit/s); high: the Hailo's JPEG as it is
+      quality: h264 (the page's "Fast" where the browser can play H.264: WebCodecs
+      on HTTPS or localhost, else Media Source Extensions) is the camera re-encoded
+      by an ffmpeg process to H.264 at h264_width px (~0.4 Mbit/s, ~13% of a core
+      at 10 fps); it runs only while some page shows the camera in h264. low: JPEG at low_width px (~3 Mbit/s); high: the Hailo's JPEG as it is
       (1280x720, ~23 Mbit/s).
       system: the System tab is open (Pi health, programs, BNO055, Wi-Fi every 2 s)
       audio: the page's Listen button is on: the robot's microphone, read from the

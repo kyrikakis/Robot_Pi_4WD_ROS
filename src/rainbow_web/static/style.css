@@ -71,6 +71,8 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
 .view, .view-note { left: 0; top: 0; width: 100%; height: 100%; }
 .view { position: absolute; display: block; }
 #camera { object-fit: contain; background: #000; }
+/* MSE's video plays hidden; its pictures are drawn on #camera (app.js) */
+.mse-video { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; }
 #map { background: #20232b; }
 .view-note {
   position: absolute; display: flex; align-items: center; justify-content: center;

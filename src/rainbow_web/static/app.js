@@ -302,8 +302,14 @@ const listen = {
 
 /* ---------------------------------------------------------------- camera */
 
-// H.264 needs WebCodecs (Safari 16.4+, Chrome); without it "Fast" is a small JPEG
-const H264 = typeof VideoDecoder === 'function';
+// H.264 ("Fast"): WebCodecs where the browser offers it (HTTPS or localhost only),
+// else Media Source Extensions (fmp4.js wraps each frame in an MP4 fragment; iPhones
+// have only ManagedMediaSource, iOS 17.1+); without either, "Fast" is a small JPEG.
+const WEBCODECS = typeof VideoDecoder === 'function';
+const MS = window.ManagedMediaSource || window.MediaSource;
+const MSE = !WEBCODECS && !!MS && !!window.Fmp4
+  && MS.isTypeSupported('video/mp4; codecs="avc1.42E01E"');
+const H264 = WEBCODECS || MSE;
 
 function hasIdr(bytes) {
   for (let i = 0; i + 3 < bytes.length; i++) {
@@ -335,7 +341,8 @@ const camera = {
     this.updateNote();
   },
   h264(buf, bytes) {
-    if (!H264) return;
+    if (MSE) { msePlayer.push(bytes); return; }
+    if (!WEBCODECS) return;
     if (!this.decoder || this.decoder.state === 'closed') {
       this.decoder = new VideoDecoder({
         output: (f) => { this.draw(f, f.displayWidth, f.displayHeight); f.close(); },
@@ -359,6 +366,115 @@ const camera = {
   },
 };
 setInterval(() => camera.updateNote(), 1000);
+
+// H.264 through MSE: a hidden <video> plays the fragments, each new picture is drawn
+// on the camera canvas. Kept at the live edge: it jumps ahead when more than 0.3 s
+// is buffered and forgets what it played. A pause in the stream (camera off, page
+// hidden) starts it afresh with the next keyframe.
+const msePlayer = {
+  video: null,
+  source: null,
+  buffer: null,
+  mux: null,
+  codec: null,
+  queue: [],
+  lastAt: 0,
+  broken: false,
+  start() {
+    this.stop();
+    const v = document.createElement('video');
+    v.muted = true;
+    v.autoplay = true;
+    v.playsInline = true;
+    v.disableRemotePlayback = true;    // ManagedMediaSource needs it (no AirPlay)
+    v.setAttribute('playsinline', '');
+    v.className = 'mse-video';
+    document.body.appendChild(v);
+    const source = new MS();
+    source.addEventListener('sourceopen', () => this.feed(), { once: true });
+    v.src = URL.createObjectURL(source);
+    this.video = v;
+    this.source = source;
+    this.mux = new Fmp4();
+    this.codec = null;
+    this.queue = [];
+    this.broken = false;
+    let shown = -1;
+    const draw = () => {
+      if (this.video !== v) return;
+      if (v.videoWidth && v.currentTime !== shown) {
+        shown = v.currentTime;
+        camera.draw(v, v.videoWidth, v.videoHeight);
+      }
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(draw);
+      else requestAnimationFrame(draw);
+    };
+    draw();
+  },
+  stop() {
+    if (!this.video) return;
+    URL.revokeObjectURL(this.video.src);
+    this.video.removeAttribute('src');
+    this.video.load();
+    this.video.remove();
+    this.video = this.source = this.buffer = null;
+  },
+  push(bytes, again = false) {
+    const now = performance.now();
+    if (!this.video || this.broken || now - this.lastAt > 1500) this.start();
+    this.lastAt = now;
+    const out = this.mux.push(bytes, now);
+    if (!out) return;                        // waiting for a keyframe
+    if (out.init) {
+      if (this.codec && !again) { this.start(); this.push(bytes, true); return; }  // new size
+      this.codec = out.codec;
+      this.queue.push(out.init);
+    }
+    if (this.queue.length > 4) {             // behind: drop to the next keyframe
+      if (!out.key) return;
+      this.queue = this.queue.filter((q) => q === out.init);
+    }
+    this.queue.push(out.fragment);
+    this.feed();
+  },
+  feed() {
+    if (!this.source || this.source.readyState !== 'open' || !this.codec) return;
+    try {
+      if (!this.buffer) {
+        this.buffer = this.source.addSourceBuffer(`video/mp4; codecs="${this.codec}"`);
+        this.buffer.mode = 'segments';
+        this.buffer.addEventListener('updateend', () => this.updated());
+        this.buffer.addEventListener('error', () => { this.broken = true; });
+      }
+      if (this.buffer.updating || !this.queue.length) return;
+      this.buffer.appendBuffer(this.queue.shift());
+    } catch (e) {
+      this.broken = true;                    // e.g. QuotaExceededError: start afresh
+    }
+  },
+  updated() {
+    const v = this.video;
+    const b = this.buffer;
+    if (!v || !b) return;
+    if (b.buffered.length) {
+      const start = b.buffered.start(b.buffered.length - 1);
+      const end = b.buffered.end(b.buffered.length - 1);
+      if (end - v.currentTime > 0.3 || v.currentTime < start) {
+        v.currentTime = Math.max(start, end - 0.05);
+      }
+      if (v.currentTime - b.buffered.start(0) > 10) {
+        try { b.remove(0, v.currentTime - 5); return; } catch (e) { /* next time */ }
+      }
+    }
+    if (v.paused) v.play().catch(() => {});   // e.g. iOS Low Power Mode: retried on a touch
+    this.feed();
+  },
+};
+if (MSE) {
+  document.addEventListener('pointerdown', () => {
+    if (msePlayer.video && msePlayer.video.paused) msePlayer.video.play().catch(() => {});
+  }, { passive: true });
+}
 setInterval(() => send({ t: 'ping', time: performance.now() }), 2000);
 
 /* ---------------------------------------------------------------- map */
@@ -1071,6 +1187,7 @@ function setCameraOn(on, persist = true) {
   $('#camera-on').checked = on;
   sendWant();
   if (!on) {
+    msePlayer.stop();
     const c = camera.el;
     c.getContext('2d').clearRect(0, 0, c.width, c.height);
     camera.lastFrame = 0;

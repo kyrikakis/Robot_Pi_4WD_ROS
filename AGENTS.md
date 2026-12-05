@@ -388,7 +388,8 @@ The code you edit is the code the robot runs. Lessons learned:
   (`rainbow_web`), the lidar on pose estimates and goals, `map_tf_keeper` and the
   Pi at stock 2.4 GHz; `v1.0.0-rc.6` (2026-12-03) is `test-run` merged (stall
   guard, `/motor_load`, power levels, `bno055_lean`, `pose_keeper`); `v1.0.0-rc.7`
-  (2026-12-03) the mecanum wheels (branch `mecanum`). Tag releases
+  (2026-12-03) the mecanum wheels (branch `mecanum`); `v1.0.0-rc.8` (2026-12-05)
+  the phone remote's H.264 camera over plain HTTP (MSE). Tag releases
   `vX.Y.Z` (`-rc.N` before production); the firmware's version is `git describe
   --tags` (`firmware/build.sh`), shown on `/esp_firmware`.
 
@@ -532,8 +533,13 @@ when new work comes up, add it here.
 - Phone remote (`rainbow_web`, branch `mobile-web`, built 2026-11-28): a web page
   on port 80, `http://rainbow.local/` (mDNS alias from `pi-files/rainbow-mdns.service`
   on the host). Camera (the Hailo's `image_bbx`: "Fast" is H.264 at 640 px
-  from an ffmpeg that runs only while a page watches, ~0.4 Mbit/s and ~18% of a
-  core, decoded in the browser with WebCodecs; a 640 px JPEG without WebCodecs;
+  from an ffmpeg that runs only while a page watches, ~0.4 Mbit/s and ~13% of a
+  core at the Hailo's ~10 fps (2026-12-05: ~9% is decoding the 720p JPEG, ~4% the
+  x264 encode), played in the browser with WebCodecs, which browsers offer only on
+  HTTPS or localhost, else with Media Source Extensions (`static/fmp4.js` wraps each
+  frame in an MP4 fragment; since 2026-12-05, before that every browser on
+  `http://rainbow.local/` got the JPEG fallback); a 640 px JPEG without either
+  (cv2 in rainbow_web; the Hailo's own process is ~45% of a core);
   "Sharp" the 1280x720 JPEG, ~23 Mbit/s; benchmark 2026-11-28: the Pi is ~94%
   busy while Nav2 drives, so the encoder competes with it),
   map with lidar/plan/places/costmaps/local voxels (by height) and the goal status (any Nav2 goal), drive and head joysticks, places, goals,
