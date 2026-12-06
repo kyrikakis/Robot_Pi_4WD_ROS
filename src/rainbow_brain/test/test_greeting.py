@@ -68,3 +68,13 @@ def test_a_conversation_extends_the_look():
     run(a, 5.0)                                     # looking since 1 s
     a.extend(5.0, 45.0)
     assert run(a, 60.0, start=5.0) == [(50.0, 'end')]
+
+
+def test_stop_watching_ends_the_look_for_this_presence():
+    a = Attention()
+    assert run(a, 2.0) == [(1.0, 'start')]
+    a.rearm()                                       # greeting switched on again meanwhile
+    a.release()                                     # "stop watching"
+    assert run(a, 30.0, start=2.0) == []            # still in view: not followed again
+    assert run(a, 12.0, start=32.0, seen=False) == []
+    assert run(a, 2.0, start=44.0) == [(45.0, 'start')]   # a new presence: looked at

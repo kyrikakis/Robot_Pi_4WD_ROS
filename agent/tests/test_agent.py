@@ -7,7 +7,8 @@ from types import SimpleNamespace as NS
 from rainbow_agent.config import Config
 from rainbow_agent.conversation import Conversation, EVENT_PREFIX
 from rainbow_agent.evaluate import check, value_matches
-from rainbow_agent.guards import check_remember_face, said_no, wants_action, wants_photo
+from rainbow_agent.guards import (check_remember_face, said_no, said_yes, wants_action,
+                                  wants_photo)
 from rainbow_agent.robot import SimRobot
 from rainbow_agent.skills import NAMES
 import yaml
@@ -410,3 +411,13 @@ def test_names_for_whisper(tmp_path):
 def test_said_no():
     assert said_no('No.') and said_no("No, it's Stefanos") and said_no("That's wrong")
     assert not said_no('Yes.') and not said_no('Nobody knows')
+
+
+def test_said_yes_in_a_noisy_answer():
+    assert said_yes('Yes.') and said_yes('Okay!') and said_yes('Right, that is it')
+    # A long follow-up with noise before the yes (the name check looped on it)
+    assert said_yes("Hmm, the... yes, that's right.") and said_yes('Uh, yeah')
+    assert not said_yes("No, that's not right") and not said_yes('Mm, no, wrong.')
+    assert not said_yes('the living room') and not said_yes('I am not sure')
+    assert check_remember_face('Stefanos', 'my name is Stefanos',
+                               'Stefanos, did I get that right?', 'Mm, the, yes.') is None

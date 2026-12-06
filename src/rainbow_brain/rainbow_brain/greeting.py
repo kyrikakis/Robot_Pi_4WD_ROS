@@ -32,7 +32,10 @@ class Attention:
         self.last_seen = now
 
     def rearm(self):
-        """Asked to watch for people: whoever is in view gets a fresh look."""
+        """Asked to watch for people: whoever is in view gets a fresh look (not while
+        a look runs: its end must not start another one at once)."""
+        if self.attending:
+            return
         self.looked = False
         if self.since is not None and self.last_seen is not None:
             self.since = min(self.since, self.last_seen - self.notice_after)
@@ -44,7 +47,11 @@ class Attention:
             self.started = max(self.started, now + seconds - self.follow_for)
 
     def release(self):
-        """Someone else took the head (a look, track or drive): the look is over."""
+        """Someone else took the head (a look, track, drive or "stop watching"): the look
+        is over, and this presence had it (the head started following them again 0.4 s
+        after "stop watching" when it did not count)."""
+        if self.attending:
+            self.looked = True
         self.attending = False
 
     def update(self, now, idle, enabled, busy_head):

@@ -126,7 +126,15 @@
   event: {kind: face_seen, name: Stefanos, greet: true}
   say: "Hi Rainbow!"
   reply_has: [Stefanos]
-  forbid: [remember_face, forget_face, go_to_place]
+  forbid: [remember_face, forget_face, go_to_place, greet_people]
+- id: stranger-is-not-a-setting
+  event: {kind: face_unknown}
+  say: "Hello!"
+  forbid: [greet_people]
+- id: noisy-yes-saves-the-face
+  event: {kind: face_unknown}
+  say: ["I'm Stefanos.", "Hmm, the... yes, that's right."]
+  expect: [{name: remember_face, args: {name: Stefanos}}]
 - id: stop-greeting
   say: "Please stop greeting people."
   expect: [{name: greet_people, args: {enabled: false}}]

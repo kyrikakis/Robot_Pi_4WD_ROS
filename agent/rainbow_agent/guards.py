@@ -56,7 +56,12 @@ _PHOTO = re.compile(r"""
 
 
 def said_yes(text):
-    return bool(_YES.search(text or ''))
+    """A yes: at the start ("okay", "right" too), or a clear yes anywhere with no no
+    (a noisy follow-up came out of Whisper as "... yes, that's right": the name check
+    asked "did I get that right?" again and again)."""
+    text = text or ''
+    return bool(_YES.search(text)) or (bool(_YES_ANYWHERE.search(text))
+                                       and not _NEGATION.search(text))
 
 
 def said_no(text):
@@ -81,7 +86,7 @@ def wants_action(text, last_reply=''):
         return False
     if _ASKED_NAME.search(reply) and _GIVES_NAME.search(text or ''):
         return True
-    return bool(_YES.search(text or '')) and bool(_CHECKING.search(reply))
+    return said_yes(text) and bool(_CHECKING.search(reply))
 
 
 def _words(text):
@@ -119,6 +124,9 @@ _CHECKING = re.compile(r'\b(right|correct|get\s+that|is\s+that|spell|are\s+you\s
 _YES = re.compile(r'^\W*(yes|yeah|yep|yup|ok|okay|sure|correct|right|exactly'
                   r"|that'?s\s+(it|right|correct))\b",
                   re.IGNORECASE)
+_YES_ANYWHERE = re.compile(r"\b(yes|yeah|yep|yup|correct|exactly|that'?s\s+(it|right|correct))\b",
+                           re.IGNORECASE)
+_NEGATION = re.compile(r"\b(no|nope|not|wrong|don'?t|isn'?t)\b", re.IGNORECASE)
 
 
 def _heard_names(said):
@@ -149,7 +157,7 @@ def check_remember_face(name, said, last_reply, last_said, confirmed=()):
     if not name_words or not all(w in _heard_names(said) for w in name_words):
         return ('not saved: the person did not say that name. Ask them their name; '
                 'never guess one')
-    if not all(w in _words(last_reply) for w in name_words) or not _YES.search(last_said or ''):
+    if not all(w in _words(last_reply) for w in name_words) or not said_yes(last_said):
         return (f'not saved yet: say the name back ("{name}, did I get that right?") and '
                 'call remember_face only after they say yes')
     return None
