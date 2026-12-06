@@ -20,7 +20,8 @@ process: nothing else may record from it.
 The eyes are open only while the robot listens: from the wake word through the
 recording and the wait for the answer, and in the follow-up window after it speaks,
 and for stop_eyes seconds (2) after the stop word; otherwise idle_eyes ('closed').
-They are published only on a change, so the phone page's eye buttons and the brain's sad eyes (low battery) hold until the next one.
+They are published only on a change, so the phone page's eye buttons and the brain's
+sad eyes (low battery) hold until the next one.
 A short soft hum, a rising "hmm?", can play too
 (wake_beep, beep_volume 0.35; off by default): the recording then skips its 0.32 s,
 since the mic hears it, and that skip cut off commands said in one breath ("Rainbow,
