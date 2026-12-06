@@ -549,6 +549,10 @@ load with it on).
   stops any follow; saved in `<data_dir>/settings.json`, on again with "you can
   watch again" / "start watching". The wake word turns the head to the person in
   view (the tracker finds the face, else the body) for the conversation (45 s).
+  The first known face in that look is the caller: their words reach the agent
+  with `speaker` (greeted by name, in a fun way, once per session), or, if they
+  said only "hey Rainbow", a `caller` event after `caller_wait_s` (5 s) has the
+  agent greet them; the walk-by greeting is held back meanwhile.
   "stop" ends any follow, and no look of its own starts until the next wake word
   (follow-ups do not count: noise starts some).
 

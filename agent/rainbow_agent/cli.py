@@ -236,7 +236,9 @@ async def run_agent(cfg):
             note('robot event', event)
             reply = await conversation.robot_event(event)
             if reply:
-                await reply_with(reply)
+                # A caller greeted: listen for what they want, unless the agent ended it
+                listen = conversation.go_on if event.get('kind') == 'caller' else None
+                await reply_with(reply, listen=listen)
 
     async def utterances():
         while True:
@@ -263,7 +265,7 @@ async def run_agent(cfg):
             status.set(last_heard=text)
             status.log('info', f'you> {text} (heard in {seconds:.2f} s)')
             start = time.monotonic()
-            reply = await conversation.user_says(text)
+            reply = await conversation.user_says(text, speaker=u.get('speaker'))
             await reply_with(reply, time.monotonic() - start, answer=True,
                              listen=conversation.go_on)
 

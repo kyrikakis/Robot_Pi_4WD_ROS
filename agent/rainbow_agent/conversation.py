@@ -36,7 +36,7 @@ from rainbow_agent.status import Status
 
 EVENT_PREFIX = '[Robot event] '
 # Events the agent answers at once (the others wait for the next thing said)
-SPOKEN_EVENTS = {'failed', 'face_unknown'}
+SPOKEN_EVENTS = {'failed', 'face_unknown', 'caller'}
 NUDGE = (EVENT_PREFIX + 'You answered without calling a tool, so nothing happened. '
          'Call the matching tool now; do not reply with text.')
 NAME_CHECK = re.compile(r'did\s+i\s+get\s+(that|your\s+name)\s+right', re.IGNORECASE)
@@ -82,6 +82,11 @@ def describe_event(event):
                 'will not drive until I am charged; I already said so out loud')
     if kind == 'battery_ok':
         return 'my battery is charged again; I can drive again'
+    if kind == 'caller':
+        name = event.get('name')
+        return (f'{name} just called me ("hey Rainbow") and I turned to look at them (face '
+                f'recognition): greet {name} by name in a fun, fancy way, in one or two '
+                'short sentences')
     if kind == 'face_unknown':
         return 'someone I do not know has been in front of my camera for a few seconds'
     if kind == 'track_lost':
@@ -125,6 +130,7 @@ class Conversation:
         self.pending_events = []
         self.confirmed_names = set()   # names the person said yes to (remember_face)
         self.looks_different = set()   # names saved with a face unlike the one in view
+        self.greeted = set()           # callers greeted by name in this session
         self.last_turn = 0.0
         self.memory = memory
         self.log = log
@@ -149,6 +155,7 @@ class Conversation:
         self.pending_events = []
         self.confirmed_names = set()   # names the person said yes to (remember_face)
         self.looks_different = set()   # names saved with a face unlike the one in view
+        self.greeted = set()           # callers greeted by name in this session
         self.memories = []
         self.session_started = time.time()
         self.turns = 0
@@ -182,8 +189,11 @@ class Conversation:
         except Exception as e:
             self.log(f'could not recall: {type(e).__name__}: {e}')
 
-    async def user_says(self, text):
-        """The user's words (already transcribed). Returns the reply text."""
+    async def user_says(self, text, speaker=None):
+        """The user's words (already transcribed). Returns the reply text.
+
+        speaker: who is talking, by face recognition (they called the robot): greeted
+        by name, once per session."""
         async with self.lock:
             self._maybe_new_session()
             if not self.messages:
@@ -191,6 +201,11 @@ class Conversation:
             for note in self.pending_events:
                 self.messages.append({'role': 'user', 'content': EVENT_PREFIX + note})
             self.pending_events = []
+            if speaker and speaker not in self.greeted:
+                self.greeted.add(speaker)
+                self.messages.append({'role': 'user', 'content': EVENT_PREFIX + (
+                    f'{speaker} is the one talking to me (face recognition): start the '
+                    f'reply by greeting {speaker} by name in a fun, fancy way, then answer.')})
             self.messages.append({'role': 'user', 'content': text})
             if said_no(text) and NAME_CHECK.search(self._latest_reply()):
                 # Misheard a name (Whisper spells uncommon names its own way): asking
@@ -220,6 +235,9 @@ class Conversation:
             self.pending_events.append(note)
             return None
         async with self.lock:
+            if event.get('kind') == 'caller':
+                self._maybe_new_session()
+                self.greeted.add(str(event.get('name')))
             self.messages.append({'role': 'user', 'content': EVENT_PREFIX + note})
             return await self._reported_turn()
 

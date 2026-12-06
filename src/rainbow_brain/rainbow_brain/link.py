@@ -9,10 +9,11 @@ replaces the old one. Protocol, JSON text messages (docs/brain.md):
   call {id, skill, args}              result {id, result}
   say {text, answer, listen}          event {event}      state {state}
   status {status}                     utterance {audio (base64 16-bit PCM), rate,
-  log {level, text}                              follow_up} or {handled, text, action}
+  log {level, text}                              follow_up, speaker} or {handled, text, action}
 
 status is what the agent is doing (rainbow_interfaces/AgentStatus fields, sent on
 change), log its log lines (level debug, info, warn or error); both are for Foxglove.
+utterance's speaker (optional): the name face recognition gives the person who called.
 say's answer (optional, false) marks a reply to a person: spoken even in quiet mode.
 say's listen (optional): the agent's decision, once it is spoken: true goes on listening
 for an answer without the wake word, false ends the conversation; absent, the voice

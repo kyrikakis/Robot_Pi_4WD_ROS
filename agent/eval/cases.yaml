@@ -127,6 +127,11 @@
   say: "Hi Rainbow!"
   reply_has: [Stefanos]
   forbid: [remember_face, forget_face, go_to_place, greet_people]
+- id: caller-greeted-by-name
+  event: {kind: caller, name: Stefanos}
+  say: "Turn left."
+  reply_has: [Stefanos]
+  expect: [{name: turn}]
 - id: stranger-is-not-a-setting
   event: {kind: face_unknown}
   say: "Hello!"

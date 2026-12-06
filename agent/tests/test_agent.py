@@ -431,3 +431,20 @@ def test_name_check_takes_spellings_of_the_same_name():
                                'yes') is None
     assert 'did not say' in check_remember_face('Steve', 'my name is Stefanos',
                                                 'Steve, did I get that right?', 'yes')
+
+
+def test_caller_is_greeted_by_name_once_per_session():
+    conv, llm, robot = make(message('Ahoy Stefanos, captain of the house! I am great.'),
+                            message('You are welcome!'))
+    run(conv.user_says('how are you?', speaker='Stefanos'))
+    notes = [m['content'] for m in conv.messages if m['role'] == 'user']
+    assert any('greeting Stefanos by name' in n for n in notes)
+    run(conv.user_says('thanks', speaker='Stefanos'))
+    notes = [m['content'] for m in conv.messages if m['role'] == 'user']
+    assert sum('greeting Stefanos by name' in n for n in notes) == 1
+
+
+def test_caller_event_is_spoken():
+    conv, llm, robot = make(message('Well hello, Stefanos, my favourite human!'))
+    reply = run(conv.robot_event({'kind': 'caller', 'name': 'Stefanos'}))
+    assert 'Stefanos' in reply and 'Stefanos' in conv.greeted

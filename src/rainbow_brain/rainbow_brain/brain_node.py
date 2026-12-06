@@ -370,6 +370,10 @@ class BrainNode(Node):
         # ends the conversation (end); both until the next wake word
         self.hush_until = 0.0
         self.end_until = 0.0
+        # Who called (the wake word): the first known face seen in the following seconds,
+        # for the agent's greeting by name ({'at', 'name', 'done'} or None)
+        self.caller = None
+        self.caller_wait = self.declare_parameter('caller_wait_s', 5.0).value
         self.create_subscription(Utterance, '/voice/utterance', self.on_utterance, 10,
                                  callback_group=self.group)
         self.create_subscription(Empty, '/voice/stop', self.on_voice_stop, 10,
@@ -1042,9 +1046,14 @@ class BrainNode(Node):
                 if not name or name.lower() == 'unknown':
                     unknown = unknown or result.hypothesis.score >= 0.5
                     continue
+                c = self.caller
+                called = c is not None and time.monotonic() - c['at'] < self.caller_wait + 10.0
+                if called and c['name'] is None:
+                    c['name'] = name    # who called: greeted by name by the agent
                 if now - self.faces_seen.get(name, -1e9) >= self.face_repeat:
                     self.get_logger().info(f'face seen: {name}')
-                    self.emit({'kind': 'face_seen', 'name': name, 'greet': self.greet})
+                    self.emit({'kind': 'face_seen', 'name': name,
+                               'greet': self.greet and not called})
                     self.attention.extend(time.monotonic(), self.greet_talk_s)
                     if self.greet and self.mode == 'local':
                         self.say(f'Hi {name}!')
@@ -1370,6 +1379,8 @@ class BrainNode(Node):
         self.busy()
         self.last_asked = time.monotonic()
         self.hush_until = self.end_until = 0.0     # a new conversation
+        self.caller = {'at': time.monotonic(), 'name': None, 'done': False}
+        self.executor.create_task(self.greet_caller, self.caller)
         self.look_at_caller()
 
     def on_utterance(self, msg):
@@ -1386,11 +1397,36 @@ class BrainNode(Node):
             self.local_command(msg.command, command)
         elif self.mode == 'remote':
             audio = base64.b64encode(bytes(msg.samples.tobytes())).decode('ascii')
-            self.link.send({'type': 'utterance', 'audio': audio,
-                            'rate': msg.sample_rate, 'follow_up': msg.follow_up})
+            out = {'type': 'utterance', 'audio': audio, 'rate': msg.sample_rate,
+                   'follow_up': msg.follow_up}
+            speaker = self.caller_name()
+            if speaker:
+                out['speaker'] = speaker    # face recognition: who is talking
+            if self.caller is not None and not msg.follow_up:
+                self.caller['done'] = True  # greeted with the reply, not on its own
+            self.link.send(out)
         elif not msg.follow_up:
             self.say("I'm offline right now. I can only go to places I know, "
                      'come back, or wait.')
+
+    def caller_name(self):
+        """The caller's name while their call is fresh, else None."""
+        c = self.caller
+        if c is None or time.monotonic() - c['at'] > self.caller_wait + 10.0:
+            return None
+        return c['name'] or next(iter(self.names_in_view()), None)
+
+    async def greet_caller(self, caller):
+        """Only "hey Rainbow" and no words after it: once the face is known, the agent
+        greets them by name (with words, the name goes with the utterance instead)."""
+        await self.sleep(self.caller_wait)
+        if caller is not self.caller or caller['done'] or self.mode != 'remote':
+            return
+        name = caller['name'] or next(iter(self.names_in_view()), None)
+        caller['done'] = True
+        if name:
+            self.get_logger().info(f'called by {name}')
+            self.emit({'kind': 'caller', 'name': name})
 
     async def say_after(self, seconds, text):
         await self.sleep(seconds)
