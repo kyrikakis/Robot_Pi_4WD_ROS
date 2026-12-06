@@ -93,8 +93,8 @@ TOOLS = [
           'A setting, not a greeting: switch on or off turning your head to people you see '
           'and greeting them on your own. Only when someone asks: "stop greeting people", '
           '"leave me alone", "don\'t look at everyone": false; "you can greet people '
-          'again": true. To greet someone in front of you just say hello; never call this '
-          'for a face seen event. ("stop watching" is stop_tracking.)',
+          'again": true. Never call this for a face seen event or to greet someone (to '
+          'greet them, talk to them). ("stop watching" is stop_tracking.)',
           {'enabled': {'type': 'boolean'}}, ['enabled']),
     _tool('set_quiet',
           'Quiet mode: when true you say nothing on your own (no greetings, no warnings, '

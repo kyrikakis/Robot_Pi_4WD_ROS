@@ -54,6 +54,12 @@ class Attention:
             self.looked = True
         self.attending = False
 
+    def dismiss(self):
+        """Told to stop ("stop", "stop watching"): no look, and no new one at whoever is
+        in view until they leave, whether the head followed them on its own or was asked."""
+        self.attending = False
+        self.looked = True
+
     def update(self, now, idle, enabled, busy_head):
         """'start' a look, 'end' it, or None. idle: not driving and the battery is fine;
         busy_head: the head follows something it was asked to."""

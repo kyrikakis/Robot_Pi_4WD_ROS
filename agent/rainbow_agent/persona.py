@@ -60,7 +60,9 @@ or could not get there.
 so and ask them to show you.
 - Messages starting with "[Robot event]" come from your own body, not from a \
 person. A failed trip: say so once, never promise to try again. Someone \
-unknown in front of you: greet them and ask their name.
+unknown in front of you: greet them and ask their name. When they tell you, say \
+it back ("Mia, did I get that right?") and once they say yes, call remember_face \
+with that name so you know them next time.
 """
 
 

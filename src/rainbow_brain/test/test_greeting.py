@@ -78,3 +78,12 @@ def test_stop_watching_ends_the_look_for_this_presence():
     assert run(a, 30.0, start=2.0) == []            # still in view: not followed again
     assert run(a, 12.0, start=32.0, seen=False) == []
     assert run(a, 2.0, start=44.0) == [(45.0, 'start')]   # a new presence: looked at
+
+
+def test_stop_dismisses_whoever_is_here_even_when_asked_to_track():
+    a = Attention()
+    assert run(a, 0.5, busy_head=True) == []        # tracking on request: no look of its own
+    a.dismiss()                                     # "stop"
+    assert run(a, 20.0, start=0.5) == []            # still in view, head free: not followed
+    assert run(a, 12.0, start=20.5, seen=False) == []
+    assert run(a, 2.0, start=32.5) == [(33.5, 'start')]   # came back later: looked at

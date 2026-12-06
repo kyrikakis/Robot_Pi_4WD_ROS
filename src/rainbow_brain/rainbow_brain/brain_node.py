@@ -906,7 +906,7 @@ class BrainNode(Node):
         return await self.run_nav2('driving', self.drive_client, goal, goal_handle, feedback)
 
     def stop(self):
-        self.release_attention()
+        self.attention.dismiss()        # "stop" also stops watching faces, and it stays so
         self.stop_tracking()
         with self.lock:
             current = self.current
@@ -1725,7 +1725,7 @@ class LinkHandler:
         return out
 
     def skill_stop_tracking(self):
-        self.node.release_attention()
+        self.node.attention.dismiss()      # not followed again by the greeting's own look
         self.node.stop_tracking()
         return {'ok': True, 'message': 'stopped following; my head is back in the middle'}
 
