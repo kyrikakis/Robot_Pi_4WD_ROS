@@ -251,9 +251,12 @@ async def run_agent(cfg):
             status.set(phase='transcribing')
             audio = pcm16_to_float(base64.b64decode(u.get('audio', '')))
             names = known_names(cfg.data / 'names.txt', conversation.confirmed_names)
-            text, seconds = await asyncio.to_thread(whisper.transcribe, audio, names)
+            asked = conversation.asked_question()
+            text, seconds = await asyncio.to_thread(whisper.transcribe, audio, names, asked)
             status.set(phase='idle', stt_seconds=round(seconds, 2))
-            if conversation.asked_question():
+            for dropped, why in whisper.dropped:
+                note('unsure', f'{dropped!r} ({why})', level='info')
+            if asked:
                 text = answer_text(text)        # a short "yes" must not be dropped
                 ok = bool(text)
             else:

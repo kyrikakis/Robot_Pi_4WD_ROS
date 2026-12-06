@@ -48,6 +48,51 @@ def is_speech(text):
     return not any(sentences.count(x) >= 3 for x in set(sentences))
 
 
+# Per-segment confidence (Whisper's own numbers): background voices and noise come out
+# as fluent-looking rubbish, but with a high no-speech probability, a low average
+# log-probability or repetitive text. Whisper's defaults only skip a segment when
+# no_speech_prob > 0.6 AND avg_logprob < -1; these are stricter, and unmeasured on
+# the robot: dropped segments are logged with their numbers, to tune from real data.
+MAX_NO_SPEECH = 0.5
+MIN_LOGPROB = -0.8
+MAX_COMPRESSION = 2.4
+
+
+def weak_segment(segment, lenient=False):
+    """Why a segment is unlikely to be real speech ('' if it is fine).
+
+    lenient (an answer to the robot's question): only the no-speech test, and only
+    with a poor log-probability too: a short "yes" is often low-confidence.
+    """
+    no_speech = segment.get('no_speech_prob', 0.0)
+    logprob = segment.get('avg_logprob', 0.0)
+    compression = segment.get('compression_ratio', 0.0)
+    if lenient:
+        if no_speech > MAX_NO_SPEECH and logprob < MIN_LOGPROB:
+            return f'no speech {no_speech:.2f}, logprob {logprob:.2f}'
+        return ''
+    if no_speech > MAX_NO_SPEECH:
+        return f'no speech {no_speech:.2f}'
+    if logprob < MIN_LOGPROB:
+        return f'logprob {logprob:.2f}'
+    if compression > MAX_COMPRESSION:
+        return f'repetitive {compression:.2f}'
+    return ''
+
+
+def confident_text(segments, lenient=False):
+    """(text of the confident segments, [(dropped text, why), ...])."""
+    kept, dropped = [], []
+    for segment in segments:
+        text = segment.get('text', '').strip()
+        why = weak_segment(segment, lenient)
+        if why:
+            dropped.append((text, why))
+        elif text:
+            kept.append(text)
+    return ' '.join(kept), dropped
+
+
 def pcm16_to_float(data):
     """16-bit little-endian PCM bytes -> float32 samples in [-1, 1]."""
     return np.frombuffer(data, dtype='<i2').astype(np.float32) / 32768.0
@@ -83,9 +128,11 @@ class Whisper:
         import mlx_whisper  # slow import (MLX); only when speech is used
         self._transcribe = mlx_whisper.transcribe
         self.model_dir = str(model_dir)
+        self.dropped = []
 
-    def transcribe(self, audio, names=()):
-        """audio: a WAV path or 16 kHz float32 samples. Returns (text, seconds).
+    def transcribe(self, audio, names=(), lenient=False):
+        """audio: a WAV path or 16 kHz float32 samples. Returns (text, seconds); the
+        segments dropped as unlikely speech (confident_text) are in self.dropped.
 
         names: people's names to expect. Whisper writes uncommon names its own way
         ("Stefanos" came out as "Stefano" and "Stephalos"); a prompt that lists them
@@ -97,4 +144,9 @@ class Whisper:
         prompt = ('Names: ' + ', '.join(names) + '.') if names else None
         result = self._transcribe(audio, path_or_hf_repo=self.model_dir, language='en',
                                   condition_on_previous_text=False, initial_prompt=prompt)
-        return result['text'].strip(), time.monotonic() - start
+        segments = result.get('segments')
+        if segments is None:
+            self.dropped = []
+            return result['text'].strip(), time.monotonic() - start
+        text, self.dropped = confident_text(segments, lenient)
+        return text, time.monotonic() - start

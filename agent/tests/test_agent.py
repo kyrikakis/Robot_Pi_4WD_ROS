@@ -257,6 +257,27 @@ def test_whisper_silence_hallucinations_are_dropped():
                          'You can make it very special.')
 
 
+def test_unsure_segments_are_dropped():
+    from rainbow_agent.stt import confident_text
+    good = {'text': ' Go to the kitchen.', 'no_speech_prob': 0.05, 'avg_logprob': -0.2,
+            'compression_ratio': 1.1}
+    noise = {'text': ' And then he said', 'no_speech_prob': 0.8, 'avg_logprob': -0.5,
+             'compression_ratio': 1.2}
+    garbled = {'text': ' Sakis the pot', 'no_speech_prob': 0.1, 'avg_logprob': -1.3,
+               'compression_ratio': 1.0}
+    loop = {'text': ' la la la la la la', 'no_speech_prob': 0.1, 'avg_logprob': -0.3,
+            'compression_ratio': 3.0}
+    text, dropped = confident_text([noise, good, garbled, loop])
+    assert text == 'Go to the kitchen.' and len(dropped) == 3
+    # An answer: a quiet, unsure "yes" is kept unless it is also likely no speech
+    yes = {'text': ' Yes.', 'no_speech_prob': 0.55, 'avg_logprob': -0.9,
+           'compression_ratio': 0.6}
+    assert confident_text([yes])[0] == ''
+    assert confident_text([yes], lenient=True)[0] == ''
+    yes['no_speech_prob'] = 0.3
+    assert confident_text([yes], lenient=True)[0] == 'Yes.'
+
+
 class FakeMemory:
 
     def __init__(self):
