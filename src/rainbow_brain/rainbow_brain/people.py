@@ -42,15 +42,14 @@ class People:
             now = self.clock()
             p = self.people.setdefault(name, {'first_seen': now, 'visits': 0})
             last = p.get('last_seen')
-            if last is None or now - last >= self.visit_gap:
+            new_visit = last is None or now - last >= self.visit_gap
+            if new_visit:
                 p['previous'] = last        # the end of the visit before this one
                 p['visits'] = p.get('visits', 0) + 1
-                self.dirty = True
-                self.save()                 # a new visit: written at once
             p['last_seen'] = now
             self.dirty = True
-            if now - self.saved_at >= self.save_every:
-                self.save()
+            if new_visit or now - self.saved_at >= self.save_every:
+                self.save()                 # a new visit: written at once
 
     def should_greet(self, name):
         last = self.people.get(name, {}).get('last_greeted')
