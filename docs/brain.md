@@ -77,7 +77,7 @@ runs a state machine (`listener.py`) on every 80 ms chunk:
    Greek pronunciations), shipped in the package (`rainbow_voice/models/`).
    `wake_models` is a list, any one wakes, each with its threshold in
    `wake_thresholds`. `hey_rainbow.onnx` answers "hey Rainbow" and "Rainbow"
-   alone (threshold 0.3; the "hey"-only round is kept in the training results).
+   alone (threshold 0.2, since 2026-12-06 for a child's voice; the "hey"-only round is kept in the training results).
    `hey_robot.onnx` ("hey Robot" and "Robot" alone) ships too but is not in
    `wake_models`: on synthetic voices at 0.3 "hey Robot" scored 82% in a quiet
    room (72/62/47% at 10/5/0 dB, 42% across the room, ~0.4 false wakes per hour),

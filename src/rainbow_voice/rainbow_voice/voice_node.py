@@ -105,7 +105,7 @@ class VoiceNode(Node):
         self.channel = p('channel', 0).value
         models = Path(p('models_dir', '/opt/rainbow/voice').value)
         wake_models = list(p('wake_models', ['hey_rainbow.onnx']).value)
-        thresholds = list(p('wake_thresholds', [0.3]).value)
+        thresholds = list(p('wake_thresholds', [0.2]).value)
         stop_model = p('stop_model', 'stop.onnx').value
 
         self.wake_beep = p('wake_beep', False).value
