@@ -227,6 +227,7 @@ class BrainNode(Node):
         self.unknown_since = None
         self.unknown_last = -1e9
         self.unknown_asked = -1e9
+        self.head_owner = None      # 'greeting' while its look drives the tracker, else 'other'
         self.attention = Attention(
             notice_after=self.declare_parameter('greet_notice_s', 1.0).value,
             follow_for=self.declare_parameter('greet_follow_s', 20.0).value,
@@ -1050,13 +1051,28 @@ class BrainNode(Node):
         if change == 'start':
             self.get_logger().info('someone is here: looking at them')
             self.unknown_asked = -1e9   # a stranger in this look is asked their name
-            self.executor.create_task(self.track, 'face')
+            self.executor.create_task(self.greeting_look)
         elif change == 'end':
             self.get_logger().info('done looking at them')
             self.stop_tracking()
 
+    async def greeting_look(self):
+        """Start the greeting's look, unless it was stopped meanwhile: the task runs a
+        moment after the look began, and a "stop" in between came before it (the head
+        stopped, then followed the owner again)."""
+        if not self.attention.attending:
+            return
+        await self.wait_awake('track')
+        if not self.attention.attending:
+            return
+        self.head_owner = 'greeting'
+        await self.track('face')
+        if not self.attention.attending and self.head_owner == 'greeting':
+            self.stop_tracking()        # stopped while the tracker was being started
+
     def release_attention(self):
         """The head is wanted for something else (a look, track or drive)."""
+        self.head_owner = 'other'
         self.attention.release()
 
     def load_settings(self):
