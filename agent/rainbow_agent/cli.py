@@ -222,11 +222,12 @@ async def run_agent(cfg):
     await robot.start()
     print('agent running; Ctrl-C to stop')
 
-    async def reply_with(reply, seconds=None, answer=False):
+    async def reply_with(reply, seconds=None, answer=False, listen=None):
         took = '' if seconds is None else f'  {DIM}({seconds:.1f} s){RESET}'
-        print(f'{BOLD}rainbow>{RESET} {reply}{took}')
-        status.log('info', f'rainbow> {reply}')
-        await robot.say(reply, answer=answer)
+        end = '' if listen is not False else f'  {DIM}(conversation over){RESET}'
+        print(f'{BOLD}rainbow>{RESET} {reply}{took}{end}')
+        status.log('info', f'rainbow> {reply}' + (' (conversation over)' if end else ''))
+        await robot.say(reply, answer=answer, listen=listen)
 
     async def events():
         while True:
@@ -263,7 +264,8 @@ async def run_agent(cfg):
             status.log('info', f'you> {text} (heard in {seconds:.2f} s)')
             start = time.monotonic()
             reply = await conversation.user_says(text)
-            await reply_with(reply, time.monotonic() - start, answer=True)
+            await reply_with(reply, time.monotonic() - start, answer=True,
+                             listen=conversation.go_on)
 
     try:
         await asyncio.gather(events(), utterances(), idle_sessions(conversation),

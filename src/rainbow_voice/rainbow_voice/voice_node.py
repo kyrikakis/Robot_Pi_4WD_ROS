@@ -37,6 +37,10 @@ Publishes:  /voice/wake (std_msgs/Empty), /voice/stop (std_msgs/Empty),
 Subscribes: /speech/speaking (std_msgs/Bool, latched): no listening while talking
             /speech/question (std_msgs/Empty): the robot asked something; its answer
             is listened for without the wake word, past max_follow_ups
+            /voice/listen (std_msgs/Bool): the agent's decision after its reply was
+            spoken: true goes on listening without the wake word (past max_follow_ups,
+            up to max_conversation follow-ups since the wake word), false ends the
+            conversation
             /voice/grammar (std_msgs/String, latched): JSON list of command phrases
             /cmd_vel (geometry_msgs/Twist): no follow-up recordings while the robot
             moves (motor noise started them)
@@ -132,6 +136,7 @@ class VoiceNode(Node):
             follow_up=p('follow_up', 8.0).value,
             follow_up_start=p('follow_up_start', 0.48).value,
             max_follow_ups=p('max_follow_ups', 2).value,
+            max_conversation=p('max_conversation', 10).value,
             min_speech=p('min_speech', 0.24).value,
             motion_settle=p('motion_settle', 0.5).value,
             skip_after_wake=0.32 if self.wake_beep else 0.0)
@@ -152,6 +157,7 @@ class VoiceNode(Node):
         self.eyes_pub = self.create_publisher(String, '/eyes', EYES)
         self.create_subscription(Bool, '/speech/speaking', self.on_speaking, LATCHED)
         self.create_subscription(Empty, '/speech/question', self.on_question, 10)
+        self.create_subscription(Bool, '/voice/listen', self.on_listen, 10)
         self.create_subscription(String, '/voice/grammar', self.on_grammar, LATCHED)
         self.create_subscription(Twist, '/cmd_vel', self.on_cmd_vel, 10)
         self.create_timer(0.2, self.update_eyes)
@@ -183,6 +189,13 @@ class VoiceNode(Node):
     def on_question(self, msg):
         with self.lock:
             self.listener.asked()
+
+    def on_listen(self, msg):
+        with self.lock:
+            self.listener.converse(msg.data)
+        self.get_logger().info('agent: ' + ('go on listening' if msg.data
+                                            else 'conversation over'))
+        self.update_eyes()
 
     def on_cmd_vel(self, msg):
         if msg.linear.x or msg.linear.y or msg.angular.z:

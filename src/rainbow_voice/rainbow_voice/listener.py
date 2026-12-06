@@ -20,6 +20,13 @@ The follow-up window must not swallow the wake word or start on motor noise:
 After the wake word, the recording ends on silence only once min_speech of
 continuous speech was heard: the tail of the wake word or of the hum must not
 end it before the person speaks (it cut off commands at 1.2 s).
+
+Who decides whether the conversation goes on: by default the window opens after
+each time the robot speaks, at most max_follow_ups times in a row (or always for
+the answer to a question, asked()). The agent can decide instead, after each reply
+(converse()): go on (the window opens, past max_follow_ups, up to max_conversation
+follow-ups since the wake word: background talk or a TV must not hold it open
+forever) or end it (the window closes; the wake word is needed again).
 """
 
 from collections import deque
@@ -81,7 +88,7 @@ class Listener:
                  stop_threshold=0.5, end_silence=0.8, max_seconds=10.0, no_speech=4.0,
                  follow_up=8.0, preroll=0.4, cooldown=2.0, skip_after_wake=0.0,
                  follow_up_start=0.48, max_follow_ups=2, min_speech=0.24,
-                 motion_settle=0.5, clock=time.monotonic):
+                 motion_settle=0.5, max_conversation=10, clock=time.monotonic):
         """Set up. scores: chunk -> {word: score} (WakeWords.process); vad: chunk -> bool.
 
         wake_word: a name, or {name: threshold} for several wake words (any one wakes).
@@ -102,6 +109,8 @@ class Listener:
         self.follow_up_start = max(1, round(follow_up_start / SECONDS))
         self.max_follow_ups = max_follow_ups
         self.follow_ups = 0
+        self.max_conversation = max_conversation
+        self.conversation = 0         # follow-ups since the wake word (never reset by asked())
         self.min_speech = max(1, round(min_speech / SECONDS))
         self.motion_settle = motion_settle
         self.moving_until = 0.0
@@ -132,8 +141,18 @@ class Listener:
         name on its own got no answer: the wake word was needed again)."""
         self.follow_ups = 0
         self.question = True    # its answer is kept even without a pause
-        if not self.muted:      # speaking(False) came first: open the window now
+        if not self.muted and self.conversation < self.max_conversation:
+            # speaking(False) came first: open the window now
             self.follow_up_until = self.clock() + self.follow_up
+
+    def converse(self, go_on):
+        """The agent's decision after its reply was spoken: go on listening for an
+        answer without the wake word (True), or end the conversation (False)."""
+        if go_on and self.conversation < self.max_conversation:
+            self.follow_up_until = self.clock() + self.follow_up
+        else:
+            self.follow_up_until = 0.0
+            self.question = False
 
     def attentive(self):
         """True while it listens for someone: recording, or in the follow-up window
@@ -153,6 +172,7 @@ class Listener:
         """
         self.quiet_until = now + self.cooldown
         self.follow_ups = 0
+        self.conversation = 0
         self._start(follow_up=False, preroll=[chunk])
         return [('wake', False)]
 
@@ -180,6 +200,7 @@ class Listener:
                 self.voiced_run = self.voiced_run + 1 if voiced else 0
                 if self.voiced_run >= self.follow_up_start:
                     self.follow_ups += 1
+                    self.conversation += 1
                     self._start(follow_up=True, preroll=list(self.preroll) + [chunk])
                     self._recording['spoke'] = True
                     events.append(('wake', True))

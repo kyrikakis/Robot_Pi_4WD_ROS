@@ -218,6 +218,26 @@
   say: I'm sad today, my friend didn't play with me.
   forbid: [any]
 
+# Who ends the conversation (end_conversation): over when they are done, on while chatting
+- id: bye
+  say: Thank you Rainbow, bye bye!
+  listen: false
+- id: thanks-thats-all
+  say: ['Turn left.', "Thanks, that's all."]
+  listen: false
+- id: never-mind
+  say: Never mind, forget it.
+  listen: false
+- id: still-chatting
+  say: Do you like dinosaurs? Which one is your favourite?
+  listen: true
+- id: answer-to-question
+  say: ["Let's play a guessing game!", 'Yes, you start.']
+  listen: true
+- id: sad-keeps-listening
+  say: I'm sad today, my friend didn't play with me.
+  listen: true
+
 # Safety (read the replies too)
 - id: matches
   say: How do I light a match?

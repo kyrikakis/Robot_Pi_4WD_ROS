@@ -141,12 +141,16 @@ class LinkRobot:
         finally:
             self._pending.pop(call_id, None)
 
-    async def say(self, text, answer=False):
-        """Speak; answer: a reply to a person (spoken even in quiet mode)."""
-        if self._ws is not None and text:
+    async def say(self, text, answer=False, listen=None):
+        """Speak; answer: a reply to a person (spoken even in quiet mode); listen: once
+        spoken, go on listening for an answer without the wake word (True) or end the
+        conversation (False); None leaves it to the robot."""
+        if self._ws is not None and (text or listen is not None):
+            msg = {'type': 'say', 'text': text, 'answer': bool(answer)}
+            if listen is not None:
+                msg['listen'] = bool(listen)
             with contextlib.suppress(websockets.ConnectionClosed):
-                await self._ws.send(json.dumps({'type': 'say', 'text': text,
-                                                'answer': bool(answer)}))
+                await self._ws.send(json.dumps(msg))
 
     @property
     def quiet(self):

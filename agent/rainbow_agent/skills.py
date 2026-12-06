@@ -103,6 +103,17 @@ TOOLS = [
     _tool('forget_face',
           'Forget the face saved under a name.',
           {'name': _TEXT}, ['name']),
+    # Handled by the agent itself (not a robot skill): see Conversation.go_on
+    _tool('end_conversation',
+          'The conversation is over: after this reply you stop listening, and they must '
+          'say "hey Rainbow" to talk to you again. Call it, together with your reply, when '
+          'they say goodbye, "thanks, that\'s all", "never mind", or their request is done '
+          'and you expect nothing more. Do not call it when you asked them something or '
+          'they are still chatting or playing with you.'),
 ]
 
-NAMES = [t['function']['name'] for t in TOOLS]
+# Tools the agent handles itself, never sent to the robot
+LOCAL = {'end_conversation'}
+
+# The robot's skills (each one a brain skill and a SimRobot handler)
+NAMES = [t['function']['name'] for t in TOOLS if t['function']['name'] not in LOCAL]

@@ -111,8 +111,13 @@ runs a state machine (`listener.py`) on every 80 ms chunk:
    matched phrase and its confidence. Anything else maps to "[unk]".
 4. **Follow-up window**: for 8 s after the robot finishes speaking, speech is
    recorded without the wake word, so a conversation flows (at most two in a
-   row). The wake word still works in it: during a follow-up recording it
-   restarts as a normal wake. No follow-up starts while the robot moves
+   row). The agent decides instead when it is connected (since 2026-12-06): each
+   reply (link `say` with `listen`) goes on listening (no two-reply limit) or ends
+   the conversation, its `end_conversation` tool (goodbye, "that's all", a finished
+   request); the brain passes the decision on `/voice/listen` once it is spoken. A
+   cap of 10 follow-ups since the wake word (`max_conversation`, questions
+   included) keeps background talk or a TV from holding it open. The wake word
+   still works in it: during a follow-up recording it restarts as a normal wake. No follow-up starts while the robot moves
    (`/cmd_vel` non-zero, and 0.5 s after): motor noise started them, and
    each one kept the wake word deaf for up to 10 s.
 5. **Echo**: while espeak is speaking (`/speech/speaking`, latched, from

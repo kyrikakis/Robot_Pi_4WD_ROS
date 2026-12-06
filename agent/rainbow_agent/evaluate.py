@@ -8,6 +8,8 @@ instant). A case passes when:
   forbid   none of these skills is called ("any" = no skill at all)
   reply_not  none of these words is in a reply (invented details)
   reply_has  each of these words is in some reply
+  listen   after the last reply it goes on listening (true) or ended the
+           conversation (false, end_conversation)
 A case can start with a robot event (event: {kind: face_unknown}) and set
 SimRobot attributes first (robot: {face_in_view: Bambu}).
 An expected arg of {empty: true} must be absent or empty (not invented).
@@ -118,6 +120,8 @@ async def run(cfg, llm, cases_path, only=None):
                     replies.append(reply)
         elapsed = time.monotonic() - start
         problems = check(case, robot.calls, replies)
+        if 'listen' in case and conversation.go_on != case['listen']:
+            problems.append('kept listening' if conversation.go_on else 'ended the conversation')
         results.append(not problems)
         mark = f'{GREEN}pass{RESET}' if not problems else f'{RED}FAIL{RESET}'
         calls = ', '.join(f'{n}({", ".join(f"{k}={v!r}" for k, v in a.items())})'

@@ -134,6 +134,9 @@ class Conversation:
         self.turns = 0
         self.tokens = [0, 0]            # prompt, completion: this turn
         self.turn_calls = 0
+        # After the latest reply: go on listening for an answer without the wake word
+        # (True, the default) or the conversation is over (end_conversation was called)
+        self.go_on = True
 
     def new_session(self):
         """Start afresh; the finished session goes to memory in the background."""
@@ -276,6 +279,7 @@ class Conversation:
             self.status.session_started = time.monotonic()
         self.tokens = [0, 0]
         self.turn_calls = 0
+        self.go_on = True
         self.status.set(phase='thinking', skill='', memories=len(self.memories))
         start = time.monotonic()
         reply = ''
@@ -348,6 +352,9 @@ class Conversation:
                         self._last_reply(), self._recent_user_words(1),
                         self.confirmed_names)):
                     result = {'ok': False, 'message': problem}
+                elif name == 'end_conversation':
+                    self.go_on = False
+                    result = {'ok': True, 'message': 'I stop listening after this reply'}
                 elif name in MOVES and moved:
                     result = {'ok': False, 'message': 'only one move per request; '
                               'tell the person what you did and let them ask again'}

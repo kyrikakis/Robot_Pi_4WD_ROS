@@ -106,6 +106,67 @@ def test_attentive_while_recording_and_in_follow_up_window():
     assert not s.listener.attentive()
 
 
+def follow_up_turn(s):
+    """The robot speaks, someone answers in the window: one follow-up utterance."""
+    s.listener.speaking(True)
+    s.listener.speaking(False)
+
+
+def answered(s):
+    return kinds(s.feed(LOUD, 8) + s.feed(QUIET, 12)) == ['wake', 'utterance']
+
+
+def test_agent_goes_on_past_max_follow_ups():
+    s = Script(follow_up=8.0, max_follow_ups=2, end_silence=0.8)
+    s.feed(QUIET, wake=0.9)
+    s.feed(LOUD, 5)
+    s.feed(QUIET, 12)
+    for _ in range(2):
+        follow_up_turn(s)
+        assert answered(s)
+    follow_up_turn(s)
+    assert not s.listener.attentive()                   # robot alone: 2 follow-ups, then over
+    s.listener.converse(True)                           # the agent: go on
+    assert s.listener.attentive()
+    assert answered(s)
+
+
+def test_agent_ends_the_conversation():
+    s = Script(follow_up=8.0, end_silence=0.8)
+    s.feed(QUIET, wake=0.9)
+    s.feed(LOUD, 5)
+    s.feed(QUIET, 12)
+    follow_up_turn(s)
+    assert s.listener.attentive()
+    s.listener.converse(False)                          # the agent: conversation over
+    assert not s.listener.attentive()
+    assert kinds(s.feed(LOUD, 8)) == []                 # speech alone does nothing now
+    assert kinds(s.feed(QUIET, wake=0.9)) == ['wake']   # the wake word still works
+
+
+def test_conversation_capped_since_the_wake_word():
+    s = Script(follow_up=8.0, max_conversation=3, end_silence=0.8)
+    s.feed(QUIET, wake=0.9)
+    s.feed(LOUD, 5)
+    s.feed(QUIET, 12)
+    for _ in range(3):
+        follow_up_turn(s)
+        s.listener.converse(True)
+        assert answered(s)
+    follow_up_turn(s)
+    s.listener.converse(True)
+    assert not s.listener.attentive()                   # the cap: a TV cannot hold it open
+    s.listener.asked()
+    assert not s.listener.attentive()                   # not even with a question
+    s.t += 3
+    s.feed(QUIET, wake=0.9)                             # the wake word starts afresh
+    s.feed(LOUD, 5)
+    s.feed(QUIET, 12)
+    follow_up_turn(s)
+    s.listener.converse(True)
+    assert s.listener.attentive()
+
+
 def test_no_stop_word_configured():
     s = Script(stop_word=None)
     assert kinds(s.feed(QUIET, stop=0.9)) == []

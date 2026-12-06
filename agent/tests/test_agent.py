@@ -115,6 +115,17 @@ def test_sim_robot_moves_and_fails():
     run(scenario())
 
 
+def test_end_conversation_is_decided_by_the_agent_not_the_robot():
+    conv, llm, robot = make(
+        message(calls=[tool_call('end_conversation')]), message('Bye bye!'),
+        message('T-Rex, of course!'))
+    assert run(conv.user_says('thanks, bye!')) == 'Bye bye!'
+    assert conv.go_on is False
+    assert robot.calls == []                        # never sent to the robot
+    assert run(conv.user_says('which dinosaur do you like?')) == 'T-Rex, of course!'
+    assert conv.go_on is True                       # each turn decides afresh
+
+
 def test_every_tool_has_a_sim_handler():
     robot = SimRobot()
     assert all(hasattr(robot, f'_{n}') for n in NAMES)

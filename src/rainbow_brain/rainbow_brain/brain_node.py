@@ -362,6 +362,8 @@ class BrainNode(Node):
         self.create_subscription(PoseStamped, '/places/pick', self.on_pick, 10)
         self.markers_pub = self.create_publisher(MarkerArray, '/places/markers', LATCHED)
         self.grammar_pub = self.create_publisher(String, '/voice/grammar', LATCHED)
+        # The agent's decision after a reply: go on listening or end the conversation
+        self.listen_pub = self.create_publisher(Bool, '/voice/listen', 10)
         self.create_subscription(Utterance, '/voice/utterance', self.on_utterance, 10,
                                  callback_group=self.group)
         self.create_subscription(Empty, '/voice/stop', self.on_voice_stop, 10,
@@ -916,9 +918,14 @@ class BrainNode(Node):
                 client.call_async(CancelGoal.Request())
         self.get_logger().info('stop: cancelled all Nav2 goals')
 
-    def say(self, text, answer=False):
-        """Speak; while quiet only an answer (or within answer_window of being asked)."""
+    def say(self, text, answer=False, listen=None):
+        """Speak; while quiet only an answer (or within answer_window of being asked).
+
+        listen: the agent's decision, passed to the voice node once spoken (None: none).
+        """
         if not text:
+            if listen is not None:      # nothing to say, but a decision (ended in silence)
+                self.listen_pub.publish(Bool(data=listen))
             return
         if self.quiet and not answer and \
                 time.monotonic() - self.last_asked > self.answer_window:
@@ -926,7 +933,10 @@ class BrainNode(Node):
             return
         self.get_logger().info(f'say: {text}')
         if self.say_client.service_is_ready():
-            self.say_client.call_async(Say.Request(text=text))
+            future = self.say_client.call_async(Say.Request(text=text))
+            if listen is not None:
+                future.add_done_callback(
+                    lambda _f: self.listen_pub.publish(Bool(data=listen)))
 
     # Places (each raises ValueError or OSError with a speakable reason)
 
@@ -1598,8 +1608,8 @@ class LinkHandler:
         s.pop('ok', None)
         return s
 
-    def say(self, text, answer=False):
-        self.node.executor.create_task(self.node.say, text, answer)
+    def say(self, text, answer=False, listen=None):
+        self.node.executor.create_task(self.node.say, text, answer, listen)
 
     async def call(self, skill, args):
         handler = getattr(self, f'skill_{skill}', None)
