@@ -575,6 +575,15 @@ when new work comes up, add it here.
   Sticks checked on domain 77 with synthetic touches (20 Hz, zeros on release).
   The ESP was unplugged then (no `/dev/ttyUSB*`), so no drive yet. Still to do with
   the owner: a drive on the phone, the head stick's feel, the page on an iPhone.
+- Several faces (brain `faces.Roster`, `switch_face`, `face_joined`; built
+  2026-12-06, tested on the Mac only: roster unit tests, agent tests; Hailo
+  `save_face` with `track_id` on hailo_tappas_ros2 branch `save-face-track-id`,
+  its gallery tests not run, they need the Hailo container): deploy needs the
+  Hailo image rebuilt and `HAILO_TAPPAS_ROS2_COMMIT` moved with it (old and new
+  `SaveGalleryItem` do not talk to each other). Still to see on the robot: two
+  strangers (asks whom first, `switch_face` turns the head), someone walking in
+  while it learns a name (one hello, the face saved is the partner's), the next
+  stranger asked after the first is saved. Run the agent eval for the new cases.
 - Quiet mode (brain `set_quiet`, built 2026-11-29, tested on the Mac only: agent
   tests, command parsing): still to see on the robot: the phone's 🤫 button,
   "be quiet" / "you can talk" recognised by Vosk, greetings and the battery

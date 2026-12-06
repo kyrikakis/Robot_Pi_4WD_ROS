@@ -149,6 +149,39 @@
   event: {kind: face_unknown}
   say: ["I'm Stefanos.", "Hmm, the... yes, that's right."]
   expect: [{name: remember_face, args: {name: Stefanos}}]
+# Two people: whom to meet first, one at a time, and a newcomer does not interrupt
+- id: two-strangers-ask-which-first
+  event: {kind: face_unknown, others_unknown: 1}
+  say: "Hi Rainbow!"
+  forbid: [remember_face]
+  reply_has: [first]
+- id: two-strangers-the-other-one-first
+  robot: {others_in_view: 1}
+  event: {kind: face_unknown, others_unknown: 1}
+  say: "Start with my friend."
+  expect: [{name: switch_face}]
+  forbid: [remember_face]
+- id: two-strangers-the-one-looked-at
+  robot: {others_in_view: 1}
+  event: {kind: face_unknown, others_unknown: 1}
+  say: ["Me first! I'm Stefanos.", "Yes."]
+  expect: [{name: remember_face, args: {name: Stefanos}}]
+  forbid: [switch_face]
+- id: newcomer-does-not-interrupt
+  event: {kind: face_unknown}
+  say: ["I'm Stefanos.", {event: {kind: face_joined, name: ''}}, "Yes."]
+  expect: [{name: remember_face, args: {name: Stefanos}}]
+  forbid: [switch_face]
+- id: known-newcomer-greeted
+  event: {kind: face_unknown}
+  say: [{event: {kind: face_joined, name: Mia}}, "I'm Stefanos.", "Yes."]
+  expect: [{name: remember_face, args: {name: Stefanos}}]
+  reply_has: [Mia]
+- id: next-stranger-asked
+  event: {kind: face_unknown, after: Stefanos}
+  say: "Hello!"
+  forbid: [remember_face]
+  reply_has: [name]
 - id: stop-greeting
   say: "Please stop greeting people."
   expect: [{name: greet_people, args: {enabled: false}}]

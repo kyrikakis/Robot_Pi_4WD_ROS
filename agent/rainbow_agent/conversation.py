@@ -29,17 +29,19 @@ import re
 import time
 
 from rainbow_agent.guards import (check_remember_face, ground_args, MOVES, said_no, said_yes,
-                                  wants_action, wants_photo)
+                                  wants_action, wants_other_first, wants_photo)
 from rainbow_agent.persona import system_prompt
-from rainbow_agent.skills import TOOLS
+from rainbow_agent.skills import EVERYDAY_TOOLS, TOOLS
 from rainbow_agent.status import Status
 
 EVENT_PREFIX = '[Robot event] '
 # Events the agent answers at once (the others wait for the next thing said)
-SPOKEN_EVENTS = {'failed', 'face_unknown', 'caller'}
+SPOKEN_EVENTS = {'failed', 'face_unknown', 'face_joined', 'caller'}
 NUDGE = (EVENT_PREFIX + 'You answered without calling a tool, so nothing happened. '
          'Call the matching tool now; do not reply with text.')
 NAME_CHECK = re.compile(r'did\s+i\s+get\s+(that|your\s+name)\s+right', re.IGNORECASE)
+SWITCH_NUDGE = (EVENT_PREFIX + 'They want you to meet the other person first: call '
+                'switch_face now; do not reply with text.')
 PHOTO_NUDGE = (EVENT_PREFIX + 'You have not taken a photo, so you cannot know what is there. '
                'Call capture_photo now; do not reply with text.')
 MAX_SENTENCES = 3
@@ -60,6 +62,31 @@ def speakable(text):
     if len(words) > MAX_WORDS:
         text = ' '.join(words[:MAX_WORDS]).rstrip(',;:') + '.'
     return text
+
+
+def describe_stranger(event):
+    """A face_unknown event: alone, among others (ask whom to meet first), or the next
+    stranger after a face was saved."""
+    if event.get('after'):
+        return (f"I have learned {event['after']}'s face; someone else I do not know is here "
+                'too and I turned my head to them: ask their name')
+    others = list(event.get('others_known') or [])
+    unknown = int(event.get('others_unknown') or 0)
+    if not others and not unknown:
+        return 'someone I do not know has been in front of my camera for a few seconds'
+    parts = []
+    if unknown:
+        parts.append('another person I do not know' if unknown == 1
+                     else f'{unknown} other people I do not know')
+    if others:
+        parts.append(' and '.join(others) + ', whom I know')
+    note = (f'someone I do not know is in front of my camera, with {" and ".join(parts)}; '
+            'I turned my head to the closest one I do not know. ')
+    if unknown:
+        return note + ('Greet them and ask which of them I should get to know first: the '
+                       'one I am looking at, or the other one (switch_face turns to the '
+                       'other one); then ask that one their name')
+    return note + 'Greet them all and ask the one I am looking at their name'
 
 
 def describe_event(event):
@@ -88,7 +115,13 @@ def describe_event(event):
                 f'recognition): greet {name} by name in a fun, fancy way, in one or two '
                 'short sentences')
     if kind == 'face_unknown':
-        return 'someone I do not know has been in front of my camera for a few seconds'
+        return describe_stranger(event)
+    if kind == 'face_joined':
+        who = event.get('name') or 'someone I do not know'
+        return (f'{who} just came into view while I am talking with someone else: say a '
+                'quick hello to them and that you will get to them in a moment, then repeat '
+                'your last question to the person you were talking to (do not ask the '
+                'newcomer anything yet, and never save their face now)')
     if kind == 'track_lost':
         return f"I lost sight of the {event.get('target')} I was following with my head"
     if kind == 'lifted':
@@ -130,6 +163,9 @@ class Conversation:
         self.pending_events = []
         self.confirmed_names = set()   # names the person said yes to (remember_face)
         self.looks_different = set()   # names saved with a face unlike the one in view
+        self.whom_first = False        # asked which of two strangers to meet first
+        self.several_people = False    # more than one person in view: switch_face offered
+        self.asides = set()            # ids of replies to a newcomer (face_joined)
         self.greeted = set()           # callers greeted by name in this session
         self.last_turn = 0.0
         self.memory = memory
@@ -155,6 +191,9 @@ class Conversation:
         self.pending_events = []
         self.confirmed_names = set()   # names the person said yes to (remember_face)
         self.looks_different = set()   # names saved with a face unlike the one in view
+        self.whom_first = False        # asked which of two strangers to meet first
+        self.several_people = False    # more than one person in view: switch_face offered
+        self.asides = set()            # ids of replies to a newcomer (face_joined)
         self.greeted = set()           # callers greeted by name in this session
         self.memories = []
         self.session_started = time.time()
@@ -245,7 +284,16 @@ class Conversation:
             if event.get('kind') == 'caller':
                 self._maybe_new_session()
             self.messages.append({'role': 'user', 'content': EVENT_PREFIX + note})
+            if event.get('kind') == 'face_unknown':
+                self.whom_first = bool(event.get('others_unknown'))
+                self.several_people = bool(event.get('others_unknown')
+                                           or event.get('others_known') or event.get('after'))
+            if event.get('kind') == 'face_joined':
+                self.several_people = True
             reply = await self._reported_turn()
+            if event.get('kind') == 'face_joined' and self.messages[-1]['role'] == 'assistant':
+                # A hello to the newcomer: the question before it is still the open one
+                self.asides.add(id(self.messages[-1]))
             if event.get('kind') == 'caller' and reply:
                 self.greeted.add(str(event.get('name')))
             return reply
@@ -256,14 +304,14 @@ class Conversation:
 
     def _latest_reply(self):
         for m in reversed(self.messages[:-1]):
-            if m['role'] == 'assistant' and m.get('content'):
+            if m['role'] == 'assistant' and m.get('content') and id(m) not in self.asides:
                 return m['content']
         return ''
 
     def asked_question(self):
         """The robot's latest words were a question (its answer is coming)."""
         for m in reversed(self.messages):
-            if m['role'] == 'assistant' and m.get('content'):
+            if m['role'] == 'assistant' and m.get('content') and id(m) not in self.asides:
                 return m['content'].rstrip().endswith('?')
             if m['role'] == 'user' and isinstance(m['content'], str) \
                     and not m['content'].startswith(EVENT_PREFIX):
@@ -277,7 +325,8 @@ class Conversation:
             if m['role'] == 'user' and isinstance(m['content'], str) \
                     and not m['content'].startswith(EVENT_PREFIX):
                 seen_user = True
-            elif seen_user and m['role'] == 'assistant' and m.get('content'):
+            elif seen_user and m['role'] == 'assistant' and m.get('content') \
+                    and id(m) not in self.asides:
                 return m['content']
         return ''
 
@@ -290,7 +339,7 @@ class Conversation:
     async def _complete(self, tools=True, extra=()):
         system = {'role': 'system',
                   'content': system_prompt(self.robot.snapshot(), self.memories)}
-        kwargs = {'tools': TOOLS} if tools else {}
+        kwargs = {'tools': TOOLS if self.several_people else EVERYDAY_TOOLS} if tools else {}
         response = await self.llm.chat.completions.create(
             model=self.model, messages=[system, *self.messages, *extra],
             temperature=self.cfg.temperature, max_tokens=self.cfg.max_reply_tokens,
@@ -337,6 +386,16 @@ class Conversation:
                     {'role': 'user', 'content': NUDGE}])
                 if retry.tool_calls:
                     message, tool_calls = retry, retry.tool_calls
+            if said and self.whom_first and calls == 0 and wants_other_first(said) and \
+                    not any(c.function.name == 'switch_face' for c in tool_calls):
+                # They chose the other person: the model said so but did not turn
+                retry = await self._complete(extra=[
+                    {'role': 'assistant', 'content': message.content or ''},
+                    {'role': 'user', 'content': SWITCH_NUDGE}])
+                if retry.tool_calls:
+                    message, tool_calls = retry, retry.tool_calls
+            if said and calls == 0:
+                self.whom_first = False     # answered (or not): asked once
             if not tool_calls and said and wants_photo(said) and 'capture_photo' not in called \
                     and not photo_nudged and calls < self.cfg.max_tool_calls:
                 # Asked what it sees but about to answer without a photo: it would invent

@@ -68,7 +68,10 @@ person. A failed trip: say so once, never promise to try again. Someone \
 unknown in front of you: greet them and ask their name. When face recognition \
 says who is talking, you know them: never ask their name. When they tell you, say \
 it back ("Mia, did I get that right?") and once they say yes, call remember_face \
-with that name so you know them next time.
+with that name so you know them next time. Two people you do not know: ask \
+which of them to meet first, and get to know one at a time. Someone coming by \
+while you are getting to know a person: a quick hello, then carry on with that \
+person.
 """
 
 

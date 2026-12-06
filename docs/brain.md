@@ -259,6 +259,7 @@ The head has `look` (see [Head](#head)).
 | `set_quiet(enabled)` | Quiet mode (saved; off by default): the robot says nothing on its own, not even the low-battery warning or a call for help, and answers only for 30 s after the wake word or an utterance, plus the agent's replies to people (link `say` with `answer: true`); the agent does not answer events. Also "be quiet" / "you can talk", the phone page's 🤫 button and `/brain/set_quiet` (SetBool). The page's Say box always speaks |
 | `sleep()` | Sleep now (power_manager's `/power/sleep`: Nav2 and the Hailo off until any interaction); also "go to sleep" / "good night" locally, and the brain on its own after 2 min with nothing going on |
 | `remember_face(name)`, `forget_face(name)` | Save the face in view under a name (after the person confirmed it), or delete one |
+| `switch_face()` | Two people in view: turn to the other one and get to know them first |
 | `turn(angle)`, `drive(distance)` | Corner cases: Nav2 Spin / DriveOnHeading (forward only) |
 | `say(text)` | espeak |
 | `set_expression(name)` | Eyes |
@@ -534,6 +535,25 @@ load with it on).
   connects, and when a look starts, the faces in view are reported again. Answers
   to the agent's questions skip the local phrase list (Vosk heard "Stefanos" as
   "stop"); the stop word still works then.
+- **Several people** (`rainbow_brain/faces.py` `Roster`): each face on the
+  detections topic has the Hailo tracker's id (`Detection2D.id`, unknown faces
+  too; no embedding is published). The id lasts while the face stays in view and
+  is new after ~0.5 s out of view (`keep-lost-frames` 8 at 15 fps). `face_unknown`
+  starts an exchange with the closest stranger (largest box): the head follows
+  that face (`Track.track_id`) and the event names the others in view
+  (`others_known`, `others_unknown`); with another stranger the agent asks whom
+  to meet first, "the one I am looking at, or the other one", and `switch_face`
+  turns to the other one. `save_face` gets the partner's track id
+  (`SaveGalleryItem.track_id`, hailo_tappas_ros2 `save-face-track-id`), so their
+  face is saved with others in view; without an exchange, `remember_face` saves
+  the largest face. A partner's new id (looked away) is adopted when it appears
+  within 3 s and 0.3 of the image from where they were, never a face seen beside
+  them. Someone coming into view during the exchange is one `face_joined` event
+  (by name, or counted when unknown, so an id change is no newcomer): the agent
+  says a quick hello and carries on; a known face then gets no `face_seen`. Once
+  the extra views are collected, another stranger in view is a `face_unknown`
+  with `after: <name>` (the head turns to them). The exchange ends with the look,
+  "stop", or the partner out of view for 20 s.
 - **Greeting people** (`rainbow_brain/greeting.py`): someone in view (COCO's
   `person`, e.g. legs, or a face) for 1 s while the robot is idle gets one
   look: the brain has the tracker follow "face" (falling back to the body's top),

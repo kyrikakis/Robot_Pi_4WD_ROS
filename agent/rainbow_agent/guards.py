@@ -11,6 +11,9 @@
 - check_remember_face: a face is saved only under a name the person said, after
   the robot said it back and the person said yes (the model saved names at once
   and invented "Alex" when none was said).
+- wants_other_first: asked which of two people to meet first, they chose the
+  other one; the model only talked ("I'll get to know your friend first") and
+  never called switch_face.
 """
 
 import re
@@ -70,6 +73,19 @@ def said_no(text):
                           text or '', re.IGNORECASE))
 
 
+_OTHER_FIRST = re.compile(r"""
+    \b(the\s+other|my\s+\w+|your\s+friend|him|her|them|she|he)\b.*\b(first|start)\b
+  | \b(start|begin)\s+with\s+(the\s+other|my\s+\w+|him|her|them)\b
+  | \bthe\s+other\s+(one|person|kid|girl|boy|guy)\b
+  | ^\W*(not\s+me|him|her)\W*$
+""", re.IGNORECASE | re.VERBOSE)
+
+
+def wants_other_first(text):
+    """Asked which of two people to meet first, they chose the other one."""
+    return bool(_OTHER_FIRST.search(text or ''))
+
+
 def wants_photo(text):
     """The person asked what the robot sees: answering needs a photo."""
     return bool(_PHOTO.search(text or ''))
@@ -116,7 +132,10 @@ def ground_args(name, args, said):
 
 
 # The robot asking for a name, and someone giving one
-_ASKED_NAME = re.compile(r'\byour\s+name\b', re.IGNORECASE)
+# "What is your name?", and "Which of you should I get to know first?" (answered
+# "Me first, I'm Stefanos": the model then forgot to say the name back)
+_ASKED_NAME = re.compile(r'\byour\s+name\b|\bwhich\b.*\bfirst\b|\bfirst\b.*\bor\b',
+                         re.IGNORECASE)
 _GIVES_NAME = re.compile(r"\b(i'?m|i\s+am|my\s+name'?s?|name\s+is|call\s+me|it'?s)\b",
                          re.IGNORECASE)
 # The robot checking something it heard: "Stefanos, did I get that right?"

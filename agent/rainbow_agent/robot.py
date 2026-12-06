@@ -65,6 +65,7 @@ class SimRobot:
         self.tracking = ''
         self.faces = {}                 # name -> True; the face in view is 'in_view'
         self.face_in_view = ''          # name the face in front is saved under, '' = unknown
+        self.others_in_view = 0         # other people in view (switch_face turns to one)
         self.events = asyncio.Queue()
         self.calls = []                 # (name, args) of every call, for tests and eval
         self._move = None
@@ -251,6 +252,15 @@ class SimRobot:
                 'message': (f'I will remember {name}. Tell them to turn their head slowly to '
                             f'one side and the other, so I learn their face from more angles'),
                 'next': 'the extra views are added by themselves: call nothing'}
+
+    async def _switch_face(self):
+        # As the brain answers: another person in view becomes the one talked to
+        if not self.others_in_view:
+            return {'ok': False, 'message': 'I only see one person'}
+        self.face_in_view = ''
+        self.tracking = 'face'
+        return {'ok': True, 'message': ('I turned to the other person; I do not know them '
+                                        'yet: ask their name')}
 
     async def _sleep(self):
         await self._stop()

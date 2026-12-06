@@ -48,7 +48,12 @@ Camera and faces (the Hailo container, docs/brain.md): capture_photo takes one
 frame from photo_topic on demand; recognised faces on faces_topic become
 face_seen events, and a face it does not know, steadily in view for unknown_after
 seconds, a face_unknown event (the agent then asks the name); remember_face and
-forget_face ask the Hailo node to save or delete a face.
+forget_face ask the Hailo node to save or delete a face. Several people in view
+(faces.Roster, by the Hailo tracker's ids): face_unknown is about the closest
+stranger, the head turns to them and the event names the others in view (the agent
+asks whom to meet first; switch_face turns to the other one); their face is saved
+by its track id, someone coming into view meanwhile is one face_joined event, and
+once the face is saved the next stranger in view is a face_unknown (after: name).
 set_pose_estimate publishes /initialpose for AMCL (startup localization).
 Quiet (off unless switched on; saved in <data_dir>/settings.json): the robot says
 nothing on its own, not even the low-battery warning or a call for help; it still
@@ -110,7 +115,7 @@ from nav2_msgs.action import DriveOnHeading, NavigateToPose, Spin
 from nav_msgs.msg import Odometry
 from rainbow_brain.battery import BatteryMonitor
 from rainbow_brain.commands import parse, phrases
-from rainbow_brain.faces import detection_count, save_outcome
+from rainbow_brain.faces import detection_count, Roster, save_outcome
 from rainbow_brain.goal_client import GoalClient
 from rainbow_brain.greeting import Attention
 from rainbow_brain.lift import LIFT_PHRASES, LiftDetector, pick_phrase, PUT_DOWN_PHRASES
@@ -227,6 +232,10 @@ class BrainNode(Node):
         self.unknown_since = None
         self.unknown_last = -1e9
         self.unknown_asked = -1e9
+        # Who it is getting to know (the face it asked the name of) and who else is in
+        # view, by the Hailo tracker's ids; on_faces runs on the inputs thread
+        self.roster = Roster()
+        self.roster_lock = threading.Lock()
         self.head_owner = None      # 'greeting' while its look drives the tracker, else 'other'
         self.attention = Attention(
             notice_after=self.declare_parameter('greet_notice_s', 1.0).value,
@@ -940,6 +949,8 @@ class BrainNode(Node):
 
     def stop(self):
         self.attention.dismiss()        # "stop" also stops watching faces, and it stays so
+        with self.roster_lock:
+            self.roster.end()
         self.stop_tracking()
         with self.lock:
             current = self.current
@@ -1055,6 +1066,9 @@ class BrainNode(Node):
         now = self.get_clock().now().nanoseconds * 1e-9
         unknown = False
         someone = False
+        faces = []                  # for the roster: (track id, name, x, y, area)
+        with self.roster_lock:
+            partner = self.roster.name_of(self.roster.partner) if self.roster.active else None
         for detection in msg.detections:
             for result in detection.results:
                 label, _, name = result.hypothesis.class_id.partition(':')
@@ -1063,13 +1077,26 @@ class BrainNode(Node):
                     someone = True
                 if label != 'face':
                     continue        # the object detector's boxes (person, chair, ...)
-                if not name or name.lower() == 'unknown':
+                if name.lower() == 'unknown':
+                    name = ''
+                box = detection.bbox
+                if detection.id.isdigit() and result.hypothesis.score >= 0.5 and all(
+                        math.isfinite(v) for v in (box.center.position.x,
+                                                   box.center.position.y,
+                                                   box.size_x, box.size_y)):
+                    faces.append((int(detection.id), name, box.center.position.x,
+                                  box.center.position.y, box.size_x * box.size_y))
+                if not name:
                     unknown = unknown or result.hypothesis.score >= 0.5
                     continue
                 c = self.caller
                 called = c is not None and time.monotonic() - c['at'] < self.caller_wait + 10.0
                 if called and c['name'] is None:
                     c['name'] = name    # who called: greeted by name by the agent
+                if partner is not None and name != partner:
+                    # Getting to know someone else: the roster announces them (joined)
+                    self.faces_seen[name] = now
+                    continue
                 if now - self.faces_seen.get(name, -1e9) >= self.face_repeat:
                     self.get_logger().info(f'face seen: {name}')
                     self.emit({'kind': 'face_seen', 'name': name,
@@ -1078,6 +1105,14 @@ class BrainNode(Node):
                     if self.greet and self.mode == 'local':
                         self.say(f'Hi {name}!')
                 self.faces_seen[name] = now
+        with self.roster_lock:
+            joined = self.roster.frame(now, faces)
+        for name in joined:
+            self.get_logger().info(f'face joined: {name or "someone unknown"}')
+            self.emit({'kind': 'face_joined', 'name': name})
+            self.attention.extend(time.monotonic(), self.greet_talk_s)
+            if self.mode == 'local':
+                self.say(f'Hi {name}!' if name else 'Hello there!')
         if someone:
             self.attention.seen(time.monotonic())
             self.busy()
@@ -1089,12 +1124,59 @@ class BrainNode(Node):
         if now - self.unknown_since >= self.unknown_after and \
                 now - self.unknown_asked >= self.face_repeat:
             self.unknown_asked = now
-            self.get_logger().info('face seen: someone unknown')
-            self.emit({'kind': 'face_unknown'})
+            event = {'kind': 'face_unknown'}
+            with self.roster_lock:
+                started = self.roster.start()
+            if started is not None:
+                # The closest stranger; the others in view are told to the agent, which
+                # asks whom to meet first (switch_face turns to the other one)
+                track_id, others_known, others_unknown = started
+                event.update(others_known=others_known, others_unknown=others_unknown)
+                self.executor.create_task(self.face_partner, track_id)
+            self.get_logger().info(f'face seen: someone unknown ({event})')
+            self.emit(event)
             # Asking the name, then saving the face: keep them in view meanwhile
             self.attention.extend(time.monotonic(), self.greet_talk_s)
             if self.mode == 'local':
                 self.say("Hello! I don't know you yet.")
+
+    async def face_partner(self, track_id):
+        """Turn the head to the face it is getting to know, if the greeting's look has
+        the head (not when someone asked it to look or follow something else)."""
+        if self.attention.attending and self.head_owner == 'greeting':
+            await self.track('face', track_id)
+
+    async def switch_face(self):
+        """Talk to the other person in view instead (two in view, and they want the
+        other one met first); returns (ok, message)."""
+        with self.roster_lock:
+            track_id = self.roster.switch()
+            name = self.roster.name_of(track_id) if track_id is not None else ''
+        if track_id is None:
+            return False, 'I only see one person'
+        self.unknown_asked = self.get_clock().now().nanoseconds * 1e-9
+        self.attention.extend(time.monotonic(), self.greet_talk_s)
+        if not (self.attention.attending and self.head_owner == 'greeting'):
+            self.release_attention()
+        await self.track('face', track_id)
+        self.get_logger().info(f'switched to face {track_id} ({name or "unknown"})')
+        if name:
+            return True, f'I turned to {name}, whom I already know: talk to them now'
+        return True, ('I turned to the other person; I do not know them yet: ask their '
+                      'name')
+
+    async def next_stranger(self, saved):
+        """After saving someone's face: if another stranger is in view, turn to them
+        and tell the agent (face_unknown with after), which asks their name."""
+        with self.roster_lock:
+            track_id = self.roster.next_unknown() if self.roster.active else None
+        if track_id is None:
+            return
+        self.unknown_asked = self.get_clock().now().nanoseconds * 1e-9
+        self.attention.extend(time.monotonic(), self.greet_talk_s)
+        await self.face_partner(track_id)
+        self.get_logger().info(f'next stranger: face {track_id}, after {saved}')
+        self.emit({'kind': 'face_unknown', 'after': saved})
 
     # Greeting people
 
@@ -1108,6 +1190,8 @@ class BrainNode(Node):
             self.executor.create_task(self.greeting_look)
         elif change == 'end':
             self.get_logger().info('done looking at them')
+            with self.roster_lock:
+                self.roster.end()
             self.stop_tracking()
 
     def look_at_caller(self):
@@ -1215,12 +1299,14 @@ class BrainNode(Node):
                 self.emit({'kind': 'track_lost', 'target': msg.target})
         self.tracking_lost = lost
 
-    async def track(self, target):
-        """Follow target with the head (tracker node); returns (ok, message)."""
+    async def track(self, target, track_id=0):
+        """Follow target with the head (tracker node), preferring the face with the
+        Hailo's track_id (0 = any); returns (ok, message)."""
         if not self.track_client.service_is_ready():
             return False, 'my head tracking is not running'
         await self.wait_awake('track')
-        response = await self.track_client.call_async(Track.Request(target=target))
+        response = await self.track_client.call_async(
+            Track.Request(target=target, track_id=int(track_id)))
         return response.success, response.message
 
     def stop_tracking(self):
@@ -1298,11 +1384,17 @@ class BrainNode(Node):
             return False, 'face recognition is not running', ''
         if name.islower():
             name = name.title()     # one spelling per person: "stefanos" -> "Stefanos"
-        known = [n for n in self.names_in_view() if n != name]
+        # The face it is getting to know (others may be in view), else the closest one
+        with self.roster_lock:
+            track_id, face_name = self.roster.save_target()
+        if track_id:
+            known = [face_name] if face_name and face_name != name else []
+        else:
+            known = [n for n in self.names_in_view() if n != name]
 
         async def save(append):
             r = await self.save_face_client.call_async(
-                SaveGalleryItem.Request(id=name, append=append))
+                SaveGalleryItem.Request(id=name, append=append, track_id=track_id))
             return save_outcome(r.result, r.message), r.message
 
         outcome, raw = await save(False)
@@ -1317,7 +1409,7 @@ class BrainNode(Node):
             self.unknown_asked = self.get_clock().now().nanoseconds * 1e-9
             if same_person:
                 return True, f'I added this view of {name}', ''
-            self.executor.create_task(self.collect_views, name)
+            self.executor.create_task(self.collect_views, name, track_id)
             return True, (f'I will remember {name}. Tell them to turn their head slowly to '
                           f'one side and the other, so I learn their face from more angles'), (
                 'the extra views are added by themselves: call nothing')
@@ -1335,28 +1427,36 @@ class BrainNode(Node):
         if outcome == 'many':
             return False, 'I see more than one face; only one person please', ''
         if outcome == 'none':
+            if track_id:
+                return False, "I can't see their face right now", (
+                    'ask them to look at you, then call remember_face again')
             return False, "I can't see a face", ''
         return False, raw or 'face recognition failed', ''
 
-    async def collect_views(self, name, seconds=12.0, views=2):
+    async def collect_views(self, name, track_id=0, seconds=12.0, views=2):
         """After a new face: add up to views more views of it while they turn their head
         (one photo from one angle recognises poorly). A view only goes in when it looks
-        different from the saved ones ('distant'), so append cannot rename anyone."""
+        different from the saved ones ('distant'), so append cannot rename anyone.
+        track_id: their face's (others may be in view). Then the next stranger in view."""
         added = 0
         end = time.monotonic() + seconds
         while added < views and time.monotonic() < end:
             await self.sleep(1.0)
+            with self.roster_lock:
+                if self.roster.active and track_id:
+                    track_id = self.roster.partner      # a new id: out of view a moment
             r = await self.save_face_client.call_async(
-                SaveGalleryItem.Request(id=name, append=False))
+                SaveGalleryItem.Request(id=name, append=False, track_id=track_id))
             outcome = save_outcome(r.result, r.message)
             if outcome in ('other_name', 'many'):
                 break               # someone else, or more than one face: stop
             if outcome == 'distant':
                 r = await self.save_face_client.call_async(
-                    SaveGalleryItem.Request(id=name, append=True))
+                    SaveGalleryItem.Request(id=name, append=True, track_id=track_id))
                 if save_outcome(r.result, r.message) == 'added':
                     added += 1
         self.get_logger().info(f'{name}: {added} more view(s) saved')
+        await self.next_stranger(name)
 
     async def forget_face(self, name):
         """Ask the Hailo node to delete a face; returns (ok, message)."""
@@ -1898,6 +1998,10 @@ class LinkHandler:
         self.node.set_greet(enabled in (True, 'true', 'True', 1))
         return {'ok': True, 'message': 'I will greet people I see' if self.node.greet
                 else 'I will not turn to people or greet them until you say so'}
+
+    async def skill_switch_face(self):
+        ok, message = await self.node.switch_face()
+        return {'ok': ok, 'message': message}
 
     async def skill_forget_face(self, name):
         ok, message = await self.node.forget_face(str(name).strip())

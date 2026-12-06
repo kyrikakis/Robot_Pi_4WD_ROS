@@ -85,6 +85,7 @@ class TrackerNode(Node):
 
         self.lock = threading.Lock()
         self.target = ''
+        self.track_id = 0          # the face to prefer (Track.track_id), 0 = any
         self.started = None
         self.last_seen = None
         self.previous = None       # centre of the detection followed last
@@ -152,7 +153,8 @@ class TrackerNode(Node):
         return pan, tilt
 
     def matching(self, msg, wanted):
-        """[(x, y, w, h, label)] of the detections whose label is wanted; x, y the aim point."""
+        """[(x, y, w, h, label, id)] of the detections whose label is wanted; x, y the aim
+        point, id the Hailo tracker's (Detection2D.id)."""
         found = []
         for detection in msg.detections:
             for result in detection.results:
@@ -165,7 +167,7 @@ class TrackerNode(Node):
                         break           # the Hailo sends NaN boxes for near, big things
                     x, y = aim_point(label, box.center.position.x, box.center.position.y,
                                      box.size_x, box.size_y)
-                    found.append((x, y, box.size_x, box.size_y, label))
+                    found.append((x, y, box.size_x, box.size_y, label, detection.id))
                     break
         return found
 
@@ -210,7 +212,11 @@ class TrackerNode(Node):
                 return
             if self.last_seen is not None and now - self.last_seen > 1e9:
                 self.previous = None   # out of view for a while: pick afresh
-            chosen = pick([c[:4] for c in found], self.previous)
+            preferred = [c for c in found if self.track_id and c[5] == str(self.track_id)]
+            if preferred:
+                chosen = preferred[0][:4]
+            else:
+                chosen = pick([c[:4] for c in found], self.previous)
             self.label = next(c[4] for c in found if c[:4] == chosen)
             self.previous = chosen[:2]
             self.last_seen = now
@@ -246,11 +252,13 @@ class TrackerNode(Node):
             return response
         with self.lock:
             self.target = target
+            self.track_id = request.track_id
             self.started = self.now_ns()
             self.last_seen = None
             self.previous = None
             self.label = ''
-        self.get_logger().info(f'tracking {target}')
+        which = f' (track {request.track_id})' if request.track_id else ''
+        self.get_logger().info(f'tracking {target}{which}')
         self.publish_status(force=True)
         response.success = True
         response.message = f'I will turn my head after the {target} whenever I can see it'

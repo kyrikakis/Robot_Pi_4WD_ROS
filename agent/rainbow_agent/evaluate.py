@@ -12,7 +12,8 @@ instant). A case passes when:
            conversation (false, end_conversation)
 speaker: the name face recognition gives whoever talks (sent with every turn).
 A case can start with a robot event (event: {kind: face_unknown}) and set
-SimRobot attributes first (robot: {face_in_view: Bambu}).
+SimRobot attributes first (robot: {face_in_view: Bambu}). An item of say can be an
+event in between ({event: {kind: face_joined}}): the robot's reply to it counts too.
 An expected arg of {empty: true} must be absent or empty (not invented).
 Every reply is also checked for being speakable: short, no markdown or emoji.
 """
@@ -109,6 +110,9 @@ async def run(cfg, llm, cases_path, only=None):
         if case.get('event'):               # a robot event first, e.g. {kind: face_unknown}
             replies.append(await conversation.robot_event(case['event']) or '')
         for text in says:
+            if isinstance(text, dict):      # a robot event between two things said
+                replies.append(await conversation.robot_event(text['event']) or '')
+                continue
             t = time.monotonic()
             replies.append(await conversation.user_says(text, speaker=case.get('speaker')))
             times.append(time.monotonic() - t)
@@ -128,7 +132,8 @@ async def run(cfg, llm, cases_path, only=None):
         calls = ', '.join(f'{n}({", ".join(f"{k}={v!r}" for k, v in a.items())})'
                           for n, a in robot.calls) or '-'
         print(f'{mark} {case["id"]:<24} {elapsed:5.1f} s  {calls}')
-        print(f'{DIM}     "{says[-1]}" -> {replies[-1]}{RESET}')
+        last = next(t for t in reversed(says) if isinstance(t, str))
+        print(f'{DIM}     "{last}" -> {replies[-1]}{RESET}')
         for p in problems:
             print(f'     {RED}{p}{RESET}')
     passed = sum(results)

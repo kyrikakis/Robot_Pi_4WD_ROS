@@ -2,6 +2,9 @@
 # a person's name (face recognition), or an object detector's label. A new
 # target replaces the old one. Stop with /tracker/stop.
 string target
+# Prefer this face (the Hailo tracker's Detection2D.id) among several that
+# match; 0 = any. When it is out of view the head stays with the nearest match.
+int32 track_id
 ---
 bool success
 string message

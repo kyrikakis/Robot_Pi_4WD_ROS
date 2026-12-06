@@ -8,6 +8,7 @@ from rainbow_agent.config import Config
 from rainbow_agent.conversation import Conversation, EVENT_PREFIX
 from rainbow_agent.evaluate import check, value_matches
 from rainbow_agent.guards import (check_remember_face, said_no, said_yes, wants_action,
+                                  wants_other_first,
                                   wants_photo)
 from rainbow_agent.robot import SimRobot
 from rainbow_agent.skills import NAMES
@@ -153,7 +154,8 @@ def test_eval_cases_file_is_valid():
     assert len(ids) == len(set(ids))
     for case in cases:
         says = case['say'] if isinstance(case['say'], list) else [case['say']]
-        assert all(isinstance(s, str) and s for s in says), case['id']
+        assert all((isinstance(s, str) and s) or (isinstance(s, dict) and s.get('event'))
+                   for s in says), case['id']
         for exp in case.get('expect') or []:
             assert exp['name'] in NAMES, case['id']
         for name in case.get('forbid') or []:
@@ -457,3 +459,85 @@ def test_sim_robot_refuses_a_trip_with_a_rough_position():
     robot.certainty = 'roughly'
     result = run(robot.call('go_to_place', {'place': 'kitchen'}))
     assert not result['ok'] and 'crash' in result['message']
+
+
+def test_a_stranger_among_others_is_asked_whom_first():
+    from rainbow_agent.conversation import describe_event
+    alone = describe_event({'kind': 'face_unknown'})
+    assert 'someone I do not know' in alone and 'switch_face' not in alone
+    two = describe_event({'kind': 'face_unknown', 'others_known': [], 'others_unknown': 1})
+    assert 'another person I do not know' in two and 'switch_face' in two
+    with_mia = describe_event({'kind': 'face_unknown', 'others_known': ['Mia'],
+                               'others_unknown': 0})
+    assert 'Mia, whom I know' in with_mia and 'switch_face' not in with_mia
+    after = describe_event({'kind': 'face_unknown', 'after': 'Stefanos'})
+    assert "Stefanos's face" in after and 'ask their name' in after
+
+
+def test_a_newcomer_is_spoken_to_at_once():
+    conv, llm, robot = make(message('Hello there! One moment.'))
+    assert run(conv.robot_event({'kind': 'face_joined', 'name': ''})) == \
+        'Hello there! One moment.'
+    assert 'someone I do not know just came into view' in llm.requests[0]['messages'][-1][
+        'content']
+
+
+def test_switch_face_in_the_simulator():
+    robot = SimRobot(time_scale=0.0)
+    assert not run(robot.call('switch_face', {}))['ok']
+    robot.others_in_view = 1
+    assert run(robot.call('switch_face', {}))['ok']
+
+
+def test_other_one_first_is_recognised():
+    for text in ['Start with my friend.', 'The other one.', 'Her first!', 'My sister first',
+                 'begin with him please', 'him']:
+        assert wants_other_first(text), text
+    for text in ["Me first! I'm Stefanos.", "I'm Stefanos.", 'Hello!', 'me']:
+        assert not wants_other_first(text), text
+
+
+def test_choosing_the_other_person_turns_to_them():
+    robot = SimRobot(time_scale=0.0)
+    robot.others_in_view = 1
+    conv, llm, robot = make(
+        message('Hello! Which of you should I get to know first?'),
+        message("Okay, your friend first! What's their name?"),
+        message(calls=[tool_call('switch_face')]),
+        message("Hi! What's your name?"), robot=robot)
+    run(conv.robot_event({'kind': 'face_unknown', 'others_unknown': 1}))
+    assert run(conv.user_says('Start with my friend.')) == "Hi! What's your name?"
+    assert robot.calls == [('switch_face', {})]
+    # Asked once: "the other one" later is no choice of whom to meet
+    assert not conv.whom_first
+
+
+def test_a_hello_to_a_newcomer_keeps_the_name_question_open():
+    conv, llm, robot = make(
+        message('Stefanos, did I get that right?'),
+        message('Hello there, one moment!'))
+    run(conv.user_says("I'm Stefanos."))
+    run(conv.robot_event({'kind': 'face_joined', 'name': ''}))
+    assert conv.asked_question()        # still waiting for the yes
+    conv.messages.append({'role': 'user', 'content': 'Yes.'})
+    assert conv._last_reply() == 'Stefanos, did I get that right?'
+
+
+def test_a_name_given_to_whom_first_starts_saving():
+    for question in ['Which of you should I get to know first?',
+                     'Would you like me to get to know you first, or the other person?']:
+        assert wants_action("Me first! I'm Stefanos.", question), question
+
+
+def test_switch_face_is_offered_only_with_several_people():
+    def offered(llm):
+        return {t['function']['name'] for t in llm.requests[-1]['tools']}
+    conv, llm, robot = make(message('Hi! What is your name?'),
+                            message('Which of you first?'), message('Hello!'))
+    run(conv.robot_event({'kind': 'face_unknown'}))
+    assert 'switch_face' not in offered(llm)
+    run(conv.robot_event({'kind': 'face_unknown', 'others_unknown': 1}))
+    assert 'switch_face' in offered(llm)
+    conv.new_session()
+    run(conv.user_says('hello'))
+    assert 'switch_face' not in offered(llm)

@@ -4,7 +4,7 @@ FROM ros:jazzy-perception-noble
 # same software as the last one. To update something, change its pin here.
 ARG CAMERA_ROS_COMMIT=d54147c18bd433d83ee0b884e4297ba38a06a513
 # Must match the hailo_tappas_ros2 container that publishes the detections
-ARG HAILO_TAPPAS_ROS2_COMMIT=f50f2a329c4766103e98cf455e58fa67d8289e65
+ARG HAILO_TAPPAS_ROS2_COMMIT=f3df8bef108de50fad599fa0bfaab60886817512
 ARG MICRO_ROS_SETUP_COMMIT=b1b18bc64b02da9f1745d111f37fe10f3107cef4
 ARG MICRO_ROS_AGENT_COMMIT=af007872b034d1ed31de4815377031350ab0034b
 ARG MICRO_ROS_MSGS_COMMIT=4594d9db17db735b1e655141fb4afb4cdcfc5789

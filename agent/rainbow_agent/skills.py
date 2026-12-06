@@ -90,10 +90,15 @@ TOOLS = [
           'or you need to look. You get the photo right after.'),
     _tool('remember_face',
           'Remember the face of the person in front of the camera under their name. First '
-          'say the name back and get a yes; never guess a name. Only one person in view. '
+          'say the name back and get a yes; never guess a name. With several people in '
+          'view it saves the one you are talking to (the one you turned to). '
           'same_person: true when they said they are the one already saved under that '
           'name, or to add another view of them (the result says when).',
           {'name': _TEXT, 'same_person': {'type': 'boolean'}}, ['name']),
+    _tool('switch_face',
+          'Turn to the other person in front of you and talk to them instead: when two '
+          'people are in view and they want you to meet the other one first ("the other '
+          'one", "start with her", "me first" from the one you are not looking at).'),
     _tool('greet_people',
           'A setting, not a greeting: whether you turn your head to people on your own (when '
           'they come by or call you) and greet them. "stop watching", "stop watching me", '
@@ -121,6 +126,10 @@ TOOLS = [
 
 # Tools the agent handles itself, never sent to the robot
 LOCAL = {'end_conversation'}
+# Offered only while several people are in view: one more tool made the local model
+# worse at unrelated requests (it drove with an empty battery, ended no goodbye)
+SITUATIONAL = {'switch_face'}
+EVERYDAY_TOOLS = [t for t in TOOLS if t['function']['name'] not in SITUATIONAL]
 
 # The robot's skills (each one a brain skill and a SimRobot handler)
 NAMES = [t['function']['name'] for t in TOOLS if t['function']['name'] not in LOCAL]
