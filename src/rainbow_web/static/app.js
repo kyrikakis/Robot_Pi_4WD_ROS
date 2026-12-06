@@ -110,7 +110,8 @@ function sendWant(force = false) {
     local_voxels: mapShown && state.layers.local_voxels,
     system: visible && tabOpen('system'),
     audio: visible && listen.on,
-    quality: state.quality === 'low' && H264 ? 'h264' : state.quality,
+    // with H.264, "Fast" is 640 px and "Sharp" the camera's size, both ffmpeg-encoded
+    quality: H264 ? { low: 'h264', high: 'h264_high' }[state.quality] : state.quality,
   };
   const key = JSON.stringify(want);
   if (force || key !== lastWant) {
@@ -368,9 +369,11 @@ const camera = {
 setInterval(() => camera.updateNote(), 1000);
 
 // H.264 through MSE: a hidden <video> plays the fragments, each new picture is drawn
-// on the camera canvas. Kept at the live edge: it jumps ahead when more than 0.3 s
-// is buffered and forgets what it played. A pause in the stream (camera off, page
-// hidden) starts it afresh with the next keyframe.
+// on the camera canvas. Frames have fixed 1/15 s slots; the player keeps ~0.1 s
+// buffered to even out Wi-Fi's bunches, plays a little faster or slower to stay
+// there (jumping only when over 1 s behind) and forgets what it played. A pause in
+// the stream (camera off, page hidden) starts it afresh with the next keyframe.
+// (Played at the newest frame with arrival times, it drew 5 of 49 bunched frames.)
 const msePlayer = {
   video: null,
   source: null,
@@ -395,7 +398,7 @@ const msePlayer = {
     v.src = URL.createObjectURL(source);
     this.video = v;
     this.source = source;
-    this.mux = new Fmp4();
+    this.mux = new Fmp4(15);
     this.codec = null;
     this.queue = [];
     this.broken = false;
@@ -423,14 +426,14 @@ const msePlayer = {
     const now = performance.now();
     if (!this.video || this.broken || now - this.lastAt > 1500) this.start();
     this.lastAt = now;
-    const out = this.mux.push(bytes, now);
+    const out = this.mux.push(bytes);
     if (!out) return;                        // waiting for a keyframe
     if (out.init) {
       if (this.codec && !again) { this.start(); this.push(bytes, true); return; }  // new size
       this.codec = out.codec;
       this.queue.push(out.init);
     }
-    if (this.queue.length > 4) {             // behind: drop to the next keyframe
+    if (this.queue.length > 8) {             // behind: drop to the next keyframe
       if (!out.key) return;
       this.queue = this.queue.filter((q) => q === out.init);
     }
@@ -459,14 +462,19 @@ const msePlayer = {
     if (b.buffered.length) {
       const start = b.buffered.start(b.buffered.length - 1);
       const end = b.buffered.end(b.buffered.length - 1);
-      if (end - v.currentTime > 0.3 || v.currentTime < start) {
-        v.currentTime = Math.max(start, end - 0.05);
+      if (v.currentTime < start || end - v.currentTime > 1.0) {
+        v.currentTime = Math.max(start, end - 0.1);
       }
+      const behind = end - v.currentTime;
+      // ~0.1 s buffered: 0.9x when nearly empty, up to 1.25x when behind
+      v.playbackRate = Math.min(1.25, Math.max(0.9, 1 + (behind - 0.1) * 0.8));
       if (v.currentTime - b.buffered.start(0) > 10) {
         try { b.remove(0, v.currentTime - 5); return; } catch (e) { /* next time */ }
       }
+      // start once there is something to play through (e.g. iOS Low Power Mode
+      // refuses: retried on a touch)
+      if (v.paused && behind >= 0.06) v.play().catch(() => {});
     }
-    if (v.paused) v.play().catch(() => {});   // e.g. iOS Low Power Mode: retried on a touch
     this.feed();
   },
 };

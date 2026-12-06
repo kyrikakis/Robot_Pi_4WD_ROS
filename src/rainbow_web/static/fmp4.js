@@ -6,8 +6,11 @@ offer it only on HTTPS or localhost; MSE works over plain HTTP, and takes MP4.
 This wraps each access unit in one fragment (moof + mdat, one sample), after an
 init segment (ftyp + moov) built from the stream's SPS and PPS.
 
-  const mux = new Fmp4();
-  mux.push(unit, timeMs) -> {init, codec, fragment, key} or null (waits for a keyframe)
+  const mux = new Fmp4(15);      // the stream's frame rate
+  mux.push(unit) -> {init, codec, fragment, key} or null (waits for a keyframe)
+
+Frames get fixed 1/fps slots, not their arrival times: Wi-Fi delivers them in
+bunches, and the player (app.js) evens that out with a small buffer.
 */
 'use strict';
 
@@ -184,18 +187,14 @@ init segment (ftyp + moov) built from the stream's SPS and PPS.
   }
 
   class Fmp4 {
-    constructor() { this.reset(); }
-
-    reset() {
+    constructor(fps = 15) {
+      this.duration = Math.round(TIMESCALE / fps);
       this.sps = null;
       this.seq = 0;
-      this.t0 = null;
-      this.last = null;      // media time (90 kHz) of the last fragment
-      this.duration = TIMESCALE / 15;
     }
 
-    // unit: Uint8Array (one access unit); timeMs: its arrival time
-    push(unit, timeMs) {
+    // unit: Uint8Array (one access unit)
+    push(unit) {
       const nals = nalUnits(unit);
       let sps = null, pps = null, key = false;
       const samples = [];
@@ -218,14 +217,7 @@ init segment (ftyp + moov) built from the stream's SPS and PPS.
         codec = 'avc1.' + hex2(sps[1]) + hex2(sps[2]) + hex2(sps[3]);
       }
       if (!this.sps) return null;               // nothing before the first keyframe
-      // media time from the arrival time: the picture plays at the robot's pace
-      if (this.t0 === null) this.t0 = timeMs;
-      let time = Math.round((timeMs - this.t0) * TIMESCALE / 1000);
-      if (this.last !== null) {
-        if (time <= this.last) time = this.last + 1;
-        this.duration = Math.min(TIMESCALE / 2, time - this.last);
-      }
-      this.last = time;
+      const time = this.seq * this.duration;
       const frag = fragment(++this.seq, time, this.duration, key, samples);
       return { init, codec, fragment: frag, key, time: time / TIMESCALE };
     }

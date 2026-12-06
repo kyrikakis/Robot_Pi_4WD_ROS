@@ -12,7 +12,7 @@ plan and TF only while the map is, costmaps only when switched on).
 Page -> robot (JSON):
   {"t": "want", "camera": bool, "map": bool, "global_costmap": bool,
    "local_costmap": bool, "local_voxels": bool, "system": bool,
-   "quality": "h264" | "low" | "high"}
+   "quality": "h264" | "h264_high" | "low" | "high"}
       local_voxels: the local costmap's voxels (/local_costmap/voxel_grid, the
       ToF's obstacles), as columns seen from above with their top height, 2 Hz
 While the map is wanted, the page also gets the state of Nav2's current goal
@@ -20,11 +20,13 @@ While the map is wanted, the page also gets the state of Nav2's current goal
   {"t": "goal", "state": "active", "remaining": m, "eta": s, "recoveries": n}
   {"t": "goal", "state": "succeeded" | "aborted" | "canceled"}   at the end
   {"t": "goal", "state": "idle"}   no longer followed (no page shows the map)
-      quality: h264 (the page's "Fast" where the browser can play H.264: WebCodecs
-      on HTTPS or localhost, else Media Source Extensions) is the camera re-encoded
-      by an ffmpeg process to H.264 at h264_width px (~0.4 Mbit/s, ~13% of a core
-      at 10 fps); it runs only while some page shows the camera in h264. low: JPEG at low_width px (~3 Mbit/s); high: the Hailo's JPEG as it is
-      (1280x720, ~23 Mbit/s).
+      quality: where the browser can play H.264 (WebCodecs on HTTPS or localhost,
+      else Media Source Extensions), the page's "Fast" is h264: the camera
+      re-encoded by an ffmpeg process to H.264 at h264_width px (~1.6 Mbit/s, ~21%
+      of a core at the camera's 15 fps), and "Sharp" is h264_high, at the camera's
+      size (1280x720, ~4 Mbit/s, ~29%). Each encoder runs only while some page
+      shows the camera in its quality. Without H.264, low: JPEG at low_width px
+      (~3 Mbit/s); high: the Hailo's JPEG as it is (1280x720, ~23 Mbit/s).
       system: the System tab is open (Pi health, programs, BNO055, Wi-Fi every 2 s)
       audio: the page's Listen button is on: the robot's microphone, read from the
       voice node's audio tap (a Unix socket, audio_tap) only while some page
@@ -111,6 +113,10 @@ GOAL_STATES = {GoalStatus.STATUS_ACCEPTED: 'active', GoalStatus.STATUS_EXECUTING
                GoalStatus.STATUS_CANCELING: 'active', GoalStatus.STATUS_SUCCEEDED: 'succeeded',
                GoalStatus.STATUS_CANCELED: 'canceled', GoalStatus.STATUS_ABORTED: 'aborted'}
 AUDIO_TAG = b'AU'      # binary messages starting with it are audio (JPEG: FF D8, H.264: 00)
+# H.264 qualities: (width px, 0 for the h264_width parameter, -1 for the camera's
+# own; crf; max bitrate)
+H264_QUALITIES = {'h264': (0, 23, '1500k'), 'h264_high': (-1, 23, '4M')}
+VIDEO_QUEUE = 15        # access units (1 s) a page may fall behind before skipping
 LOG_NAMES = {10: 'debug', 20: 'info', 30: 'warn', 40: 'error', 50: 'fatal'}
 
 
@@ -126,6 +132,8 @@ class Client:
         self.camera_busy = False
         self.audio_busy = False
         self.need_key = True        # h264: wait for a keyframe before sending
+        self.video = deque()        # h264: access units waiting to be sent
+        self.video_task = None
         self.driving = False
         self.last_drive = 0.0
 
@@ -264,8 +272,10 @@ class WebNode(Node):
                 sub(Log, '/rosout', partial(self.on_log, 'ros'), 50),
             ]
         if group == 'camera':
+            # reliable: best effort lost ~8% of the 225 KB frames, with gaps up to
+            # 0.46 s (reliable: all 15 fps, gaps under 0.11 s; 2026-12-05)
             return [sub(CompressedImage, self.camera_topic, self.on_image,
-                        QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
+                        QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
                         raw=True)]
         if group == 'map':
             self.start_tf()
@@ -573,9 +583,9 @@ class Server:
         self.frame = None
         self.frame_low = None
         self.low_task = None
-        self.encoder = None         # task running ffmpeg (h264), while a page wants it
-        self.encoder_proc = None
-        self.encoder_retry = 0.0
+        self.encoders = {}          # quality -> task running its ffmpeg, while a page wants it
+        self.encoder_procs = {}     # quality -> the running ffmpeg
+        self.encoder_retry = {}     # quality -> when to try again after a failure
         self.audio = None           # task reading the microphone, while a page listens
         self.nav = None          # the running go-to-place goal, as {'place', 'remaining'}
 
@@ -639,7 +649,7 @@ class Server:
         for page in self.pages:
             groups.update(g for g, on in page.want.items() if on)
         self.node.set_wanted(groups)
-        self.update_encoder()
+        self.update_encoders()
         self.update_audio()
 
     async def on_message(self, page, raw):
@@ -665,10 +675,11 @@ class Server:
             for key in page.want:
                 if key in msg:
                     page.want[key] = bool(msg[key])
-            if msg.get('quality') in ('h264', 'low', 'high'):
+            if msg.get('quality') in ('h264', 'h264_high', 'low', 'high'):
                 page.quality = msg['quality']
             if (page.want['camera'], page.quality) != before:
                 page.need_key = True
+                page.video.clear()      # nothing of the old stream after the new one
             if page.want['camera']:
                 self.node.interaction('camera')
             self.update_wanted()
@@ -718,8 +729,8 @@ class Server:
         """Whether some page would take a frame now (from the ROS thread)."""
         if not self.node.get_parameter('camera_enabled').value:
             return False
-        if self.encoder_proc is not None:
-            return True             # the encoder takes every frame
+        if self.encoder_procs:
+            return True             # the encoders take every frame
         for page in list(self.pages):
             if page.want['camera'] and not page.camera_busy:
                 if page.quality == 'high' or self.low_task is None or self.low_task.done():
@@ -728,12 +739,11 @@ class Server:
 
     def on_frame(self, jpeg):
         self.frame = jpeg
-        if self.encoder is None:
-            self.update_encoder()       # after an ffmpeg failure, once retry_s passed
-        proc = self.encoder_proc
-        if proc is not None and not proc.stdin.is_closing():
-            if proc.stdin.transport.get_write_buffer_size() < 2 ** 20:
-                proc.stdin.write(jpeg)  # else ffmpeg is behind: drop the frame
+        self.update_encoders()          # after an ffmpeg failure, once its retry time passed
+        for proc in list(self.encoder_procs.values()):
+            if not proc.stdin.is_closing():
+                if proc.stdin.transport.get_write_buffer_size() < 2 ** 20:
+                    proc.stdin.write(jpeg)  # else ffmpeg is behind: drop the frame
         if any(p.want['camera'] and p.quality == 'high' for p in self.pages):
             for page in self.pages:
                 if page.want['camera'] and page.quality == 'high':
@@ -753,38 +763,45 @@ class Server:
 
     # ---- h264 (ffmpeg) ------------------------------------------------------------
 
-    def h264_wanted(self):
-        return any(p.want['camera'] and p.quality == 'h264' for p in self.pages)
+    def h264_wanted(self, quality):
+        return any(p.want['camera'] and p.quality == quality for p in self.pages)
 
-    def update_encoder(self):
-        wanted = self.h264_wanted()
-        if wanted and self.encoder is None and time.monotonic() >= self.encoder_retry:
-            self.encoder = asyncio.ensure_future(self.run_encoder())
-        elif not wanted and self.encoder is not None:
-            self.encoder.cancel()
-            self.encoder = None
+    def update_encoders(self):
+        now = time.monotonic()
+        for quality in H264_QUALITIES:
+            wanted = self.h264_wanted(quality)
+            task = self.encoders.get(quality)
+            if wanted and task is None and now >= self.encoder_retry.get(quality, 0.0):
+                self.encoders[quality] = asyncio.ensure_future(self.run_encoder(quality))
+            elif not wanted and task is not None:
+                task.cancel()
+                del self.encoders[quality]
 
-    async def run_encoder(self):
-        width = self.node.h264_width
+    async def run_encoder(self, quality):
+        width, crf, maxrate = H264_QUALITIES[quality]
+        width = width or self.node.h264_width
+        scale = ['-vf', f'scale={width}:-2'] if width > 0 else []
         cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error',
                '-fflags', 'nobuffer', '-probesize', '32', '-analyzeduration', '0',
                # image2pipe: ffmpeg 6.1's mjpeg demuxer on a pipe passed on 2 frames in 60
                '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '15', '-i', 'pipe:0',
-               '-vf', f'scale={width}:-2',
+               *scale,
                '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
-               '-profile:v', 'baseline', '-g', '15', '-crf', '26',
-               '-maxrate', '1M', '-bufsize', '1M', '-x264-params', 'aud=1:repeat-headers=1',
-               '-f', 'h264', 'pipe:1']
+               '-profile:v', 'baseline', '-g', '15', '-crf', str(crf),
+               '-maxrate', maxrate, '-bufsize', maxrate,
+               '-x264-params', 'aud=1:repeat-headers=1', '-f', 'h264', 'pipe:1']
+        size = f'{width} px' if width > 0 else 'full size'
         log = self.node.get_logger()
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
         except OSError as e:
-            log.error(f'cannot start ffmpeg for the h264 camera: {e}')
-            self.encoder, self.encoder_retry = None, time.monotonic() + 10.0
+            log.error(f'cannot start ffmpeg for the {quality} camera: {e}')
+            self.encoders.pop(quality, None)
+            self.encoder_retry[quality] = time.monotonic() + 10.0
             return
-        self.encoder_proc = proc
-        log.info(f'h264 camera: encoding ({width} px) while a page watches')
+        self.encoder_procs[quality] = proc
+        log.info(f'{quality} camera: encoding ({size}) while a page watches')
         buf = b''
         try:
             while True:
@@ -793,26 +810,40 @@ class Server:
                     break
                 units, buf = grids.split_access_units(buf + data)
                 for unit in units:
-                    self.on_unit(unit)
-            log.warn(f'ffmpeg (h264 camera) ended, code {await proc.wait()}')
-            self.encoder, self.encoder_retry = None, time.monotonic() + 5.0
+                    self.on_unit(quality, unit)
+            log.warn(f'ffmpeg ({quality} camera) ended, code {await proc.wait()}')
+            self.encoders.pop(quality, None)
+            self.encoder_retry[quality] = time.monotonic() + 5.0
         finally:
-            self.encoder_proc = None
+            self.encoder_procs.pop(quality, None)
             if proc.returncode is None:
                 proc.kill()
                 await proc.wait()
-                log.info('h264 camera: stopped (no page watching)')
+                log.info(f'{quality} camera: stopped (no page watching)')
 
-    def on_unit(self, unit):
+    def on_unit(self, quality, unit):
         key = grids.is_keyframe(unit)
         for page in list(self.pages):
-            if not (page.want['camera'] and page.quality == 'h264'):
+            if not (page.want['camera'] and page.quality == quality):
                 continue
-            if page.camera_busy or (page.need_key and not key):
-                page.need_key = True    # a dropped frame breaks the ones after it
-                continue
+            if len(page.video) >= VIDEO_QUEUE:
+                page.video.clear()      # a second behind: start again at a keyframe
+                page.need_key = True
+            if page.need_key and not key:
+                continue                # a skipped frame breaks the ones after it
             page.need_key = False
-            self.send_frame(page, unit)
+            page.video.append(unit)
+            if page.video_task is None or page.video_task.done():
+                page.video_task = asyncio.ensure_future(self.send_video(page))
+
+    async def send_video(self, page):
+        # In order, one at a time; a slow moment fills the queue instead of
+        # skipping to the next keyframe (up to a second of still picture)
+        try:
+            while page.video:
+                await page.ws.send(page.video.popleft())
+        except websockets.ConnectionClosed:
+            page.video.clear()
 
     def send_frame(self, page, jpeg):
         if page.camera_busy:

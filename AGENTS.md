@@ -389,7 +389,8 @@ The code you edit is the code the robot runs. Lessons learned:
   Pi at stock 2.4 GHz; `v1.0.0-rc.6` (2026-12-03) is `test-run` merged (stall
   guard, `/motor_load`, power levels, `bno055_lean`, `pose_keeper`); `v1.0.0-rc.7`
   (2026-12-03) the mecanum wheels (branch `mecanum`); `v1.0.0-rc.8` (2026-12-05)
-  the phone remote's H.264 camera over plain HTTP (MSE). Tag releases
+  the phone remote's H.264 camera over plain HTTP (MSE); `v1.0.0-rc.9` (2026-12-06)
+  "Sharp" as H.264 too, every camera frame (reliable), a steadier player. Tag releases
   `vX.Y.Z` (`-rc.N` before production); the firmware's version is `git describe
   --tags` (`firmware/build.sh`), shown on `/esp_firmware`.
 
@@ -532,16 +533,22 @@ when new work comes up, add it here.
   are gone since 2026-11-29 (stop/start instead).
 - Phone remote (`rainbow_web`, branch `mobile-web`, built 2026-11-28): a web page
   on port 80, `http://rainbow.local/` (mDNS alias from `pi-files/rainbow-mdns.service`
-  on the host). Camera (the Hailo's `image_bbx`: "Fast" is H.264 at 640 px
-  from an ffmpeg that runs only while a page watches, ~0.4 Mbit/s and ~13% of a
-  core at the Hailo's ~10 fps (2026-12-05: ~9% is decoding the 720p JPEG, ~4% the
-  x264 encode), played in the browser with WebCodecs, which browsers offer only on
-  HTTPS or localhost, else with Media Source Extensions (`static/fmp4.js` wraps each
-  frame in an MP4 fragment; since 2026-12-05, before that every browser on
-  `http://rainbow.local/` got the JPEG fallback); a 640 px JPEG without either
-  (cv2 in rainbow_web; the Hailo's own process is ~45% of a core);
-  "Sharp" the 1280x720 JPEG, ~23 Mbit/s; benchmark 2026-11-28: the Pi is ~94%
-  busy while Nav2 drives, so the encoder competes with it),
+  on the host). Camera (the Hailo's `image_bbx`, 15 fps, subscribed reliable: best
+  effort lost ~8% of its 225 KB frames, with gaps up to 0.46 s): "Fast" is H.264 at
+  640 px (crf 23, ~1.6 Mbit/s, ~21% of a core), "Sharp" H.264 at 1280x720 (~4 Mbit/s,
+  ~29%; was the raw JPEG, ~23 Mbit/s, until 2026-12-06), each from an ffmpeg that
+  runs only while a page watches in its quality (2026-12-05 at 640 px: ~2/3 of the
+  cost is decoding the 720p JPEG). Each page has a 1 s send queue (it skipped to the
+  next keyframe at every slow send). Played in the browser with WebCodecs, which
+  browsers offer only on HTTPS or localhost, else with Media Source Extensions
+  (`static/fmp4.js` wraps each frame in an MP4 fragment; since 2026-12-05, before
+  that every browser on `http://rainbow.local/` got the JPEG fallback; frames get
+  fixed 1/15 s slots and the player keeps ~0.1 s buffered, speeding up or slowing
+  down to stay there: played at the newest frame by arrival time, it drew 5 of 49
+  frames Wi-Fi delivered in bunches); a 640 px or
+  the full JPEG without either (cv2 in rainbow_web; the Hailo's own process is ~45%
+  of a core); benchmark 2026-11-28: the Pi is ~94% busy while Nav2 drives, so the
+  encoder competes with it),
   map with lidar/plan/places/costmaps/local voxels (by height) and the goal status (any Nav2 goal), drive and head joysticks, places, goals,
   pose estimate, the brain's buttons. Teleop goes to `cmd_vel_stamped` like
   Foxglove's, past the collision monitor (limits `max_linear` 0.45, `max_reverse`
@@ -573,6 +580,12 @@ when new work comes up, add it here.
   "be quiet" / "you can talk" recognised by Vosk, greetings and the battery
   warning silent, answers to a question still spoken. Run the agent eval for
   the new cases (be-quiet, talk-again, good-night-is-not-quiet).
+- Camera encoding in the Hailo container (later, the owner's call 2026-12-06):
+  rainbow_web's ffmpegs cost ~19% of a core on "Fast" and ~28% on "Sharp"; ~12% of
+  each is decoding the Hailo's 720p JPEG. Encoding H.264 from the raw frames in the
+  Hailo's GStreamer pipeline (a leaky branch after the box overlay, on only while a
+  page watches, per quality) would cost ~8-9% / ~15-16% there and spare rainbow_web
+  the 225 KB frames. Needs a change in `hailo_tappas_ros2` and its image rebuilt.
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo face recognition (with object detection) was re-enabled on 2026-11-25
