@@ -395,7 +395,10 @@ The code you edit is the code the robot runs. Lessons learned:
   guard, `/motor_load`, power levels, `bno055_lean`, `pose_keeper`); `v1.0.0-rc.7`
   (2026-12-03) the mecanum wheels (branch `mecanum`); `v1.0.0-rc.8` (2026-12-05)
   the phone remote's H.264 camera over plain HTTP (MSE); `v1.0.0-rc.9` (2026-12-06)
-  "Sharp" as H.264 too, every camera frame (reliable), a steadier player. Tag releases
+  "Sharp" as H.264 too, every camera frame (reliable), a steadier player. `v1.0.0-rc.10`
+  (2026-12-06) the agent ending conversations, "stop" stopping everything, callers
+  greeted by name, two faces, no trips from a rough position, the child wake word
+  models, the Whisper confidence filter. Tag releases
   `vX.Y.Z` (`-rc.N` before production); the firmware's version is `git describe
   --tags` (`firmware/build.sh`), shown on `/esp_firmware`.
 
