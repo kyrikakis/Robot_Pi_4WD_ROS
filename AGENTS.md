@@ -111,6 +111,11 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
   `arecord` that streams a raw 16 kHz stereo file first on its PATH. It passes
   the mono audio it reads on through a Unix socket (`/tmp/rainbow_audio.sock`,
   `audio_tap`) for the phone remote's Listen button; free while nobody listens.
+  The ReSpeaker Lite runs Seeed's USB firmware 2.0.5 (kept on purpose, 2026-12-06):
+  both channels carry the same processed audio (checked sample for sample), and its
+  noise suppression has no settings. 2.0.6/2.0.7 add nothing for us (2.0.7: reports
+  of USB drops). Background voices and the TV reach Whisper as confident speech;
+  only a beamforming mic (e.g. the 4-mic XVF3800) would cut them.
 - The brain's link to the Mac agent (`agent/`) is a WebSocket on port 8766;
   its token is `/data/rainbow/link_token` (`rainbow-agent pair` copies it).
   `agent/tests/test_link.py` runs both ends against each other on the Mac.
