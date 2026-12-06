@@ -20,6 +20,7 @@ class Attention:
         self.last_seen = None
         self.looked = False        # this presence already had its look
         self.attending = False     # a look is running (the brain started the tracker)
+        self.called = False        # the running look is because someone called the robot
         self.started = None
 
     def seen(self, now):
@@ -46,26 +47,38 @@ class Attention:
         if self.attending:
             self.started = max(self.started, now + seconds - self.follow_for)
 
+    def call(self, now):
+        """Someone called the robot (the wake word): look at whoever is in view now, even
+        with greeting off or after a stop. True if a look starts."""
+        if self.attending:
+            self.called = True
+            return False
+        if self.last_seen is None or now - self.last_seen >= 1.0:
+            return False
+        self.attending = self.looked = self.called = True
+        self.started = now
+        return True
+
     def release(self):
         """Someone else took the head (a look, track, drive or "stop watching"): the look
         is over, and this presence had it (the head started following them again 0.4 s
         after "stop watching" when it did not count)."""
         if self.attending:
             self.looked = True
-        self.attending = False
+        self.attending = self.called = False
 
     def dismiss(self):
         """Told to stop ("stop", "stop watching"): no look, and no new one at whoever is
         in view until they leave, whether the head followed them on its own or was asked."""
-        self.attending = False
+        self.attending = self.called = False
         self.looked = True
 
     def update(self, now, idle, enabled, busy_head):
         """'start' a look, 'end' it, or None. idle: not driving and the battery is fine;
         busy_head: the head follows something it was asked to."""
         if self.attending:
-            if now - self.started >= self.follow_for or not enabled or not idle:
-                self.attending = False
+            if now - self.started >= self.follow_for or not (enabled or self.called) or not idle:
+                self.attending = self.called = False
                 return 'end'
             return None
         if self.last_seen is not None and now - self.last_seen > self.gone_after:

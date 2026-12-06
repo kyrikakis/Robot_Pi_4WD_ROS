@@ -87,3 +87,26 @@ def test_stop_dismisses_whoever_is_here_even_when_asked_to_track():
     assert run(a, 20.0, start=0.5) == []            # still in view, head free: not followed
     assert run(a, 12.0, start=20.5, seen=False) == []
     assert run(a, 2.0, start=32.5) == [(33.5, 'start')]   # came back later: looked at
+
+
+def test_called_looks_at_whoever_is_in_view_even_with_greeting_off():
+    a = Attention()
+    run(a, 0.5, enabled=False)
+    assert a.call(0.5)                              # the wake word, someone in view
+    assert run(a, 10.0, start=0.6, enabled=False) == []     # not ended by greeting off
+    assert run(a, 11.0, start=10.6, enabled=False) == [(20.5, 'end')]
+
+
+def test_called_after_a_stop_looks_again():
+    a = Attention()
+    run(a, 2.0)
+    a.dismiss()                                     # "stop"
+    assert run(a, 5.0, start=2.0) == []
+    assert a.call(7.0)                              # "hey Rainbow": a fresh request
+
+
+def test_called_with_nobody_in_view_does_nothing():
+    a = Attention()
+    assert not a.call(0.0)
+    run(a, 1.0, seen=True)
+    assert not a.call(5.0)                          # last seen 4 s ago

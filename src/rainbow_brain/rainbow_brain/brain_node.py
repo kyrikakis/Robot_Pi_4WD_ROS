@@ -1056,6 +1056,20 @@ class BrainNode(Node):
             self.get_logger().info('done looking at them')
             self.stop_tracking()
 
+    def look_at_caller(self):
+        """Called by the wake word: turn to the person in view (the tracker finds their
+        face, else their body), for the conversation that follows."""
+        now = time.monotonic()
+        idle = self.current is None and not self.low_battery
+        asked = bool(self.tracking) and not self.attention.attending   # "watch the ball"
+        if not idle or asked:
+            return
+        if self.attention.call(now):
+            self.get_logger().info('called: looking at them')
+            self.unknown_asked = -1e9
+            self.executor.create_task(self.greeting_look)
+        self.attention.extend(now, self.greet_talk_s)
+
     async def greeting_look(self):
         """Start the greeting's look, unless it was stopped meanwhile: the task runs a
         moment after the look began, and a "stop" in between came before it (the head
@@ -1324,6 +1338,7 @@ class BrainNode(Node):
     def on_wake(self, _msg):
         self.busy()
         self.last_asked = time.monotonic()
+        self.look_at_caller()
 
     def on_utterance(self, msg):
         self.busy()
