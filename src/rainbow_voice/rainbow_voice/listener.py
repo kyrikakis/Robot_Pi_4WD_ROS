@@ -26,7 +26,8 @@ each time the robot speaks, at most max_follow_ups times in a row (or always for
 the answer to a question, asked()). The agent can decide instead, after each reply
 (converse()): go on (the window opens, past max_follow_ups, up to max_conversation
 follow-ups since the wake word: background talk or a TV must not hold it open
-forever) or end it (the window closes; the wake word is needed again).
+forever) or end it (the window closes; the wake word is needed again). While the
+agent goes on, a follow-up is kept even without a pause, like an answer to a question.
 """
 
 from collections import deque
@@ -150,6 +151,11 @@ class Listener:
         answer without the wake word (True), or end the conversation (False)."""
         if go_on and self.conversation < self.max_conversation:
             self.follow_up_until = self.clock() + self.follow_up
+            # The agent is waiting for them: keep their words even without a pause (the
+            # no-pause drop is for talk nobody asked for; the agent judges it now)
+            self.question = True
+            if self._recording is not None and self._recording['follow_up']:
+                self._recording['question'] = True    # they started before the decision
         else:
             self.follow_up_until = 0.0
             self.question = False

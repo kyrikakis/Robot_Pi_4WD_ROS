@@ -144,6 +144,26 @@ def test_agent_ends_the_conversation():
     assert kinds(s.feed(QUIET, wake=0.9)) == ['wake']   # the wake word still works
 
 
+def test_agent_going_on_keeps_a_follow_up_without_a_pause():
+    s = Script(follow_up=8.0, end_silence=0.8, max_seconds=10.0)
+    s.feed(QUIET, wake=0.9)
+    s.feed(LOUD, 5)
+    s.feed(QUIET, 12)
+    follow_up_turn(s)
+    events = s.feed(LOUD, 140)                          # 10 s of talk, no pause
+    assert kinds(events) == ['wake', 'nothing']         # nobody asked for it: dropped
+    follow_up_turn(s)
+    s.listener.converse(True)                           # the agent waits for them
+    events = s.feed(LOUD, 140)
+    assert kinds(events) == ['wake', 'utterance']       # kept: the agent judges it
+    # They started talking before the decision arrived: kept too
+    follow_up_turn(s)
+    events = s.feed(LOUD, 8)
+    s.listener.converse(True)
+    events += s.feed(LOUD, 140)
+    assert kinds(events) == ['wake', 'utterance']
+
+
 def test_conversation_capped_since_the_wake_word():
     s = Script(follow_up=8.0, max_conversation=3, end_silence=0.8)
     s.feed(QUIET, wake=0.9)

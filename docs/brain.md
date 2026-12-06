@@ -114,7 +114,8 @@ runs a state machine (`listener.py`) on every 80 ms chunk:
    row). The agent decides instead when it is connected (since 2026-12-06): each
    reply (link `say` with `listen`) goes on listening (no two-reply limit) or ends
    the conversation, its `end_conversation` tool (goodbye, "that's all", a finished
-   request); the brain passes the decision on `/voice/listen` once it is spoken. A
+   request); the brain passes the decision on `/voice/listen` once it is spoken.
+   While it goes on, a follow-up without a pause is kept, not dropped as background. A
    cap of 10 follow-ups since the wake word (`max_conversation`, questions
    included) keeps background talk or a TV from holding it open. The wake word
    still works in it: during a follow-up recording it restarts as a normal wake. No follow-up starts while the robot moves
