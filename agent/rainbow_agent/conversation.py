@@ -206,6 +206,13 @@ class Conversation:
                 self.messages.append({'role': 'user', 'content': EVENT_PREFIX + (
                     f'{speaker} is the one talking to me (face recognition): start the '
                     f'reply by greeting {speaker} by name in a fun, fancy way, then answer.')})
+            elif speaker:
+                # Every turn: the agent asked a recognised owner their name again when
+                # Whisper turned their words into nonsense
+                self.messages.append({'role': 'user', 'content': EVENT_PREFIX + (
+                    f'{speaker} is talking to me (face recognition): I know them; never '
+                    'ask their name. If their words make no sense, ask them to say it '
+                    'again.')})
             self.messages.append({'role': 'user', 'content': text})
             if said_no(text) and NAME_CHECK.search(self._latest_reply()):
                 # Misheard a name (Whisper spells uncommon names its own way): asking
@@ -237,9 +244,11 @@ class Conversation:
         async with self.lock:
             if event.get('kind') == 'caller':
                 self._maybe_new_session()
-                self.greeted.add(str(event.get('name')))
             self.messages.append({'role': 'user', 'content': EVENT_PREFIX + note})
-            return await self._reported_turn()
+            reply = await self._reported_turn()
+            if event.get('kind') == 'caller' and reply:
+                self.greeted.add(str(event.get('name')))
+            return reply
 
     def _maybe_new_session(self):
         if self.messages and time.monotonic() - self.last_turn > self.cfg.session_idle:

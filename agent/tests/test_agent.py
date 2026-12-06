@@ -442,6 +442,8 @@ def test_caller_is_greeted_by_name_once_per_session():
     run(conv.user_says('thanks', speaker='Stefanos'))
     notes = [m['content'] for m in conv.messages if m['role'] == 'user']
     assert sum('greeting Stefanos by name' in n for n in notes) == 1
+    # Later turns still say who is talking (it asked a known owner their name again)
+    assert sum('never ask their name' in n for n in notes) == 1
 
 
 def test_caller_event_is_spoken():

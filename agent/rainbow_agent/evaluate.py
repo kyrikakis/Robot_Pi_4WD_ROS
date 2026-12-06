@@ -10,6 +10,7 @@ instant). A case passes when:
   reply_has  each of these words is in some reply
   listen   after the last reply it goes on listening (true) or ended the
            conversation (false, end_conversation)
+speaker: the name face recognition gives whoever talks (sent with every turn).
 A case can start with a robot event (event: {kind: face_unknown}) and set
 SimRobot attributes first (robot: {face_in_view: Bambu}).
 An expected arg of {empty: true} must be absent or empty (not invented).
@@ -109,7 +110,7 @@ async def run(cfg, llm, cases_path, only=None):
             replies.append(await conversation.robot_event(case['event']) or '')
         for text in says:
             t = time.monotonic()
-            replies.append(await conversation.user_says(text))
+            replies.append(await conversation.user_says(text, speaker=case.get('speaker')))
             times.append(time.monotonic() - t)
             # Then the robot's events, as the CLI delivers them (a failed trip gets a turn)
             for _ in range(5):

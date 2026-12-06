@@ -136,6 +136,11 @@
   say: "Turn left."
   reply_has: [Stefanos]
   expect: [{name: turn}]
+- id: known-speaker-garbled
+  speaker: Stefanos
+  say: ["Hi Rainbow!", "Turquoise pollege. Saugute."]
+  reply_not: [your name, who are you]
+  forbid: [remember_face]
 - id: stranger-is-not-a-setting
   event: {kind: face_unknown}
   say: "Hello!"
