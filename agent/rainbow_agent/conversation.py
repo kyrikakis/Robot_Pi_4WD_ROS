@@ -162,6 +162,8 @@ class Conversation:
         self.messages = []
         self.pending_events = []
         self.confirmed_names = set()   # names the person said yes to (remember_face)
+        self.unsaved_names = set()     # confirmed, but remember_face did not save them
+        self.forgotten = set()         # names forgotten (forget_face) in this session
         self.looks_different = set()   # names saved with a face unlike the one in view
         self.whom_first = False        # asked which of two strangers to meet first
         self.several_people = False    # more than one person in view: switch_face offered
@@ -181,6 +183,15 @@ class Conversation:
         # (True, the default) or the conversation is over (end_conversation was called)
         self.go_on = True
 
+    def forget_name(self, name):
+        """A face forgotten: its name is not the speaker's, nor confirmed, any more."""
+        low = name.lower()
+        self.forgotten.add(low)
+        self.confirmed_names = {n for n in self.confirmed_names if n.lower() != low}
+        self.unsaved_names = {n for n in self.unsaved_names if n.lower() != low}
+        self.greeted = {n for n in self.greeted if n.lower() != low}
+        self.looks_different.discard(low)
+
     def new_session(self):
         """Start afresh; the finished session goes to memory in the background."""
         if self.memory is not None and self.messages:
@@ -190,6 +201,8 @@ class Conversation:
         self.messages = []
         self.pending_events = []
         self.confirmed_names = set()   # names the person said yes to (remember_face)
+        self.unsaved_names = set()     # confirmed, but remember_face did not save them
+        self.forgotten = set()         # names forgotten (forget_face) in this session
         self.looks_different = set()   # names saved with a face unlike the one in view
         self.whom_first = False        # asked which of two strangers to meet first
         self.several_people = False    # more than one person in view: switch_face offered
@@ -240,6 +253,8 @@ class Conversation:
             for note in self.pending_events:
                 self.messages.append({'role': 'user', 'content': EVENT_PREFIX + note})
             self.pending_events = []
+            if speaker and speaker.lower() in self.forgotten:
+                speaker = None      # forgotten: a stranger now, whatever the robot says
             if speaker and speaker not in self.greeted:
                 self.greeted.add(speaker)
                 self.messages.append({'role': 'user', 'content': EVENT_PREFIX + (
@@ -456,13 +471,25 @@ class Conversation:
                                           'the person said')
                     if name == 'remember_face':
                         # Said yes to it: it stays confirmed (e.g. for after a forget_face)
-                        self.confirmed_names.add(str(args.get('name', '')).strip())
+                        said_name = str(args.get('name', '')).strip()
+                        self.confirmed_names.add(said_name)
+                        self.forgotten.discard(said_name.lower())
+                        if result.get('ok'):
+                            self.unsaved_names.discard(said_name)
+                        else:
+                            self.unsaved_names.add(said_name)
                         if 'looks different' in str(result.get('message', '')):
-                            self.looks_different.add(str(args.get('name', '')).strip().lower())
-                    waiting = [n for n in self.confirmed_names
-                               if n.lower() != str(args.get('name', '')).strip().lower()]
-                    if name == 'forget_face' and result.get('ok') and waiting:
-                        result['next'] = f'now call remember_face(name="{waiting[-1]}")'
+                            self.looks_different.add(said_name.lower())
+                    if name == 'forget_face' and result.get('ok'):
+                        gone = str(result.get('name') or args.get('name', '')).strip()
+                        self.forget_name(gone)
+                        # "I'm not Bambu": the confirmed name refused for Bambu's face
+                        waiting = [n for n in self.unsaved_names if n.lower() != gone.lower()]
+                        if waiting:
+                            result['next'] = f'now call remember_face(name="{waiting[-1]}")'
+                        else:
+                            result['next'] = ('they are a stranger to you now: do not use '
+                                              'their name or ask it again')
                     moved = moved or name in MOVES
                 if self.on_tool:
                     self.on_tool(name, args, result)

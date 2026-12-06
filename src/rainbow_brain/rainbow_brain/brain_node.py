@@ -153,6 +153,9 @@ CARRIED = 'someone is holding me, so I am not driving; put me down first'
 NAV2_ACTIONS = ['navigate_to_pose', 'navigate_through_poses', 'follow_path', 'spin',
                 'drive_on_heading', 'backup', 'assisted_teleop', 'wait']
 
+# forget_face's names for the one talking ("forget me", "delete my name")
+SELF_NAMES = ('', 'me', 'myself', 'my name', 'my face')
+
 
 LOG_LEVELS = {'debug': Log.DEBUG, 'info': Log.INFO, 'warn': Log.WARN,
               'warning': Log.WARN, 'error': Log.ERROR}
@@ -1459,20 +1462,34 @@ class BrainNode(Node):
         await self.next_stranger(name)
 
     async def forget_face(self, name):
-        """Ask the Hailo node to delete a face; returns (ok, message)."""
+        """Ask the Hailo node to delete a face; returns (ok, message, name).
+
+        name "me" (or empty): the one talking, the caller or the only known face in
+        view ("forget me", "delete my name")."""
         if not self.delete_face_client.service_is_ready():
-            return False, 'face recognition is not running'
+            return False, 'face recognition is not running', name
+        if name.lower() in SELF_NAMES:
+            in_view = self.names_in_view()
+            name = self.caller_name() or (in_view[0] if len(in_view) == 1 else '')
+            if not name:
+                return False, ('I cannot tell who you are: face recognition does not '
+                               'know the face in front of me'), ''
         # The gallery's ids are exact: try the usual spellings
         for candidate in dict.fromkeys([name, name.title(), name.lower(), name.capitalize()]):
             response = await self.delete_face_client.call_async(
                 DeleteGalleryItem.Request(id=candidate))
             if response.result == 0:
                 self.faces_seen.pop(candidate, None)
+                if self.caller is not None and self.caller['name'] == candidate:
+                    self.caller['name'] = None
+                # Still in front of the robot, now a stranger: not asked their name
+                # straight after asking to be forgotten
+                self.unknown_asked = self.get_clock().now().nanoseconds * 1e-9
                 self.get_logger().info(f'forgot the face of {candidate}')
-                return True, f'I forgot the face of {candidate}'
+                return True, f'I forgot the face and name of {candidate}', candidate
             if response.result != 1:
-                return False, response.message or 'face recognition failed'
-        return False, f'I do not know a face called {name}'
+                return False, response.message or 'face recognition failed', name
+        return False, f'I do not know a face called {name}', name
 
     def set_pose_estimate(self, place):
         """Tell AMCL the robot is at a place (startup localization from a photo)."""
@@ -2004,8 +2021,8 @@ class LinkHandler:
         return {'ok': ok, 'message': message}
 
     async def skill_forget_face(self, name):
-        ok, message = await self.node.forget_face(str(name).strip())
-        return {'ok': ok, 'message': message}
+        ok, message, name = await self.node.forget_face(str(name).strip())
+        return {'ok': ok, 'message': message, 'name': name}
 
     def skill_set_pose_estimate(self, place):
         target = self.node.find_place(place)

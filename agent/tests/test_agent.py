@@ -562,3 +562,54 @@ def test_switch_face_is_offered_only_with_several_people():
     conv.new_session()
     run(conv.user_says('hello'))
     assert 'switch_face' not in offered(llm)
+
+
+def test_forget_me_wants_action():
+    for text in ('Can you please forget my name?', 'Delete my name.', 'Forget me.',
+                 'Please forget about me', 'forget who I am', 'remove my face'):
+        assert wants_action(text), text
+    assert not wants_action('I always forget my keys')
+
+
+def test_forget_me_forgets_the_one_talking():
+    robot = SimRobot(time_scale=0.0)
+    robot.faces = {'Stefanos': 1, 'Mia': 1}
+    robot.face_in_view = 'Stefanos'
+    conv, llm, robot = make(
+        message(calls=[tool_call('forget_face', name='me')]),
+        message('Done, I forgot you.'),
+        message('Hello! What is your name?'),
+        robot=robot)
+    conv.confirmed_names = {'Stefanos', 'Mia'}
+    run(conv.user_says('Can you please forget my name?', speaker='Stefanos'))
+    assert robot.calls == [('forget_face', {'name': 'me'})]
+    result = json.loads(conv.messages[-2]['content'])
+    assert result['ok'] and result['name'] == 'Stefanos'
+    # Not told to save another confirmed name (Mia is saved), nor Stefanos still known
+    assert 'remember_face' not in result['next']
+    assert 'Stefanos' not in conv.confirmed_names and 'Stefanos' not in robot.faces
+    run(conv.user_says('Hi again', speaker='Stefanos'))
+    notes = [m['content'] for m in conv.messages if isinstance(m.get('content'), str)]
+    assert not any('Stefanos is talking to me' in n for n in notes)
+
+
+def test_forget_me_without_a_known_face_is_refused():
+    conv, llm, robot = make(
+        message(calls=[tool_call('forget_face', name='me')]),
+        message('I do not know you yet.'))
+    run(conv.user_says('Delete my name.'))
+    assert not json.loads(conv.messages[-2]['content'])['ok']
+
+
+def test_a_wrong_name_is_fixed_after_forgetting_it():
+    robot = SimRobot(time_scale=0.0)
+    robot.face_in_view = 'Bambu'
+    robot.faces = {'Bambu': 1}
+    conv, llm, robot = make(
+        message(calls=[tool_call('forget_face', name='Bambu')]),
+        message('Forgot Bambu.'), robot=robot)
+    conv.confirmed_names = {'Stefanos'}
+    conv.unsaved_names = {'Stefanos'}   # refused: "I already know this face as Bambu"
+    run(conv.user_says("That's wrong, I'm not Bambu."))
+    result = json.loads(conv.messages[-2]['content'])
+    assert result['next'] == 'now call remember_face(name="Stefanos")'

@@ -521,7 +521,10 @@ load with it on).
   (the model saved names at once, and invented "Alex" when none was said). A face
   already saved under another name is refused with that name ("I already know
   this face as Bambu"); `forget_face(name)` (`.../delete_face`) removes one, and
-  after it the agent saves the confirmed name. The Hailo node answers 1 for all
+  after it the agent saves the confirmed name. "Forget me" / "delete my name":
+  `forget_face("me")`, which the brain resolves to the caller or the only known
+  face in view; the agent then treats them as a stranger for the session (no name,
+  not asked it again: the brain also holds back the next face_unknown). The Hailo node answers 1 for all
   three "already known" cases and tells them apart only in its message
   (`rainbow_brain/faces.py`). A name saved with a face unlike the one in view
   ("I know a face called Stefanos that looks different") makes the agent ask if

@@ -113,7 +113,9 @@ TOOLS = [
           'Not for "stop" (moving) or "go to sleep".',
           {'enabled': {'type': 'boolean'}}, ['enabled']),
     _tool('forget_face',
-          'Forget the face saved under a name.',
+          'Forget the face and name saved under a name ("forget Martin\'s face": Martin). '
+          '"forget me", "forget my name", "delete my name", "forget my face": the name of '
+          'the one talking to you, or "me" when face recognition did not say who they are.',
           {'name': _TEXT}, ['name']),
     # Handled by the agent itself (not a robot skill): see Conversation.go_on
     _tool('end_conversation',

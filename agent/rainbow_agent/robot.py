@@ -279,14 +279,22 @@ class SimRobot:
                 if self.quiet else 'I can talk on my own again'}
 
     async def _forget_face(self, name):
+        # As the brain answers: "me" is the face in view
         name = str(name).strip()
+        if name.lower() in ('', 'me', 'myself', 'my name', 'my face'):
+            if not self.face_in_view:
+                return {'ok': False, 'name': '', 'message': (
+                    'I cannot tell who you are: face recognition does not know the face '
+                    'in front of me')}
+            name = self.face_in_view
         match = next((n for n in self.faces if n.lower() == name.lower()), None)
         if match is None and self.face_in_view.lower() != name.lower():
-            return {'ok': False, 'message': f'I do not know a face called {name}'}
+            return {'ok': False, 'name': name, 'message': f'I do not know a face called {name}'}
         self.faces.pop(match, None)
         if self.face_in_view.lower() == name.lower():
             self.face_in_view = ''
-        return {'ok': True, 'message': f'I forgot the face of {match or name}'}
+        return {'ok': True, 'name': match or name,
+                'message': f'I forgot the face and name of {match or name}'}
 
     async def _delete_place(self, name):
         key = _norm(name)
