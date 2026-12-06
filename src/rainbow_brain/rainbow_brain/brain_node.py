@@ -1640,8 +1640,8 @@ class BrainNode(Node):
         caller['done'] = True
         if name:
             greet = self.people.should_greet(name)
-            self.get_logger().info(f'called by {name}' + ('' if greet else
-                                                         ' (greeted recently)'))
+            recently = '' if greet else ' (greeted recently)'
+            self.get_logger().info(f'called by {name}{recently}')
             self.emit({'kind': 'caller', 'name': name, 'greet': greet,
                        **self.people.info(name)})
             if greet:
