@@ -204,3 +204,16 @@ class Roster:
 
     def name_of(self, tid):
         return (self.faces.get(tid) or {}).get('name', '')
+
+
+def framed(box, centred=True, margin=0.03, off_x=0.15, off_y=0.2):
+    """The whole face is in the picture (its box clear of every edge by margin), and
+    with centred near the middle too (the tracker has turned to it). box: (x, y, w, h)
+    in normalized image units, x, y its centre. A face cut by an edge gives a poor
+    embedding: saved, it matched the person badly later."""
+    x, y, w, h = box[:4]
+    whole = (x - w / 2 >= margin and x + w / 2 <= 1 - margin
+             and y - h / 2 >= margin and y + h / 2 <= 1 - margin)
+    if not whole or not centred:
+        return whole
+    return abs(x - 0.5) <= off_x and abs(y - 0.5) <= off_y

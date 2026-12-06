@@ -613,3 +613,49 @@ def test_a_wrong_name_is_fixed_after_forgetting_it():
     run(conv.user_says("That's wrong, I'm not Bambu."))
     result = json.loads(conv.messages[-2]['content'])
     assert result['next'] == 'now call remember_face(name="Stefanos")'
+
+
+def test_clock_and_when():
+    import time as _t
+    from rainbow_agent.persona import clock_line, part_of_day, when
+    now = _t.mktime((2026, 12, 6, 21, 40, 0, 0, 0, -1))
+    assert clock_line(now) == 'Sunday 6 December 2026, 21:40 (evening)'
+    assert part_of_day(8) == 'morning' and part_of_day(23) == 'night'
+    assert when(now - 30, now) == 'just now'
+    assert when(now - 600, now) == '10 minutes ago'
+    assert when(now - 2 * 3600, now) == '2 hours ago (today 19:40)'
+    assert when(now - 24 * 3600, now) == 'yesterday at 21:40'
+    assert when(now - 3 * 86400, now) == '3 days ago (Thursday 21:40)'
+
+
+def test_the_clock_is_in_the_system_prompt():
+    conv, llm, robot = make(message('Hi!'))
+    run(conv.user_says('hello'))
+    assert 'Right now: ' in llm.requests[0]['messages'][0]['content']
+    assert ' 2' in llm.requests[0]['messages'][0]['content'].split('Right now: ')[1][:30]
+
+
+def test_greeted_recently_is_not_greeted_again():
+    from rainbow_agent.conversation import describe_event
+    import time as _t
+    note = describe_event({'kind': 'caller', 'name': 'Stefanos', 'greet': False,
+                           'last_greeted': _t.time() - 600})
+    assert 'no greeting again' in note and '10 minutes ago' in note
+    # A known face joining within the hour: no hello
+    conv, llm, robot = make()
+    assert run(conv.robot_event({'kind': 'face_joined', 'name': 'Mia', 'greet': False})) \
+        is None
+    assert llm.requests == []
+    # A speaker greeted within the hour: no fancy greeting note
+    conv, llm, robot = make(message('Sure.'))
+    run(conv.user_says('Turn on the lights', speaker='Stefanos', speaker_greet=False))
+    notes = ' '.join(m['content'] for m in conv.messages if isinstance(m.get('content'), str))
+    assert 'fancy' not in notes and 'Stefanos is talking to me' in notes
+
+
+def test_welcome_back_after_a_long_time():
+    from rainbow_agent.conversation import describe_event
+    import time as _t
+    note = describe_event({'kind': 'face_seen', 'name': 'Mia', 'greet': True,
+                           'previous': _t.time() - 3 * 86400, 'visits': 4})
+    assert 'last here 3 days ago' in note and 'welcome them back' in note

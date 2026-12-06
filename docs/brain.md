@@ -514,6 +514,15 @@ load with it on).
   does not know (only the face boxes count, not COCO's), in view for 3 s
   (`unknown_after`), becomes a `face_unknown` event, at most once per 10 min;
   the agent answers it at once: it greets them and asks their name.
+  It is sent once the head has turned to the face and it is whole in the picture
+  (`faces.framed`, at most `frame_wait_s` 3 s), and `remember_face` saves only a
+  whole face (else "I can't see their whole face": step back).
+- **People** (`rainbow_brain/people.py`, `<data_dir>/people.yaml`): first and last
+  seen, visits (gaps of 10 min), last greeted, kept across restarts. A name is
+  greeted at most once per `greet_gap_s` (1 h, the owner's choice): face_seen,
+  face_joined, the caller and a new speaker carry `greet` false within it (no hello
+  again) and `previous` (when they were last here), which the agent says in its own
+  time zone ("welcome back"). The agent's system prompt has the date and time.
 - **Remembering faces**: `remember_face(name)` calls
   `/hailo_face_recognition/save_face` (`hailo_msgs/srv/SaveGalleryItem`); an
   all-lowercase name is saved capitalised. The agent says the name back and

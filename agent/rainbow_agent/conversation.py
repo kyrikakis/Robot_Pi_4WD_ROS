@@ -30,7 +30,7 @@ import time
 
 from rainbow_agent.guards import (check_remember_face, ground_args, MOVES, said_no, said_yes,
                                   wants_action, wants_other_first, wants_photo)
-from rainbow_agent.persona import system_prompt
+from rainbow_agent.persona import last_here, system_prompt, when
 from rainbow_agent.skills import EVERYDAY_TOOLS, TOOLS
 from rainbow_agent.status import Status
 
@@ -101,9 +101,12 @@ def describe_event(event):
         return 'I looked around and now I know where I am'
     if kind == 'face_seen':
         if event.get('greet'):
-            return (f"I can see {event.get('name')} (face recognition), who just came by: "
-                    'greet them by name in a few words')
-        return f"I can see {event.get('name')} (face recognition)"
+            return (f"I can see {event.get('name')} (face recognition), who just came by"
+                    f'{last_here(event)}: greet them by name in a few words (a long time '
+                    'away: welcome them back)')
+        greeted = event.get('last_greeted')
+        return (f"I can see {event.get('name')} (face recognition)"
+                + (f'; I greeted them {when(greeted)}' if greeted else ''))
     if kind == 'battery_low':
         return (f"my battery is empty ({event.get('volts')} V): I stopped everything and "
                 'will not drive until I am charged; I already said so out loud')
@@ -111,13 +114,20 @@ def describe_event(event):
         return 'my battery is charged again; I can drive again'
     if kind == 'caller':
         name = event.get('name')
+        if event.get('greet') is False:
+            return (f'{name} just called me ("hey Rainbow") and I turned to look at them '
+                    f'(face recognition); I greeted them {when(event["last_greeted"])}' if
+                    event.get('last_greeted') else f'{name} just called me ("hey Rainbow")'
+                    ) + ': no greeting again, just ask what they want in a few words'
         return (f'{name} just called me ("hey Rainbow") and I turned to look at them (face '
-                f'recognition): greet {name} by name in a fun, fancy way, in one or two '
-                'short sentences')
+                f'recognition){last_here(event)}: greet {name} by name in a fun, fancy way, '
+                'in one or two short sentences')
     if kind == 'face_unknown':
         return describe_stranger(event)
     if kind == 'face_joined':
         who = event.get('name') or 'someone I do not know'
+        if event.get('greet') is False:
+            return f'{who} is here too (face recognition); I greeted them a while ago'
         return (f'{who} just came into view while I am talking with someone else: say a '
                 'quick hello to them and that you will get to them in a moment, then repeat '
                 'your last question to the person you were talking to (do not ask the '
@@ -241,11 +251,12 @@ class Conversation:
         except Exception as e:
             self.log(f'could not recall: {type(e).__name__}: {e}')
 
-    async def user_says(self, text, speaker=None):
+    async def user_says(self, text, speaker=None, speaker_greet=None):
         """The user's words (already transcribed). Returns the reply text.
 
         speaker: who is talking, by face recognition (they called the robot): greeted
-        by name, once per session."""
+        by name, once per session. speaker_greet False: the robot greeted them within
+        the hour (its people record), so not again."""
         async with self.lock:
             self._maybe_new_session()
             if not self.messages:
@@ -255,6 +266,8 @@ class Conversation:
             self.pending_events = []
             if speaker and speaker.lower() in self.forgotten:
                 speaker = None      # forgotten: a stranger now, whatever the robot says
+            if speaker and speaker_greet is False:
+                self.greeted.add(speaker)
             if speaker and speaker not in self.greeted:
                 self.greeted.add(speaker)
                 self.messages.append({'role': 'user', 'content': EVENT_PREFIX + (
@@ -290,6 +303,8 @@ class Conversation:
         note = describe_event(event)
         spoken = event.get('kind') in SPOKEN_EVENTS or (
             event.get('kind') == 'face_seen' and event.get('greet'))
+        if event.get('kind') == 'face_joined' and event.get('greet') is False:
+            spoken = False          # greeted within the hour: no hello again
         if getattr(self.robot, 'quiet', False):
             spoken = False          # quiet: say nothing unless someone talks to us
         if not spoken:

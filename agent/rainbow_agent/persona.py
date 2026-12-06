@@ -1,5 +1,7 @@
 """Rainbow's system prompt. A basic kid-friendly version; refine later."""
 
+import time
+
 PERSONA = """\
 You are Rainbow, a small, friendly home robot on four wheels with a head that \
 can look around, LED eyes and a voice. You live with a family that has children. \
@@ -76,8 +78,60 @@ person.
 """
 
 
+def part_of_day(hour):
+    if hour < 5:
+        return 'night'
+    if hour < 12:
+        return 'morning'
+    if hour < 17:
+        return 'afternoon'
+    if hour < 22:
+        return 'evening'
+    return 'night'
+
+
+def clock_line(now=None):
+    """'Sunday 6 December 2026, 21:40 (evening)', in this computer's time zone."""
+    t = time.localtime(now)
+    return (f"{time.strftime('%A', t)} {t.tm_mday} {time.strftime('%B %Y, %H:%M', t)} "
+            f'({part_of_day(t.tm_hour)})')
+
+
+def when(ts, now=None):
+    """How long ago an epoch time was, for the model: '2 hours ago (today 19:40)'."""
+    now = time.time() if now is None else now
+    ago = now - ts
+    t, today = time.localtime(ts), time.localtime(now)
+    clock = time.strftime('%H:%M', t)
+    days = (time.mktime(today[:3] + (0, 0, 0, 0, 0, -1)) -
+            time.mktime(t[:3] + (0, 0, 0, 0, 0, -1))) / 86400.0
+    if ago < 120:
+        return 'just now'
+    if ago < 3600:
+        return f'{int(ago // 60)} minutes ago'
+    if round(days) == 0:
+        hours = int(ago // 3600)
+        return f"{hours} hour{'s' if hours > 1 else ''} ago (today {clock})"
+    if round(days) == 1:
+        return f'yesterday at {clock}'
+    if days < 7:
+        return f"{round(days)} days ago ({time.strftime('%A', t)} {clock})"
+    return f"on {t.tm_mday} {time.strftime('%B', t)}"
+
+
+def last_here(event, now=None):
+    """' (last here 2 hours ago (today 19:40))', '' when not known: from the brain's
+    people record (previous: the end of their visit before this one)."""
+    previous = event.get('previous')
+    if previous:
+        return f'; they were last here {when(previous, now)}'
+    if event.get('visits') == 1:
+        return '; the first time I see them since I learned their face'
+    return ''
+
+
 def system_prompt(snapshot, memories=()):
-    text = f'{PERSONA}\nRight now: {snapshot}'
+    text = f'{PERSONA}\nRight now: {clock_line()}. {snapshot}'
     if memories:
         text += ('\n\nThings you remember from before (they may be out of date; never '
                  'tell them to strangers):\n' + '\n'.join(f'- {m}' for m in memories))

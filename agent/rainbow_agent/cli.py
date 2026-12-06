@@ -268,7 +268,8 @@ async def run_agent(cfg):
             status.set(last_heard=text)
             status.log('info', f'you> {text} (heard in {seconds:.2f} s)')
             start = time.monotonic()
-            reply = await conversation.user_says(text, speaker=u.get('speaker'))
+            reply = await conversation.user_says(text, speaker=u.get('speaker'),
+                                                 speaker_greet=u.get('speaker_greet'))
             await reply_with(reply, time.monotonic() - start, answer=True,
                              listen=conversation.go_on)
 
