@@ -575,15 +575,15 @@ when new work comes up, add it here.
   Sticks checked on domain 77 with synthetic touches (20 Hz, zeros on release).
   The ESP was unplugged then (no `/dev/ttyUSB*`), so no drive yet. Still to do with
   the owner: a drive on the phone, the head stick's feel, the page on an iPhone.
-- Several faces (brain `faces.Roster`, `switch_face`, `face_joined`; built
-  2026-12-06, tested on the Mac only: roster unit tests, agent tests; Hailo
-  `save_face` with `track_id` on hailo_tappas_ros2 branch `save-face-track-id`,
-  its gallery tests not run, they need the Hailo container): deploy needs the
-  Hailo image rebuilt and `HAILO_TAPPAS_ROS2_COMMIT` moved with it (old and new
-  `SaveGalleryItem` do not talk to each other). Still to see on the robot: two
-  strangers (asks whom first, `switch_face` turns the head), someone walking in
-  while it learns a name (one hello, the face saved is the partner's), the next
-  stranger asked after the first is saved. Run the agent eval for the new cases.
+- Several faces (brain `faces.Roster`, `switch_face`, `face_joined`; built and
+  deployed 2026-12-06: roster unit tests, agent tests, agent eval 76/78 (the two
+  failures fail on main too); Hailo `save_face` with `track_id` from
+  hailo_tappas_ros2 branch `save-face-track-id`, its gallery tests pass in the
+  image build). Still to see on the robot: two strangers (asks whom first,
+  `switch_face` turns the head), someone walking in while it learns a name (one
+  hello, the face saved is the partner's), the next stranger asked after the
+  first is saved. Merge `save-face-track-id` in hailo_tappas_ros2 when the
+  owner says so (then move `HAILO_TAPPAS_ROS2_COMMIT` to the merged commit).
 - Quiet mode (brain `set_quiet`, built 2026-11-29, tested on the Mac only: agent
   tests, command parsing): still to see on the robot: the phone's 🤫 button,
   "be quiet" / "you can talk" recognised by Vosk, greetings and the battery
@@ -597,14 +597,22 @@ when new work comes up, add it here.
   the 225 KB frames. Needs a change in `hailo_tappas_ros2` and its image rebuilt.
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
-- Hailo face recognition (with object detection) was re-enabled on 2026-11-25
-  in its container's `/etc/supervisor/conf.d/hailo.conf` (it costs ~45% of a
-  core; just after boot the Pi then had ~25% idle); the same file has
-  `HAILO_MONITOR=1` since 2026-11-28 (backup `hailo.conf.bak-2026-11-28`; lost
-  if the container is recreated, like the re-enable). Its boxes are normalized
-  (0-1) and stamped on publishing. The Pi host's `~/hailo_tappas_ros2` git has
-  4 empty objects from April 2025 (an unpushed local commit, "Create a PR to bump
-  the version"; GitHub is ahead at v1.0.3): reset it to `origin/main` some time.
+- Hailo container (2026-12-06): image `ghcr.io/kyrikakis/hailo_tappas_ros2:save-face-track-id`,
+  built on the Pi from `~/hailo_tappas_ros2-build` (a clean clone of that branch)
+  with its untracked `Dockerfile.overlay`: the published `:latest` plus the new
+  source, rebuilt and tested. The repo's full Dockerfile no longer builds: its
+  ROS desktop .deb (wasabisys) is gone (404); fix it before the next release.
+  `~/hailo_tappas_ros2/docker-compose.yaml` names that tag (old file
+  `.bak-2026-12-06`; it said v1.0.1 while `:latest` ran); `:latest` is kept for a
+  rollback. Recreating the container loses what lives only inside it, so copy
+  it out first and back in after: the face gallery
+  (`/workspaces/src/hailo_tappas_ros2/hailo_face_recognition/hailo_face_recognition/resources/local_gallery.json`)
+  and `/etc/supervisor/conf.d/hailo.conf` (face recognition on, re-enabled
+  2026-11-25, ~45% of a core; `HAILO_MONITOR=1` since 2026-11-28). Both, and the
+  old source, are in `~/hailo-backup-2026-12-06/` on the Pi host. Its boxes are
+  normalized (0-1) and stamped on publishing. The Pi host's `~/hailo_tappas_ros2`
+  git is corrupt (empty objects from April 2025, an unpushed local commit): reset
+  it to `origin/main` some time, keeping `docker-compose.yaml`.
 - Host runs hot: ~75 C with the Pi only ~16% busy (2026-11-26, robot
   stripped), and it has hit the soft temperature limit, capped clocks and
   under-voltage since boot (`vcgencmd get_throttled` 0xf0000). The 3 GHz
