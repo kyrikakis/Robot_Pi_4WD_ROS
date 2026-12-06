@@ -398,7 +398,11 @@ The code you edit is the code the robot runs. Lessons learned:
   "Sharp" as H.264 too, every camera frame (reliable), a steadier player. `v1.0.0-rc.10`
   (2026-12-06) the agent ending conversations, "stop" stopping everything, callers
   greeted by name, two faces, no trips from a rough position, the child wake word
-  models, the Whisper confidence filter. Tag releases
+  models, the Whisper confidence filter. `v1.0.0-rc.11` (2026-12-06) "forget me" /
+  "delete my name", greetings once an hour per person (`people.yaml`: who was here
+  and when), the agent knowing the date and time, strangers asked and faces saved
+  only when whole in the picture; with hailo_tappas_ros2's gallery fix (delete
+  forgets every view, `forget-face`, merged). Tag releases
   `vX.Y.Z` (`-rc.N` before production); the firmware's version is `git describe
   --tags` (`firmware/build.sh`), shown on `/esp_firmware`.
 
