@@ -623,10 +623,15 @@ when new work comes up, add it here.
   `:save-face-track-id-overlay`, `:save-face-track-id`. While the robot is asleep
   `power_manager` stops face_recognition within ~20 s of any start: no detections
   then is normal (wake it with `/power/interaction`, sent a few times: `-w 1`
-  can publish before power_manager is matched). To do: merge `gallery-volume`
-  into main once v1.0.4 is released (CI then releases v1.0.5), switch the compose
-  file to `:v1.0.5` (pull, `docker compose up -d`) and move
-  `HAILO_TAPPAS_ROS2_COMMIT` to that main. The Pi host's `~/hailo_tappas_ros2`
+  can publish before power_manager is matched). The camera image came mirrored
+  left-right (text read backwards; libcamera 0.4 and 0.5 alike, likely since the
+  Camera Module 3 went in): `hflip: true` in its `hailo_params.yaml` (the sensor
+  flips, no CPU cost; 2026-12-06). The tracker's maths assumes an unmirrored
+  image, so with the pan sign fixed (11-28) it had turned away from faces: see it
+  follow someone once with the owner watching. `gallery-volume` and `camera-hflip`
+  are merged into its main (`HAILO_TAPPAS_ROS2_COMMIT`); the running container got
+  the flip by hand. To do: switch the compose file to `:v1.0.6` (CI's release of
+  that main; pull, `docker compose up -d`). The Pi host's `~/hailo_tappas_ros2`
   git is corrupt (empty objects from April 2025): reset it to `origin/main` some
   time, keeping `docker-compose.yaml`. Its boxes are normalized (0-1) and stamped
   on publishing.
