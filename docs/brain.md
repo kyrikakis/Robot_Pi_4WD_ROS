@@ -118,7 +118,11 @@ runs a state machine (`listener.py`) on every 80 ms chunk:
    While it goes on, a follow-up without a pause is kept, not dropped as background. A
    cap of 10 follow-ups since the wake word (`max_conversation`, questions
    included) keeps background talk or a TV from holding it open. The wake word
-   still works in it: during a follow-up recording it restarts as a normal wake. No follow-up starts while the robot moves
+   still works in it: during a follow-up recording it restarts as a normal wake.
+   "stop" (the stop word, "Rainbow, stop", the agent's stop skill) stops everything
+   (`stop_everything`): moving, the head, talking (`/speech/stop` cuts espeak), and
+   the conversation (no follow-up; the agent's late replies after a spoken stop are
+   dropped for 8 s); the next wake word starts afresh. No follow-up starts while the robot moves
    (`/cmd_vel` non-zero, and 0.5 s after): motor noise started them, and
    each one kept the wake word deaf for up to 10 s.
 5. **Echo**: while espeak is speaking (`/speech/speaking`, latched, from

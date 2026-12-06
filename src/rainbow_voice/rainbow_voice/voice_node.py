@@ -312,6 +312,7 @@ class VoiceNode(Node):
             elif kind == 'stop':
                 self.get_logger().info('stop word ' + self.fired(['stop']).split()[1])
                 self.stop_pub.publish(Empty())
+                self.engaged = False        # the conversation is over (the brain stops all)
                 self.stop_eyes_until = time.monotonic() + self.stop_eyes
                 self.update_eyes()
             elif kind == 'nothing':

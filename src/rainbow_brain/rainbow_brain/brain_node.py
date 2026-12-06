@@ -365,6 +365,11 @@ class BrainNode(Node):
         self.grammar_pub = self.create_publisher(String, '/voice/grammar', LATCHED)
         # The agent's decision after a reply: go on listening or end the conversation
         self.listen_pub = self.create_publisher(Bool, '/voice/listen', 10)
+        self.speech_stop_pub = self.create_publisher(Empty, '/speech/stop', 10)
+        # After "stop": the agent's late replies are not spoken (hush), and the next one
+        # ends the conversation (end); both until the next wake word
+        self.hush_until = 0.0
+        self.end_until = 0.0
         self.create_subscription(Utterance, '/voice/utterance', self.on_utterance, 10,
                                  callback_group=self.group)
         self.create_subscription(Empty, '/voice/stop', self.on_voice_stop, 10,
@@ -922,11 +927,28 @@ class BrainNode(Node):
                 client.call_async(CancelGoal.Request())
         self.get_logger().info('stop: cancelled all Nav2 goals')
 
+    def stop_everything(self, hush):
+        """"stop" stops everything: moving, the head, talking and the conversation.
+
+        hush: said by a person (the stop word, "Rainbow, stop"): replies the agent was
+        still working on are not spoken (8 s). The agent's own stop skill comes with its
+        reply, which is spoken but ends the conversation.
+        """
+        self.stop()
+        self.speech_stop_pub.publish(Empty())
+        self.listen_pub.publish(Bool(data=False))
+        now = time.monotonic()
+        self.end_until = now + 15.0
+        if hush:
+            self.hush_until = now + 8.0
+
     def say(self, text, answer=False, listen=None):
         """Speak; while quiet only an answer (or within answer_window of being asked).
 
         listen: the agent's decision, passed to the voice node once spoken (None: none).
         """
+        if listen and time.monotonic() < self.end_until:
+            listen = False              # after "stop" the conversation is over
         if not text:
             if listen is not None:      # nothing to say, but a decision (ended in silence)
                 self.listen_pub.publish(Bool(data=listen))
@@ -1340,13 +1362,14 @@ class BrainNode(Node):
     # Voice
 
     def on_voice_stop(self, msg):
-        self.get_logger().info('stop (voice)')
-        self.stop()
+        self.get_logger().info('stop (voice): everything')
+        self.stop_everything(hush=True)
         self.emit({'kind': 'stopped_by_voice'})
 
     def on_wake(self, _msg):
         self.busy()
         self.last_asked = time.monotonic()
+        self.hush_until = self.end_until = 0.0     # a new conversation
         self.look_at_caller()
 
     def on_utterance(self, msg):
@@ -1368,6 +1391,10 @@ class BrainNode(Node):
         elif not msg.follow_up:
             self.say("I'm offline right now. I can only go to places I know, "
                      'come back, or wait.')
+
+    async def say_after(self, seconds, text):
+        await self.sleep(seconds)
+        self.say(text)
 
     async def sleep(self, seconds):
         """Wait without blocking the executor (for coroutines on it)."""
@@ -1420,9 +1447,9 @@ class BrainNode(Node):
         self.get_logger().info(f'voice command: {text}')
         self.last_command = text
         if command['action'] == 'stop':
-            self.stop()
-            done = 'stopped'
-            self.say('Okay.')
+            self.stop_everything(hush=True)
+            done = 'stopped everything'
+            self.executor.create_task(self.say_after, 0.7, 'Okay.')   # after the cut speech
         elif command['action'] == 'localize':
             self.executor.create_task(self.spin_localize)
             done = 'started turning in place until I know where I am'
@@ -1649,6 +1676,10 @@ class LinkHandler:
         return s
 
     def say(self, text, answer=False, listen=None):
+        if time.monotonic() < self.node.hush_until:
+            # Someone said "stop": a reply the agent was still working on stays unsaid
+            self.node.get_logger().info(f'stopped, not saying: {text}')
+            return
         self.node.executor.create_task(self.node.say, text, answer, listen)
 
     async def call(self, skill, args):
@@ -1715,8 +1746,9 @@ class LinkHandler:
         return out
 
     def skill_stop(self):
-        self.node.stop()
-        return {'ok': True, 'message': 'stopped'}
+        self.node.stop_everything(hush=False)
+        return {'ok': True, 'message': 'stopped everything (moving, my head, talking); the '
+                'conversation is over after your reply'}
 
     def skill_where_am_i(self):
         return self.node.where_am_i()

@@ -328,3 +328,16 @@ def test_the_answer_to_a_question_is_kept_without_a_pause():
     s.listener.speaking(True)
     s.listener.speaking(False)
     assert kinds(s.feed(LOUD, 40)) == ['wake', 'nothing']
+
+
+def test_stop_word_ends_the_conversation():
+    s = Script(follow_up=8.0, end_silence=0.8)
+    s.feed(QUIET, wake=0.9)
+    s.feed(LOUD, 5)
+    s.feed(QUIET, 12)
+    follow_up_turn(s)
+    s.listener.converse(True)
+    assert s.listener.attentive()
+    assert kinds(s.feed(QUIET, stop=0.9)) == ['stop']
+    assert not s.listener.attentive()                   # no follow-up window after a stop
+    assert kinds(s.feed(LOUD, 8)) == []

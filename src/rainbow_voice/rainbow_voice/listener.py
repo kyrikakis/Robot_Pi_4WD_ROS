@@ -191,6 +191,9 @@ class Listener:
                 and now >= self.stop_quiet_until):
             self.quiet_until = self.stop_quiet_until = now + self.cooldown
             self.state, self._recording = 'listening', None
+            # "stop" stops everything, the conversation too: the wake word is needed again
+            self.follow_up_until = 0.0
+            self.question = False
             return [('stop',)]
         if self.muted:
             return events

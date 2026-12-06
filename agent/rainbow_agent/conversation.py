@@ -94,7 +94,8 @@ def describe_event(event):
                     'look around')
         return 'I was put down'
     if kind == 'stopped_by_voice':
-        return 'someone said stop, so I stopped'
+        return ('someone said stop, so I stopped everything: moving, my head, talking, and '
+                'the conversation is over until they call me again')
     if kind == 'cancelled':
         return f"the trip to the {event.get('place')} was cancelled"
     if kind == 'link_restored':
