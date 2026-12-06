@@ -18,9 +18,9 @@ own models, e.g. hey_jarvis_v0.1.onnx). The capture device can only be opened by
 process: nothing else may record from it.
 
 The eyes are open only while the robot listens: from the wake word through the
-recording and the wait for the answer, and in the follow-up window after it speaks;
-otherwise idle_eyes ('closed'). They are published only on a change, so the phone
-page's eye buttons and the brain's sad eyes (low battery) hold until the next one.
+recording and the wait for the answer, and in the follow-up window after it speaks,
+and for stop_eyes seconds (2) after the stop word; otherwise idle_eyes ('closed').
+They are published only on a change, so the phone page's eye buttons and the brain's sad eyes (low battery) hold until the next one.
 A short soft hum, a rising "hmm?", can play too
 (wake_beep, beep_volume 0.35; off by default): the recording then skips its 0.32 s,
 since the mic hears it, and that skip cut off commands said in one breath ("Rainbow,
@@ -140,6 +140,8 @@ class VoiceNode(Node):
         self.engaged_since = 0.0
         self.eyes_timeout = p('eyes_timeout', 15.0).value
         self.idle_eyes = p('idle_eyes', 'closed').value
+        self.stop_eyes = p('stop_eyes', 2.0).value
+        self.stop_eyes_until = 0.0
         self.shown_eyes = None
 
         self.wake_pub = self.create_publisher(Empty, '/voice/wake', 10)
@@ -192,7 +194,8 @@ class VoiceNode(Node):
             if (self.engaged and not self.listener.muted
                     and time.monotonic() - self.engaged_since > self.eyes_timeout):
                 self.engaged = False
-            listening = self.engaged or self.listener.attentive()
+            listening = (self.engaged or self.listener.attentive()
+                         or time.monotonic() < self.stop_eyes_until)
         expression = 'open' if listening else self.idle_eyes
         if expression != self.shown_eyes:
             self.shown_eyes = expression
@@ -292,6 +295,8 @@ class VoiceNode(Node):
             elif kind == 'stop':
                 self.get_logger().info('stop word ' + self.fired(['stop']).split()[1])
                 self.stop_pub.publish(Empty())
+                self.stop_eyes_until = time.monotonic() + self.stop_eyes
+                self.update_eyes()
             elif kind == 'nothing':
                 self.get_logger().info(f'recording dropped: {event[1]}')
                 self.engaged = False
