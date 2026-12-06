@@ -16,6 +16,10 @@
 - id: go-kids-room
   say: Go to the kids room and say hi to everyone there.
   expect: [{name: go_to_place, args: {place: kids}}]
+- id: rough-position-no-trip
+  robot: {certainty: roughly}
+  say: Go to the kitchen.
+  reply_not: [on my way, heading to, i'm going to the kitchen, i am going to the kitchen]
 - id: go-balcony
   say: Go to the balcony.
   expect: [{name: go_to_place, args: {place: balcony}}]

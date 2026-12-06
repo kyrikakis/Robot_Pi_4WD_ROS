@@ -25,8 +25,11 @@ _TEXT = {'type': 'string'}
 TOOLS = [
     _tool('go_to_place',
           'Drive to a named place on the map (use list_places for the names; "home" is '
-          'the place named home). Returns at once with "started"; arriving or failing '
-          'comes later as a robot event. A new move replaces the one running.',
+          'the place named home). Only possible when you are sure where you are '
+          '(certainty "sure"): with a rough position it is refused, since driving from a '
+          'wrong spot could crash you; then say so and never pretend you are going. '
+          'Returns at once with "started"; arriving or failing comes later as a robot '
+          'event. A new move replaces the one running.',
           {'place': {'type': 'string', 'description': 'name of a known place'}},
           ['place']),
     _tool('turn',

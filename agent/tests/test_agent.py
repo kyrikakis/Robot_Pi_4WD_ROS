@@ -448,3 +448,10 @@ def test_caller_event_is_spoken():
     conv, llm, robot = make(message('Well hello, Stefanos, my favourite human!'))
     reply = run(conv.robot_event({'kind': 'caller', 'name': 'Stefanos'}))
     assert 'Stefanos' in reply and 'Stefanos' in conv.greeted
+
+
+def test_sim_robot_refuses_a_trip_with_a_rough_position():
+    robot = SimRobot(time_scale=0.0)
+    robot.certainty = 'roughly'
+    result = run(robot.call('go_to_place', {'place': 'kitchen'}))
+    assert not result['ok'] and 'crash' in result['message']

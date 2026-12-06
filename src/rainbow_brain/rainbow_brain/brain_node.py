@@ -863,14 +863,34 @@ class BrainNode(Node):
         with self.places_lock:
             return self.places.get(name)
 
-    async def go_to(self, place, goal_handle=None, feedback=None):
-        """Drive to a place; tell the agent (event) or, without one, say failures."""
+    def not_sure_why(self):
+        """None if the robot is sure where it is, else why it must not drive to a place.
+
+        A HAZARD otherwise: with a rough position (AMCL up to a metre off) Nav2 plans
+        from the wrong spot and drives the robot into things it thinks are elsewhere.
+        Every trip to a place goes through go_to, which checks this; turning in place
+        and short drives ahead do not use the map (and help it find itself)."""
         if self.pose() is None:
-            message = f"could not get to {place.name}: I don't know where I am"
-            self.get_logger().info(message)
+            return "I don't know where I am: there is no map position yet"
+        word, pos_std, yaw_std = self.certainty()
+        if word == 'sure':
+            return None
+        off = f' (about {pos_std:.1f} m off)' if pos_std >= 0 else ''
+        return (f'I only know {word} where I am{off}, and driving to a place from a wrong '
+                'position could crash me into things. I must be sure first: turn in place '
+                'or drive forward a little so I can find myself, or someone sets my '
+                'position on the map')
+
+    async def go_to(self, place, goal_handle=None, feedback=None):
+        """Drive to a place; tell the agent (event) or, without one, say failures.
+        Refused unless the robot is sure where it is (not_sure_why)."""
+        why = self.not_sure_why()
+        if why is not None:
+            message = f'not going to {place.name}: {why}'
+            self.get_logger().warning(message)
             self.emit({'kind': 'failed', 'place': place.name, 'message': message})
             if self.mode == 'local':
-                self.say("I don't know where I am yet, so I can't go there.")
+                self.say("I'm not sure where I am yet, so I won't drive there.")
             return False, message
         goal = NavigateToPose.Goal()
         goal.pose.header.frame_id = self.map_frame
@@ -1527,10 +1547,15 @@ class BrainNode(Node):
                 done = f"did not go: I don't know a place called {command['place']}"
                 self.say(f"I don't know where {command['place']} is yet.")
             else:
-                self.executor.create_task(self.go_to, place)
-                done = f'started going to {place.name}'
-                self.say('Going home.' if place.name == 'home' else
-                         f'Going to the {place.name}.')
+                why = self.not_sure_why()
+                if why is not None:
+                    done = f'did not go to {place.name}: {why}'
+                    self.say("I'm not sure where I am yet, so I won't drive there.")
+                else:
+                    self.executor.create_task(self.go_to, place)
+                    done = f'started going to {place.name}'
+                    self.say('Going home.' if place.name == 'home' else
+                             f'Going to the {place.name}.')
         if self.link is not None:
             self.link.send({'type': 'utterance', 'handled': True, 'text': text,
                             'action': done})
@@ -1764,6 +1789,10 @@ class LinkHandler:
         if node.low_battery:
             return {'ok': False, 'message': BATTERY_EMPTY}
         target = node.find_place(place)
+        why = node.not_sure_why()
+        if why is not None:     # refused at once (go_to refuses too): never "started"
+            node.get_logger().warning(f'agent asked for {target.name}, refused: {why}')
+            return {'ok': False, 'message': f'not started, and not possible now: {why}'}
         node.executor.create_task(node.go_to, target)
         return {'ok': True, 'message': f'started going to {target.name}'}
 

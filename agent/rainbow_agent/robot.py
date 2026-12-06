@@ -60,6 +60,7 @@ class SimRobot:
         self.battery_low = False        # as the brain's low-battery mode
         self.greet = True               # greeting people (the brain's greet_people)
         self.quiet = False              # quiet mode (the brain's set_quiet)
+        self.certainty = 'sure'         # AMCL: sure, roughly, lost (trips need sure)
         self.activity = 'idle'
         self.tracking = ''
         self.faces = {}                 # name -> True; the face in view is 'in_view'
@@ -112,6 +113,12 @@ class SimRobot:
         key = _norm(place)
         if key not in self.places:
             return {'ok': False, 'message': f"I don't know a place called {key}"}
+        if self.certainty != 'sure':    # as the brain's not_sure_why
+            return {'ok': False, 'message': (
+                f'not started, and not possible now: I only know {self.certainty} where I '
+                'am, and driving to a place from a wrong position could crash me into '
+                'things. I must be sure first: turn in place or drive forward a little so '
+                'I can find myself, or someone sets my position on the map')}
         p = self.places[key]
         distance = math.hypot(p['x'] - self.x, p['y'] - self.y)
 
@@ -159,12 +166,13 @@ class SimRobot:
             sentence = "I'm not near any place I know."
         else:
             sentence = f"I'm in the {p['room']}, near the {name}."
-        return {'ok': True, 'description': sentence, 'certainty': 'sure',
+        return {'ok': True, 'description': sentence, 'certainty': self.certainty,
                 'x': round(self.x, 2), 'y': round(self.y, 2)}
 
     async def _get_state(self):
         return {'ok': True, 'mode': 'remote', 'activity': self.activity,
-                'battery_volts': self.battery, 'localized': True, 'certainty': 'sure'}
+                'battery_volts': self.battery, 'localized': self.certainty == 'sure',
+                'certainty': self.certainty}
 
     async def _list_places(self):
         return {'ok': True, 'places': [

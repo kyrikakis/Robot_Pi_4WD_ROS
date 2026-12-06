@@ -235,7 +235,10 @@ was not a command matched.
 
 Implemented once in the brain, used by both the agent and the local commands.
 Each call is checked (known place, mode) and may be refused with a reason the
-agent can say aloud. If Nav2 cannot reach a place, the brain does not retry: it
+agent can say aloud. A trip to a place (any sender: the agent, the action, a voice
+command; `go_to` checks it) is refused unless AMCL is sure where the robot is
+(under 0.25 m / 0.2 rad): from a rough position Nav2 drives into things (a hazard).
+Turning in place and short drives ahead stay allowed (no map; they help localize). If Nav2 cannot reach a place, the brain does not retry: it
 reports the failure to the agent (in LOCAL mode it says so itself).
 
 The head has `look` (see [Head](#head)).
