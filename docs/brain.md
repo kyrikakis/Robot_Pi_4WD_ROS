@@ -126,8 +126,10 @@ samples, the Vosk phrase and confidence, follow-up or not) to the brain, and
 
 Speech output stays espeak (`speech_node`), for every reply, online or offline.
 
-Eyes (`/eyes`): `open` on the wake word (and while the agent thinks), `happy`
-when the robot has finished speaking or nobody spoke.
+Eyes (`/eyes`): open only while the robot listens: from the wake word through the
+recording and the agent's thinking, and in the follow-up window after it speaks;
+`closed` otherwise (since 2026-12-06; before, `happy` at rest). The phone page's eye
+buttons and the low-battery sad eyes override them until the voice node's next change.
 
 ## Local brain (`rainbow_brain`, new package)
 

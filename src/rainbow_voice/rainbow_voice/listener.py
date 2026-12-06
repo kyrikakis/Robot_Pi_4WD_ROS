@@ -135,6 +135,12 @@ class Listener:
         if not self.muted:      # speaking(False) came first: open the window now
             self.follow_up_until = self.clock() + self.follow_up
 
+    def attentive(self):
+        """True while it listens for someone: recording, or in the follow-up window
+        (the robot just spoke and an answer is taken without the wake word)."""
+        return self.state == 'recording' or (
+            not self.muted and self.clock() < self.follow_up_until)
+
     def moved(self):
         """Note a move command (call for every non-zero velocity command)."""
         self.moving_until = self.clock() + self.motion_settle

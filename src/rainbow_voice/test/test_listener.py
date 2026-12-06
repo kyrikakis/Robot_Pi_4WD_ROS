@@ -90,6 +90,22 @@ def test_follow_up_without_wake_word():
     assert kinds(s.feed(LOUD, 5)) == []
 
 
+def test_attentive_while_recording_and_in_follow_up_window():
+    s = Script(follow_up=8.0, end_silence=0.8)
+    assert not s.listener.attentive()
+    s.feed(QUIET, wake=0.9)
+    assert s.listener.attentive()                        # recording after the wake word
+    s.feed(LOUD, 5)
+    s.feed(QUIET, 12)
+    assert not s.listener.attentive()                    # utterance done: thinking
+    s.listener.speaking(True)
+    assert not s.listener.attentive()                    # the robot talks
+    s.listener.speaking(False)
+    assert s.listener.attentive()                        # follow-up window
+    s.t += 8.1
+    assert not s.listener.attentive()
+
+
 def test_no_stop_word_configured():
     s = Script(stop_word=None)
     assert kinds(s.feed(QUIET, stop=0.9)) == []

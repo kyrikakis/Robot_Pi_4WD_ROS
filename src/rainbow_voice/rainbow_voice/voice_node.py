@@ -17,7 +17,11 @@ package (models/); a name not found there is looked up in models_dir (openWakeWo
 own models, e.g. hey_jarvis_v0.1.onnx). The capture device can only be opened by one
 process: nothing else may record from it.
 
-On the wake word the eyes open. A short soft hum, a rising "hmm?", can play too
+The eyes are open only while the robot listens: from the wake word through the
+recording and the wait for the answer, and in the follow-up window after it speaks;
+otherwise idle_eyes ('closed'). They are published only on a change, so the phone
+page's eye buttons and the brain's sad eyes (low battery) hold until the next one.
+A short soft hum, a rising "hmm?", can play too
 (wake_beep, beep_volume 0.35; off by default): the recording then skips its 0.32 s,
 since the mic hears it, and that skip cut off commands said in one breath ("Rainbow,
 stop": on synthetic voices 0-1 of 20 stopped with the hum, 17-18 without).
@@ -132,9 +136,11 @@ class VoiceNode(Node):
         self.commands = CommandRecognizer(
             models / p('vosk_model', 'vosk-model-small-en-us-0.15').value)
         self.lock = threading.Lock()
-        self.engaged = False   # woke and not yet back to happy eyes
+        self.engaged = False   # woke, the answer not spoken yet
         self.engaged_since = 0.0
         self.eyes_timeout = p('eyes_timeout', 15.0).value
+        self.idle_eyes = p('idle_eyes', 'closed').value
+        self.shown_eyes = None
 
         self.wake_pub = self.create_publisher(Empty, '/voice/wake', 10)
         self.stop_pub = self.create_publisher(Empty, '/voice/stop', 10)
@@ -144,8 +150,7 @@ class VoiceNode(Node):
         self.create_subscription(Empty, '/speech/question', self.on_question, 10)
         self.create_subscription(String, '/voice/grammar', self.on_grammar, LATCHED)
         self.create_subscription(Twist, '/cmd_vel', self.on_cmd_vel, 10)
-        # Back to happy eyes if no answer is ever spoken (agent away, no speech node)
-        self.create_timer(1.0, self.check_eyes)
+        self.create_timer(0.2, self.update_eyes)
 
         tap_path = p('audio_tap', '/tmp/rainbow_audio.sock').value
         self.tap = None
@@ -167,9 +172,9 @@ class VoiceNode(Node):
     def on_speaking(self, msg):
         with self.lock:
             self.listener.speaking(msg.data)
-        if not msg.data and self.engaged:
+        if not msg.data:
             self.engaged = False
-            self.eyes('happy')
+        self.update_eyes()
 
     def on_question(self, msg):
         with self.lock:
@@ -180,11 +185,18 @@ class VoiceNode(Node):
             with self.lock:
                 self.listener.moved()
 
-    def check_eyes(self):
-        if (self.engaged and not self.listener.muted
-                and time.monotonic() - self.engaged_since > self.eyes_timeout):
-            self.engaged = False
-            self.eyes('happy')
+    def update_eyes(self):
+        """Open while listening (or waiting for the answer), else idle_eyes."""
+        with self.lock:
+            # No answer ever spoken (agent away, no speech node): stop waiting
+            if (self.engaged and not self.listener.muted
+                    and time.monotonic() - self.engaged_since > self.eyes_timeout):
+                self.engaged = False
+            listening = self.engaged or self.listener.attentive()
+        expression = 'open' if listening else self.idle_eyes
+        if expression != self.shown_eyes:
+            self.shown_eyes = expression
+            self.eyes(expression)
 
     def on_grammar(self, msg):
         try:
@@ -276,14 +288,14 @@ class VoiceNode(Node):
                         [n for n in self.thresholds if n != 'stop']))
                 self.engaged, self.engaged_since = True, time.monotonic()
                 self.wake_pub.publish(Empty())
-                self.eyes('open')
+                self.update_eyes()
             elif kind == 'stop':
                 self.get_logger().info('stop word ' + self.fired(['stop']).split()[1])
                 self.stop_pub.publish(Empty())
             elif kind == 'nothing':
                 self.get_logger().info(f'recording dropped: {event[1]}')
                 self.engaged = False
-                self.eyes('happy')
+                self.update_eyes()
             elif kind == 'utterance':
                 self.publish_utterance(event[1], event[2])
         self.log_near_misses()
