@@ -41,7 +41,7 @@ feature_data_files:
   espeak_negative: /data/features/espeak_negative_features.npy
 batch_n_per_class:
   ACAV100M_sample: 1024
-  espeak_negative: 300   # r5 (r4: 100; r4 had 21.7 false stops per hour on espeak)
+  espeak_negative: 100   # r6: back to r4 (shipped); r5 tried 300, no fewer false stops on espeak
   adversarial_negative: 50   # r4 (r3: 20)
   positive: 200
 model_type: dnn

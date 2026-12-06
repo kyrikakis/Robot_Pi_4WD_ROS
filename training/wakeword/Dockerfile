@@ -48,5 +48,12 @@ RUN cd /opt/openWakeWord/openwakeword && mkdir -p resources/models && cd resourc
     echo "94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb  hey_jarvis_v0.1.onnx" >> sums && \
     sha256sum -c sums && rm sums
 
+# WORLD vocoder for child-like voices (child_voices.py): pitch and formants moved separately.
+# Source only on PyPI for this platform; built against the pinned numpy and Cython above.
+ARG PYWORLD_VERSION=0.3.4
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential && \
+    pip install --no-cache-dir --no-deps --no-build-isolation pyworld==$PYWORLD_VERSION && \
+    apt-get purge -y build-essential && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+
 ENV PYTHONUNBUFFERED=1
 WORKDIR /work

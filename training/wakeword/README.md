@@ -68,6 +68,27 @@ On the robot (the owner, through the ReSpeaker): "hey Rainbow" works far better 
 "hey Jarvis" did; "stop" scores 0.5-0.9; "Robot" stays under 0.3, so `hey_robot` ships
 but is not in `wake_models`. Synthetic training plateaued below "hey Jarvis" in noise.
 
+## Children (2026-12)
+
+hey_rainbow r8 scored 0.00 on a 5-year-old's "hey Rainbow" (phone memos, 3 calls) in every
+condition, whatever her pitch, formants or speed were changed to with the WORLD vocoder
+(`child_voices.py`, pyworld in the Dockerfile): her articulation, not her pitch.
+`add_household.py` adds a household's recordings (WORLD variants of each call, weighted by
+`--household-rounds`) and child-like synthetic voices (girls and boys alike: f0 230-380 Hz,
+formants up, slower) to a model's features; `eval_household.py` scores each recording in
+quiet, room noise, the robot's own noise and far across a room.
+
+| Model | Round | Her calls (trained / held out) | Adult quiet / 10 dB / room | False/h |
+|---|---|---|---|---|
+| hey_rainbow | r10a (her 2 calls x5) | 50-100% / 0% | 93/75/26% | 1.3 |
+| hey_rainbow | r11 (all 3 calls x5), on the robot | 55-100% (one call 5-40%) | 92/74/26% | 1.1 |
+| stop | r6c (child-like "stop" x6), on the robot | child-like 16% quiet, 28% room (r4: 14/10%) | 35/45/29% | 4.0 |
+
+Child-like negatives (r9, r10b, r6b) cost adult and child recall alike. Three calls do not
+generalise to a fourth; 20-30 calls per child over several days are needed. Synthetic
+child voices barely move `stop`. Both deployed rounds are candidates under test; r8 and r4
+are in git history.
+
 ## Next, when wanted
 
 - **The robot's own noise**: the lidar's hum and the Pi's fan, turned up by the
