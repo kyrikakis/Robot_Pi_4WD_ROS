@@ -590,8 +590,9 @@ when new work comes up, add it here.
   image build). Still to see on the robot: two strangers (asks whom first,
   `switch_face` turns the head), someone walking in while it learns a name (one
   hello, the face saved is the partner's), the next stranger asked after the
-  first is saved. Merge `save-face-track-id` in hailo_tappas_ros2 when the
-  owner says so (then move `HAILO_TAPPAS_ROS2_COMMIT` to the merged commit).
+  first is saved. Merge `fix-ros-deb-url` and `save-face-track-id` into
+  hailo_tappas_ros2's main when the owner says so (then move
+  `HAILO_TAPPAS_ROS2_COMMIT` to the merged commit).
 - Quiet mode (brain `set_quiet`, built 2026-11-29, tested on the Mac only: agent
   tests, command parsing): still to see on the robot: the phone's 🤫 button,
   "be quiet" / "you can talk" recognised by Vosk, greetings and the battery
@@ -606,13 +607,19 @@ when new work comes up, add it here.
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo container (2026-12-06): image `ghcr.io/kyrikakis/hailo_tappas_ros2:save-face-track-id`,
-  built on the Pi from `~/hailo_tappas_ros2-build` (a clean clone of that branch)
-  with its untracked `Dockerfile.overlay`: the published `:latest` plus the new
-  source, rebuilt and tested. The repo's full Dockerfile no longer builds: its
-  ROS desktop .deb (wasabisys) is gone (404); fix it before the next release.
+  built on the Pi with the repo's own Dockerfile from `~/hailo_tappas_ros2-build`
+  (a clean clone of `save-face-track-id`, which has `fix-ros-deb-url` merged):
+  the full build works again since `fix-ros-deb-url` (ROS desktop .deb from
+  Ar-Ray-code's GitHub release with its SHA-256, the wasabisys mirror is gone;
+  hailo-all's packages pinned with HailoRT 4.20.0-1 like the host, hailo-all
+  4.20.0 is gone and 4.20.0+1 adds hailo-dkms; pytest 8.3.5, pytest 9 breaks
+  Jazzy's launch_testing plugin). A fresh build takes the newest camera
+  packages (libcamera 0.5.2, rpicam-apps 1.9): detections at 15 Hz on them.
   `~/hailo_tappas_ros2/docker-compose.yaml` names that tag (old file
-  `.bak-2026-12-06`; it said v1.0.1 while `:latest` ran); `:latest` is kept for a
-  rollback. Recreating the container loses what lives only inside it, so copy
+  `.bak-2026-12-06`; it said v1.0.1 while `:latest` ran); `:latest` (April 2025)
+  and `:save-face-track-id-overlay` (the first build of the day, on top of
+  `:latest`) are kept for a rollback. While the robot is asleep `power_manager`
+  stops face_recognition within ~20 s of any start: no detections then is normal. Recreating the container loses what lives only inside it, so copy
   it out first and back in after: the face gallery
   (`/workspaces/src/hailo_tappas_ros2/hailo_face_recognition/hailo_face_recognition/resources/local_gallery.json`)
   and `/etc/supervisor/conf.d/hailo.conf` (face recognition on, re-enabled
