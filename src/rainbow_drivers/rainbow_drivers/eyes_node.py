@@ -5,7 +5,7 @@ Interfaces:
   /eyes             std_msgs/String   expression name (kept from the old node)
 
 Expressions: happy (smile with a blink), sad (frown with a blink; low battery), open,
-closed (the resting state: the voice node opens them only while it listens), off.
+closed, off. At rest happy; the voice node shows open while it listens.
 
 The HT16K33 can stop answering on I2C (2026-11-25: Remote I/O errors, then the chip
 back with its display off and the eyes dark until a reboot; cause unknown).
@@ -79,7 +79,7 @@ class EyesNode(Node):
     def __init__(self):
         super().__init__('eyes')
         self.address = self.declare_parameter('i2c_address', 0x71).value
-        expression = self.declare_parameter('expression', 'closed').value
+        expression = self.declare_parameter('expression', 'happy').value
         refresh_period = self.declare_parameter('refresh_period', 2.0).value
 
         # Imported here so the module can be loaded (and tested) off the robot

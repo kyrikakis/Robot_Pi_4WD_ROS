@@ -129,7 +129,7 @@ Speech output stays espeak (`speech_node`), for every reply, online or offline.
 Eyes (`/eyes`): open only while the robot listens: from the wake word through the
 recording and the agent's thinking, in the follow-up window after it speaks, and
 for 2 s after the stop word;
-`closed` otherwise (since 2026-12-06; before, `happy` at rest). The phone page's eye
+`happy` otherwise (smile and closed in turn). The phone page's eye
 buttons and the low-battery sad eyes override them until the voice node's next change.
 
 ## Local brain (`rainbow_brain`, new package)

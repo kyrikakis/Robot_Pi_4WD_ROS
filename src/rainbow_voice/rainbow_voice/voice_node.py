@@ -19,7 +19,8 @@ process: nothing else may record from it.
 
 The eyes are open only while the robot listens: from the wake word through the
 recording and the wait for the answer, and in the follow-up window after it speaks,
-and for stop_eyes seconds (2) after the stop word; otherwise idle_eyes ('closed').
+and for stop_eyes seconds (2) after the stop word; otherwise idle_eyes ('happy':
+smile and closed in turn, the owner's choice).
 They are published only on a change, so the phone page's eye buttons and the brain's
 sad eyes (low battery) hold until the next one.
 A short soft hum, a rising "hmm?", can play too
@@ -140,7 +141,7 @@ class VoiceNode(Node):
         self.engaged = False   # woke, the answer not spoken yet
         self.engaged_since = 0.0
         self.eyes_timeout = p('eyes_timeout', 15.0).value
-        self.idle_eyes = p('idle_eyes', 'closed').value
+        self.idle_eyes = p('idle_eyes', 'happy').value
         self.stop_eyes = p('stop_eyes', 2.0).value
         self.stop_eyes_until = 0.0
         self.shown_eyes = None

@@ -648,7 +648,7 @@ class BrainNode(Node):
             self.destroy_timer(self.battery_timer)
             self.battery_timer = None
         threading.Thread(target=self.start_programs, daemon=True).start()
-        self.set_eyes('closed')   # the resting eyes (the voice node opens them to listen)
+        self.set_eyes('happy')   # the resting eyes (the voice node opens them to listen)
         self.say('Thank you! My battery is charged again.')
         self.emit({'kind': 'battery_ok', 'volts': round(self.battery, 1)})
         self.state_changed()
