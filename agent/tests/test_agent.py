@@ -421,3 +421,13 @@ def test_said_yes_in_a_noisy_answer():
     assert not said_yes('the living room') and not said_yes('I am not sure')
     assert check_remember_face('Stefanos', 'my name is Stefanos',
                                'Stefanos, did I get that right?', 'Mm, the, yes.') is None
+
+
+def test_name_check_takes_spellings_of_the_same_name():
+    # Whisper wrote "Stephanos", the model saved "Stefanos" (the face was never saved)
+    assert check_remember_face('Stefanos', 'my name is Stephanos',
+                               'Stephanos, did I get that right?', 'Yes.') is None
+    assert check_remember_face('Sofia', "I'm Sophia", 'Sofia, did I get that right?',
+                               'yes') is None
+    assert 'did not say' in check_remember_face('Steve', 'my name is Stefanos',
+                                                'Steve, did I get that right?', 'yes')

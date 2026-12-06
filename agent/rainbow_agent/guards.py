@@ -130,6 +130,17 @@ _YES_ANYWHERE = re.compile(r"\b(yes|yeah|yep|yup|correct|exactly|that'?s\s+(it|r
 _NEGATION = re.compile(r"\b(no|nope|not|wrong|don'?t|isn'?t)\b", re.IGNORECASE)
 
 
+def _sound(word):
+    """A name as it sounds, so spellings of one name match ("Stephanos" / "Stefanos",
+    "Sophia" / "Sofia", "Katy" / "Katie"): Whisper and the model spell names their own
+    way, and the name check refused the owner's face."""
+    w = word.lower()
+    for a, b in (('ph', 'f'), ('ck', 'k'), ('c', 'k'), ('q', 'k'), ('y', 'i'), ('ie', 'i'),
+                 ('ee', 'i'), ('th', 't')):
+        w = w.replace(a, b)
+    return re.sub(r'(.)\1+', r'\1', w)       # double letters: "Anna" / "Ana"
+
+
 def _heard_names(said):
     """The words said, plus spelled-out names joined up ("S T E F A N O S")."""
     words = _words(said)
@@ -155,10 +166,12 @@ def check_remember_face(name, said, last_reply, last_said, confirmed=()):
     name_words = _words(name)
     if name_words and ' '.join(name_words) in {' '.join(_words(c)) for c in confirmed}:
         return None
-    if not name_words or not all(w in _heard_names(said) for w in name_words):
+    heard = {_sound(w) for w in _heard_names(said)}
+    if not name_words or not all(_sound(w) in heard for w in name_words):
         return ('not saved: the person did not say that name. Ask them their name; '
                 'never guess one')
-    if not all(w in _words(last_reply) for w in name_words) or not said_yes(last_said):
+    said_back = {_sound(w) for w in _words(last_reply)}
+    if not all(_sound(w) in said_back for w in name_words) or not said_yes(last_said):
         return (f'not saved yet: say the name back ("{name}, did I get that right?") and '
                 'call remember_face only after they say yes')
     return None

@@ -493,6 +493,9 @@ class BrainNode(Node):
         self.publish_status()
 
     def on_agent_log(self, level, text):
+        # Also in this log: what the agent heard, said and called (debugging a skill that
+        # never ran, e.g. a face never saved, needs the agent's side too)
+        self.get_logger().info(f'agent | {text}')
         msg = Log(level=LOG_LEVELS.get(level.lower(), Log.INFO), name='rainbow_agent',
                   msg=text)
         msg.stamp = self.get_clock().now().to_msg()
