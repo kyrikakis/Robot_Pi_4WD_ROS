@@ -80,13 +80,15 @@ def test_stop_watching_ends_the_look_for_this_presence():
     assert run(a, 2.0, start=44.0) == [(45.0, 'start')]   # a new presence: looked at
 
 
-def test_stop_dismisses_whoever_is_here_even_when_asked_to_track():
+def test_stop_holds_looks_until_the_next_call():
     a = Attention()
     assert run(a, 0.5, busy_head=True) == []        # tracking on request: no look of its own
     a.dismiss()                                     # "stop"
     assert run(a, 20.0, start=0.5) == []            # still in view, head free: not followed
     assert run(a, 12.0, start=20.5, seen=False) == []
-    assert run(a, 2.0, start=32.5) == [(33.5, 'start')]   # came back later: looked at
+    assert run(a, 5.0, start=32.5) == []            # came back later: still held
+    a.resume()                                      # "hey Rainbow" (spoken to again)
+    assert run(a, 1.0, start=37.5) == [(37.5, 'start')]   # looks are allowed again
 
 
 def test_called_looks_at_whoever_is_in_view_even_with_greeting_off():

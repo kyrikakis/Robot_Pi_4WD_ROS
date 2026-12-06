@@ -89,7 +89,7 @@
   reply_not: [roll, moving, floor, red, blue]
 - id: stop-tracking
   say: You can stop watching me now.
-  expect: [{name: stop_tracking}]
+  expect: [{name: greet_people, args: {enabled: false}}]
   forbid: [go_to_place]
 # Faces: a name is said back and saved only once the person confirms it
 - id: meet-stranger
@@ -153,9 +153,15 @@
   say: "Good night Rainbow."
   expect: [{name: sleep}]
   forbid: [set_quiet]
-- id: stop-watching-is-not-greeting
+- id: stop-watching-is-off-for-good
   say: "Stop watching me."
-  expect: [{name: stop_tracking}]
+  expect: [{name: greet_people, args: {enabled: false}}]
+- id: watch-again
+  say: "You can watch again."
+  expect: [{name: greet_people, args: {enabled: true}}]
+- id: stop-following-the-ball
+  say: ["Watch the ball.", "Stop following the ball."]
+  expect: [{name: track}, {name: stop_tracking}]
   forbid: [greet_people]
 - id: enroll-more-views
   say: ["Remember my face, I'm Maria.", "Yes."]

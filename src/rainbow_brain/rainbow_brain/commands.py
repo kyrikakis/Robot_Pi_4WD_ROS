@@ -10,7 +10,7 @@ HOME = ('come back', 'go home', 'come home')
 LOCALIZE = ('look around', 'find yourself', 'localize')
 # The head: handled here so they work without the Mac agent
 STOP_WATCHING = ('stop watching', 'stop following', 'stop watching me', 'stop following me')
-GREET_ON = ('watch for people', 'greet people')
+GREET_ON = ('watch for people', 'greet people', 'start watching', 'you can watch again')
 WATCH_ME = ('watch me', 'follow me with your eyes')
 # Sleep now (power_manager's /power/sleep): Nav2 and the Hailo off until woken
 SLEEP = ('go to sleep', 'good night')

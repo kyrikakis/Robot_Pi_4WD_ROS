@@ -32,7 +32,7 @@ The audio itself (16 kHz mono PCM, as read) is passed on through a Unix socket,
 audio_tap (rainbow_voice.audio_tap; '' for none), for the phone remote's Listen
 button; it costs nothing while no one listens.
 
-Publishes:  /voice/wake (std_msgs/Empty), /voice/stop (std_msgs/Empty),
+Publishes:  /voice/wake (std_msgs/Empty, the wake word only), /voice/stop (std_msgs/Empty),
             /voice/utterance (rainbow_interfaces/Utterance), /eyes (std_msgs/String)
 Subscribes: /speech/speaking (std_msgs/Bool, latched): no listening while talking
             /speech/question (std_msgs/Empty): the robot asked something; its answer
@@ -305,7 +305,9 @@ class VoiceNode(Node):
                     self.get_logger().info('wake word ' + self.fired(
                         [n for n in self.thresholds if n != 'stop']))
                 self.engaged, self.engaged_since = True, time.monotonic()
-                self.wake_pub.publish(Empty())
+                if not event[1]:
+                    # The wake word only: follow-ups (noise starts some) are not a call
+                    self.wake_pub.publish(Empty())
                 self.update_eyes()
             elif kind == 'stop':
                 self.get_logger().info('stop word ' + self.fired(['stop']).split()[1])

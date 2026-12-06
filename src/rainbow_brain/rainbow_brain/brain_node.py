@@ -1058,8 +1058,12 @@ class BrainNode(Node):
 
     def look_at_caller(self):
         """Called by the wake word: turn to the person in view (the tracker finds their
-        face, else their body), for the conversation that follows."""
+        face, else their body), for the conversation that follows. Not while watching
+        people is off ("stop watching": greet_people false, kept until switched on)."""
         now = time.monotonic()
+        if not self.greet:
+            self.attention.resume()
+            return
         idle = self.current is None and not self.low_battery
         asked = bool(self.tracking) and not self.attention.attending   # "watch the ball"
         if not idle or asked:
@@ -1121,10 +1125,12 @@ class BrainNode(Node):
     def set_greet(self, enabled):
         self.greet = bool(enabled)
         if self.greet:
+            self.attention.resume()
             self.attention.rearm()      # look at whoever is here now, not only newcomers
         self.save_setting('greet_people', self.greet)
-        if not self.greet and self.attention.attending:
-            self.attention.release()
+        if not self.greet:
+            # "stop watching": off until switched on again, whatever the head followed
+            self.attention.dismiss()
             self.stop_tracking()
         self.get_logger().info(f'greeting people: {"on" if self.greet else "off"}')
         self.state_changed()

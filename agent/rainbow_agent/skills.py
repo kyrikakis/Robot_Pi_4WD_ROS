@@ -79,7 +79,9 @@ TOOLS = [
           'robot event. Starting it shows you nothing: capture_photo does.',
           {'what': {'type': 'string', 'description': 'face, a name, or a thing'}},
           ['what']),
-    _tool('stop_tracking', 'Stop following something with your head.'),
+    _tool('stop_tracking',
+          'Stop following something you were asked to track ("stop following the ball"). '
+          'Not for "stop watching": that is greet_people false.'),
     _tool('capture_photo',
           'Take a photo with your camera and look at it, when someone asks what you see '
           'or you need to look. You get the photo right after.'),
@@ -90,11 +92,11 @@ TOOLS = [
           'name, or to add another view of them (the result says when).',
           {'name': _TEXT, 'same_person': {'type': 'boolean'}}, ['name']),
     _tool('greet_people',
-          'A setting, not a greeting: switch on or off turning your head to people you see '
-          'and greeting them on your own. Only when someone asks: "stop greeting people", '
-          '"leave me alone", "don\'t look at everyone": false; "you can greet people '
-          'again": true. Never call this for a face seen event or to greet someone (to '
-          'greet them, talk to them). ("stop watching" is stop_tracking.)',
+          'A setting, not a greeting: whether you turn your head to people on your own (when '
+          'they come by or call you) and greet them. "stop watching", "stop watching me", '
+          '"stop looking at people", "leave me alone": false, and it stays off until they '
+          'say "you can watch again", "start watching" or "greet people again": true. Never '
+          'call it for a face seen event or to greet someone (to greet them, talk to them).',
           {'enabled': {'type': 'boolean'}}, ['enabled']),
     _tool('set_quiet',
           'Quiet mode: when true you say nothing on your own (no greetings, no warnings, '

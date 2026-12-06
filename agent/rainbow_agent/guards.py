@@ -26,6 +26,7 @@ _ACTION = re.compile(r"""
   | \bremember\s+(this|that|it|here)\b                  # remember this spot as X
   | \bthis\s+is\s+(the|my|our)\b.*\bremember\b          # this is the bathroom, remember it
   | \b(save|call|name)\s+(this|that|it|here)\b
+  | \b(stop|start)\s+watching\b | \bwatch\s+again\b    # the watching setting
   | \bcall\s+the\s+\w+(\s+\w+)?\s+the\b                 # call the sofa the couch
   | \bforget\s+(the|about\s+the)\b
   | ^\W*yes\b.*\b(right|correct)\b                     # yes, the desk is right

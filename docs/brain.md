@@ -540,9 +540,13 @@ load with it on).
   for 10 s to be noticed again; a person is greeted at most once per 10 min. Not
   while driving (the ToF in the head must look ahead), in low battery, or while
   the head follows something asked for; driving, `look` and `track` take the head
-  back. `greet_people(false)` ("stop greeting people") switches it off, also the
-  unknown-face question; saved in `<data_dir>/settings.json`. "stop watching"
-  only ends the current follow.
+  back. `greet_people(false)` ("stop watching", "stop greeting people") switches
+  it off for good, also the turn to a caller and the unknown-face question, and
+  stops any follow; saved in `<data_dir>/settings.json`, on again with "you can
+  watch again" / "start watching". The wake word turns the head to the person in
+  view (the tracker finds the face, else the body) for the conversation (45 s).
+  "stop" ends any follow, and no look of its own starts until the next wake word
+  (follow-ups do not count: noise starts some).
 
 Tested on the Pi on domain 77 with fake Hailo topics: photo in 0.1-0.5 s,
 no subscription left behind, one face event per person, the pose estimate.

@@ -21,6 +21,7 @@ class Attention:
         self.looked = False        # this presence already had its look
         self.attending = False     # a look is running (the brain started the tracker)
         self.called = False        # the running look is because someone called the robot
+        self.held = False          # told "stop": no look of its own until the next call
         self.started = None
 
     def seen(self, now):
@@ -49,7 +50,8 @@ class Attention:
 
     def call(self, now):
         """Someone called the robot (the wake word): look at whoever is in view now, even
-        with greeting off or after a stop. True if a look starts."""
+        after a stop. True if a look starts."""
+        self.held = False
         if self.attending:
             self.called = True
             return False
@@ -68,10 +70,14 @@ class Attention:
         self.attending = self.called = False
 
     def dismiss(self):
-        """Told to stop ("stop", "stop watching"): no look, and no new one at whoever is
-        in view until they leave, whether the head followed them on its own or was asked."""
+        """Told to stop: no look, and no new one of its own until the next call (the
+        wake word), whoever comes by."""
         self.attending = self.called = False
-        self.looked = True
+        self.looked = self.held = True
+
+    def resume(self):
+        """Spoken to (the wake word): looks of its own are allowed again."""
+        self.held = False
 
     def update(self, now, idle, enabled, busy_head):
         """'start' a look, 'end' it, or None. idle: not driving and the battery is fine;
@@ -84,8 +90,9 @@ class Attention:
         if self.last_seen is not None and now - self.last_seen > self.gone_after:
             self.since, self.looked = None, False
         in_view = self.last_seen is not None and now - self.last_seen < 1.0
-        if (enabled and idle and not busy_head and not self.looked and in_view
-                and self.since is not None and now - self.since >= self.notice_after):
+        if (enabled and idle and not busy_head and not self.looked and not self.held
+                and in_view and self.since is not None
+                and now - self.since >= self.notice_after):
             self.attending = self.looked = True
             self.started = now
             return 'start'
