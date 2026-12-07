@@ -39,7 +39,9 @@ esp_config:
     # Kinematics: 0 skid-steer (Nav2, the default), 1 mecanum (the phone page's
     # strafe toggle, through /esp/kinematics_request; back to this when it lapses).
     kinematics: 0
-    half_track_mm: 165
+    # Skid-steer turn: 165 turned 1.02-1.08 of the command with odometry angles
+    # 5-10 % low (the BNO055 scaled, 2026-12-07); 156 centres both.
+    half_track_mm: 156
     mecanum_k_mm: 165
     mecanum_half_wheelbase_mm: 65
     mecanum_rollers: 1221

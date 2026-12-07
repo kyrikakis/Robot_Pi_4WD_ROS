@@ -31,10 +31,10 @@ menu "Rainbow firmware"
 
     config RAINBOW_HALF_TRACK_MM
         int "Effective half track for skid-steer kinematics, in mm"
-        default 165
+        default 156
         help
-            Skid-steer: wheel speed = v -/+ w * this. 165 on the mecanum wheels
-            (2026-12-07, turns at the commanded rate on the rugs; geometric ~61,
+            Skid-steer: wheel speed = v -/+ w * this. 156 on the mecanum wheels
+            (2026-12-07, turns at the commanded rate on the carpet; geometric ~61,
             the stock firmware's ROBOT_APB 115). Live: half_track_mm.
 
     config RAINBOW_MECANUM_K_MM

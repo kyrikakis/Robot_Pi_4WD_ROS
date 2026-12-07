@@ -38,8 +38,11 @@ per wheel ms driven, ms at >= 90 % output, ms cut by the stall guard, cuts, all
 since boot; `motor_load` in rainbow_drivers keeps the totals), the `pwm_test` parameter (fixed duty
 straight from the ESP on the wheels `pwm_test_mode` picks, 15 s at most), the motor
 settings as live parameters (stall guard, heat guard, lockout, `motor_max_mv`, the
-calibration `wheel_circumference_um` / `mecanum_k_mm` / `lateral_scale_pct`,
-`wheel_order`; lost at an ESP reset: `esp_config` in rainbow_drivers sets them from
+calibration `wheel_circumference_um` / `half_track_mm` / `mecanum_k_mm` /
+`lateral_scale_pct`, `wheel_order`, and `kinematics`: 0 skid-steer, the default and
+what Nav2 drives, 1 mecanum while the phone page's strafe toggle is on, via
+`/esp/kinematics_request`, lapsing to skid-steer 5 s after the last request;
+`/esp/kinematics` latched says which; lost at an ESP reset: `esp_config` in rainbow_drivers sets them from
 `rainbow_bringup/config/esp.yaml` on every connect; see `firmware/README.md`), `servo_goal`
 (`rainbow_esp_msgs/HeadServoGoal`: the head node's moves, run on the ESP; the
 package is compiled into micro-ROS by `firmware/build.sh`), the
@@ -463,20 +466,21 @@ when new work comes up, add it here.
   floor; else check the rollers turn freely by hand and each wheel's roller
   direction), then `lateral_scale_pct` and `mecanum_k_mm` per floor (one value
   serves both: pick the floor it mostly drives on), the outer width (footprint)
-  and ride height. Until then the phone's strafe toggle turns the robot. The
-  living-room spot had only ~0.5-1.2 m around the robot: do straight-line
-  calibration where there are 2 m of floor.
+  and ride height. On the carpet the strafe toggle (mecanum) still turns the robot instead. The
+  house has no open floor (most open spot ~0.85 m clearance): calibrate with short
+  retraced moves (`~/esp_rig/`).
 
 - Skid-steer from here on (the owner's call, 2026-12-07: Nav2 and the robot drive
-  skid-steer, mecanum work parked). Follow-ups: (1) make the kinematics a live ESP
-  setting (today skid-steer vs mecanum is the build option `RAINBOW_MECANUM` and the
-  half track is build-only): a `kinematics` parameter and `half_track_mm` in
-  `esp.yaml`, one last reflash, then set skid-steer with the calibrated 165 mm, so
-  `/odom_raw` reports no sideways speed (the EKF fuses vy; on skid-steer it is skid
-  noise); (2) a gyro scale in `bno055_lean` (the BNO055 over-reads
-  rotation ~3.5 %, two turns against scan matching; the EKF takes its yaw rate);
-  (3) check the rug calibration (179 mm, k 165) on a hard floor; (4) the
-  place-to-place navigation test with the owner watching (see New motors above).
+  skid-steer, mecanum only for teleop). Done 2026-12-07: `kinematics` and
+  `half_track_mm` are live ESP settings (skid-steer by default, reports no sideways
+  speed with a tight covariance: a non-holonomic constraint for the EKF), the phone
+  page's strafe toggle switches to mecanum while on; the BNO055's `gyr_factor` 931.5
+  (900 over-read rotation 3.5 %; now within ~0.5 deg of the scan match); calibrated
+  on the carpet (living room, wall-to-wall, photo-checked): circumference 179 mm,
+  half track 156 (165 turned at 1.02-1.08 of the command). The owner's Nav2 test run
+  that day: "much better with the new wheels". Still to do: check 179 / 156 on the
+  hard floor by the kitchen (little space; not reached: no Nav2 trip without the
+  owner), and decide per floor.
 
 - Drive test with the ESP on (teleop, head directions, lidar/odometry, Nav2
   in a small room). The image rebuild of the refactor is done.
