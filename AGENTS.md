@@ -467,6 +467,15 @@ when new work comes up, add it here.
   living-room spot had only ~0.5-1.2 m around the robot: do straight-line
   calibration where there are 2 m of floor.
 
+- Skid-steer from here on (the owner's call, 2026-12-07: Nav2 and the robot drive
+  skid-steer, mecanum work parked). Follow-ups: (1) switch the ESP to its skid-steer
+  kinematics (`RAINBOW_MECANUM` off, half track as a live setting at the calibrated
+  165 mm) so `/odom_raw` reports no sideways speed (the EKF fuses vy; on skid-steer
+  it is skid noise); (2) a gyro scale in `bno055_lean` (the BNO055 over-reads
+  rotation ~3.5 %, two turns against scan matching; the EKF takes its yaw rate);
+  (3) check the rug calibration (179 mm, k 165) on a hard floor; (4) the
+  place-to-place navigation test with the owner watching (see New motors above).
+
 - Drive test with the ESP on (teleop, head directions, lidar/odometry, Nav2
   in a small room). The image rebuild of the refactor is done.
 - ToF blind zone: ~20-25 cm in front of the nose and outside +-24 deg to the
