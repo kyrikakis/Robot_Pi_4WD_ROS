@@ -116,6 +116,8 @@ static const motor_cfg_info_t CFG_INFO[MOTOR_NUM_CFG] = {
     [MCFG_LATERAL_SCALE_PCT] = {"lateral_scale_pct", 30, 150},
     [MCFG_PWM_TEST_MODE] = {"pwm_test_mode", 0, 2222},
     [MCFG_WHEEL_ORDER] = {"wheel_order", 1234, 4321},
+    [MCFG_MECANUM_ROLLERS] = {"mecanum_rollers", 1111, 2222},
+    [MCFG_MECANUM_HALF_WHEELBASE_MM] = {"mecanum_half_wheelbase_mm", 20, 200},
 };
 
 float motors_metres_per_count(void) { return s_m_per_count; }
@@ -152,6 +154,14 @@ static void apply_cfg(void)
     s_m_per_count = s_cfg[MCFG_WHEEL_CIRCUMFERENCE_UM] / 1e6f / CONFIG_RAINBOW_ENCODER_COUNTS_PER_REV;
     s_kin.k = s_cfg[MCFG_MECANUM_K_MM] / 1000.0f;
     s_kin.lat_scale = s_cfg[MCFG_LATERAL_SCALE_PCT] / 100.0f;
+    // mecanum_rollers: roller sign per wheel LF LR RF RR, 1 = -1, 2 = +1 (1221 the usual X)
+    int code = s_cfg[MCFG_MECANUM_ROLLERS];
+    for (int l = RAINBOW_NUM_WHEELS - 1; l >= 0; l--) {
+        s_kin.roller[l] = (code % 10) == 2 ? 1 : -1;
+        code /= 10;
+    }
+    s_kin.a = s_cfg[MCFG_MECANUM_HALF_WHEELBASE_MM] / 1000.0f;
+    kin_update(&s_kin);
     s_max_speed = s_cfg[MCFG_MAX_WHEEL_SPEED_MM_S] / 1000.0f;
 }
 
@@ -161,6 +171,11 @@ bool motors_set_cfg(motor_cfg_t c, int value)
     if (value < CFG_INFO[c].min || value > CFG_INFO[c].max) return false;
     int chan[RAINBOW_NUM_WHEELS];
     if (c == MCFG_WHEEL_ORDER && !order_digits(value, chan)) return false;
+    if (c == MCFG_MECANUM_ROLLERS) {
+        for (int v = value; v > 0; v /= 10) {
+            if (v % 10 != 1 && v % 10 != 2) return false;
+        }
+    }
     if (c == MCFG_WHEEL_ORDER) motors_stop();  // targets were for the old order
     s_cfg[c] = value;  // aligned int: atomic; the motor task reads the guards each period
     apply_cfg();
@@ -173,7 +188,6 @@ bool motors_set_cfg(motor_cfg_t c, int value)
 // M1..M4 (zero-padded: 201 = 0201): 0 off, 1 forward, 2 backward (e.g. 2112).
 static void test_signs(int mode, int sign[RAINBOW_NUM_WHEELS])
 {
-    static const int PATTERN[3][RAINBOW_NUM_WHEELS] = {{1, 1, 1, 1}, {-1, 1, 1, -1}, {-1, -1, 1, 1}};
     if (mode >= 100) {
         for (int i = RAINBOW_NUM_WHEELS - 1; i >= 0; i--) {
             int d = mode % 10;
@@ -187,7 +201,13 @@ static void test_signs(int mode, int sign[RAINBOW_NUM_WHEELS])
         if (mode >= 11 && mode <= 14) {  // other values below 100: forward
             v = (l == mode - 11) ? 1 : 0;
         } else {
-            v = PATTERN[(mode >= 0 && mode <= 2) ? mode : 0][l];
+            v = (mode == 1 || mode == 2) ? 0 : 1;
+            if (mode == 1 || mode == 2) {  // the kinematics' strafe left / turn left, signs only
+                float w[RAINBOW_NUM_WHEELS], peak = 0.0f;
+                kin_wheels(&s_kin, 0.0f, mode == 1 ? 0.1f : 0.0f, mode == 2 ? 1.0f : 0.0f, 10.0f, w);
+                for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) peak = fmaxf(peak, fabsf(w[i]));
+                v = fabsf(w[l]) < 0.3f * peak ? 0 : (w[l] > 0 ? 1 : -1);
+            }
         }
         sign[s_chan[l]] = v;
     }
@@ -606,6 +626,8 @@ void motors_init(void)
     s_cfg[MCFG_LATERAL_SCALE_PCT] = CONFIG_RAINBOW_LATERAL_SCALE_PCT;
     s_cfg[MCFG_PWM_TEST_MODE] = 0;
     s_cfg[MCFG_WHEEL_ORDER] = 1234;
+    s_cfg[MCFG_MECANUM_ROLLERS] = CONFIG_RAINBOW_MECANUM_ROLLERS;
+    s_cfg[MCFG_MECANUM_HALF_WHEELBASE_MM] = CONFIG_RAINBOW_MECANUM_HALF_WHEELBASE_MM;
 #ifdef CONFIG_RAINBOW_MECANUM
     s_kin.mecanum = true;
 #endif

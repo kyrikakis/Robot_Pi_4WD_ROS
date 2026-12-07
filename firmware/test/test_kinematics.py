@@ -69,3 +69,24 @@ def test_skid_steer_ignores_vy_and_matches_the_old_firmware(driver):
         [0.2 - HALF_TRACK, 0.2 - HALF_TRACK, 0.2 + HALF_TRACK, 0.2 + HALF_TRACK])
     dx, dy, dth = body(driver, False, [0.1, 0.1, 0.3, 0.3])
     assert (dx, dy, dth) == pytest.approx((0.2, 0.0, 0.1 / HALF_TRACK))
+
+
+REAR_SWAPPED = 'r -1 -1 1 1 0.065\n'   # the robot's rear pair on the wrong sides (2026-12-07)
+
+
+def test_rear_swapped_strafe_uses_all_four_wheels(driver):
+    out = run(driver, True, [REAR_SWAPPED, 'w 0 0.1 0\n'])[0]
+    assert out == pytest.approx([-0.1, -0.1, 0.1, 0.1])
+
+
+def test_rear_swapped_turn_is_mostly_the_front_pair(driver):
+    out = run(driver, True, [REAR_SWAPPED, 'w 0 0 1.0\n'])[0]
+    a, b = 0.065, K - 0.065
+    assert out == pytest.approx([-(a + b), a - b, a + b, -(a - b)])
+
+
+def test_rear_swapped_odometry_inverts_the_command(driver):
+    for vx, vy, w in [(0.2, 0, 0), (0, 0.1, 0), (0, 0, 1.0), (0.15, -0.05, 0.4)]:
+        d = run(driver, True, [REAR_SWAPPED, f'w {vx} {vy} {w}\n'])[0]
+        line = 'b ' + ' '.join(str(x) for x in d) + '\n'
+        assert run(driver, True, [REAR_SWAPPED, line])[0] == pytest.approx([vx, vy, w], abs=1e-4)

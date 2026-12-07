@@ -28,10 +28,14 @@ esp_config:
     # The motors are rated 7.4 V; the pack is 8.0 V full: duty capped to this.
     motor_max_mv: 7400
     max_wheel_speed_mm_s: 1000
-    # Calibration (2026-12-07): circumference checked against the lidar (within ~2 %,
-    # plus ~8 mm lost at each change of direction). mecanum_k_mm and
-    # lateral_scale_pct wait for the rear wheels to be swapped (see AGENTS.md).
+    # Calibration (2026-12-07, on the living-room floor, scan matching + BNO055):
+    # circumference within ~2 % (plus ~8 mm lost at each change of direction).
+    # mecanum_k_mm: the geometric 126 turned the robot at ~73 % of the command
+    # (the rollers do not roll there: it skids like skid-steer); 174 gives
+    # 1.00-1.07 of the command and odometry within ~5 %. Re-check on a hard floor.
     wheel_circumference_um: 188496
-    mecanum_k_mm: 126
+    mecanum_k_mm: 174
+    mecanum_half_wheelbase_mm: 65
+    mecanum_rollers: 1221
     lateral_scale_pct: 100
     wheel_order: 1234

@@ -441,29 +441,29 @@ when new work comes up, add it here.
   ~165 (no stall risk at low speed); the circumference (188.5 mm) holds within ~2 %,
   plus ~8 mm lost at each change of direction (gear/roller play); straight runs pull
   ~1.5 deg right per 0.25 m. The BNO055 over-reads rotation by ~3.5 % (two turns,
-  gyro vs scan match): the EKF's yaw rate too. Still to do: re-check `angular_gain`
-  and the PID with the owner watching after the wheel swap (below), then the
+  gyro vs scan match): the EKF's yaw rate too. Still to do: the PID and `angular_gain`
+  (1.0; the ESP now turns at the commanded rate on carpet) on a hard floor, then the
   navigation test (place to place) to see the goal and recovery changes of
   2026-11-29 work end to end (deployed, never seen finishing a goal). Turns in place
   are commanded at least 0.6 rad/s (`v_angular_min_in_place`). AMCL fell ~0.7 s
   behind while driving (controller `transform_tolerance` 1.0 s now): check its CPU
   (`max_particles` 5000). Consider a gyro scale in `bno055_lean`.
-- Mecanum wheels (2026-12-03): **the two rear wheels are on the wrong sides**
-  (found 2026-12-07 on the floor with the new motors): "strafe" turns the robot
-  (left +39 deg, right -35 deg, little sideways motion), the rear pair alone (M2
-  back, M4 forward: `pwm_test_mode` 201) spins without moving it, the front pair
-  alone turns it cleanly on the spot, the fight patterns 1212/2121 do nothing (so
-  M1..M4 are where the firmware thinks: no wiring swap). Turns in place slip ~36 %
-  (wheel odometry 0.60 rad/s, gyro 0.44) and drift in an orbit (17 cm in a full
-  turn), the rear wheels working ~2.5x harder than the front. **Sideways moves do
-  not work until the rear wheels are swapped** (the phone's strafe toggle turns the
-  robot). Software cannot fix the rollers; turning on the front pair alone would
-  double their load. After the swap: rerun the floor checks (`~/esp_rig/`): strafe
-  left/right against the scan match (`lateral_scale_pct`), turns against the gyro
-  (`mecanum_k_mm`; the ESP's turn rate is now ~73 % of the command), then
-  `angular_gain` (velocity watchdog) back towards 1.0, and the outer width
-  (footprint) and ride height. The living-room spot (2026-12-07) had only ~0.7-1.2 m
-  around the robot: do straight-line calibration where there are 2 m of floor.
+- Mecanum wheels (2026-12-03): **on the living-room floor the rollers do not roll**
+  (2026-12-07, owner away, floor tests with `~/esp_rig/` on the Pi host): no wheel
+  pattern moved the robot sideways (strafe turns it, +39/-35 deg), the cancelling
+  patterns (1212, 2121) do nothing, the front pair alone turns it on the spot, the
+  rear pair alone does not move it; no roller layout fits all of that (best 6 of 8
+  patterns, `mecanum_rollers` 1122 was tried on the robot and did not strafe either),
+  skid-steer with rollers held by the floor (pile) does. Turns there slip like
+  skid-steer: `mecanum_k_mm` 174 (effective; geometric 126) in `esp.yaml` gives
+  1.00-1.07 of the commanded turn rate, odometry within ~5 %, ~5-8 cm drift per
+  90 deg. Still to do: a strafe test on a hard floor (if it strafes there, it is the
+  floor; else check the rollers turn freely by hand and each wheel's roller
+  direction), then `lateral_scale_pct` and `mecanum_k_mm` per floor (one value
+  serves both: pick the floor it mostly drives on), the outer width (footprint)
+  and ride height. Until then the phone's strafe toggle turns the robot. The
+  living-room spot had only ~0.5-1.2 m around the robot: do straight-line
+  calibration where there are 2 m of floor.
 
 - Drive test with the ESP on (teleop, head directions, lidar/odometry, Nav2
   in a small room). The image rebuild of the refactor is done.

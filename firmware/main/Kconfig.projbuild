@@ -43,6 +43,17 @@ menu "Rainbow firmware"
             width with the 28 mm wheels, the owner's estimate: the wheels stick
             out ~5 mm each side of the 14 cm chassis). Re-check against the gyro.
 
+    config RAINBOW_MECANUM_HALF_WHEELBASE_MM
+        int "Mecanum: half wheelbase, in mm (half track = k - this)"
+        default 65
+    config RAINBOW_MECANUM_ROLLERS
+        int "Mecanum: roller sign of LF LR RF RR, 1 = -1, 2 = +1"
+        default 1221
+        help
+            1221: the usual X (strafe left = LF and RR backward). The robot's rear
+            pair is mounted on the wrong sides (found 2026-12-07): 1122. Live:
+            mecanum_rollers (rainbow_bringup/config/esp.yaml).
+
     config RAINBOW_MAX_WHEEL_SPEED_MM_S
         int "Wheel speed limit, mm/s"
         default 1000
