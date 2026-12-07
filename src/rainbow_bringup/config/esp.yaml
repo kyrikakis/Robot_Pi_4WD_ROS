@@ -28,13 +28,15 @@ esp_config:
     # The motors are rated 7.4 V; the pack is 8.0 V full: duty capped to this.
     motor_max_mv: 7400
     max_wheel_speed_mm_s: 1000
-    # Calibration (2026-12-07, on the living-room floor, scan matching + BNO055):
-    # circumference within ~2 % (plus ~8 mm lost at each change of direction).
-    # mecanum_k_mm: the geometric 126 turned the robot at ~73 % of the command
-    # (the rollers do not roll there: it skids like skid-steer); 174 gives
-    # 1.00-1.07 of the command and odometry within ~5 %. Re-check on a hard floor.
-    wheel_circumference_um: 188496
-    mecanum_k_mm: 174
+    # Calibration (2026-12-07, on the living-room rug, scan matching + BNO055, 0.35 m
+    # runs and 30+ arcs): the nominal 188.5 mm circumference over-reported distance
+    # by ~5 % (forward 0.936, backward 0.971); 179 mm gives 0.99-1.02. The rollers
+    # do not roll on the rug (it skids like skid-steer): the geometric k 126 turned
+    # it at ~73 % of the command; 165 (with 179 mm) gives 1.01-1.08 of the command,
+    # odometry angles within ~1-10 %. ~8 mm is lost at each change of direction.
+    # Re-check both on a hard floor: they serve the floor it mostly drives on.
+    wheel_circumference_um: 179000
+    mecanum_k_mm: 165
     mecanum_half_wheelbase_mm: 65
     mecanum_rollers: 1221
     lateral_scale_pct: 100

@@ -438,9 +438,8 @@ when new work comes up, add it here.
   Floor tests the same day (owner away, lidar-gated, `~/esp_rig/` on the Pi host:
   `rig.py`, scan matching against the gyro and `/odom_raw`): forward/back roll from
   ~60-62 % duty; the PID tracks 0.03-0.3 m/s within ~2 % at outputs of only 25-50 of
-  ~165 (no stall risk at low speed); the circumference (188.5 mm) holds within ~2 %,
-  plus ~8 mm lost at each change of direction (gear/roller play); straight runs pull
-  ~1.5 deg right per 0.25 m. The BNO055 over-reads rotation by ~3.5 % (two turns,
+  ~165 (no stall risk at low speed); ~8 mm is lost at each change of direction
+  (gear/roller play); calibration: see Mecanum wheels below. The BNO055 over-reads rotation by ~3.5 % (two turns,
   gyro vs scan match): the EKF's yaw rate too. Still to do: the PID and `angular_gain`
   (1.0; the ESP now turns at the commanded rate on carpet) on a hard floor, then the
   navigation test (place to place) to see the goal and recovery changes of
@@ -455,9 +454,12 @@ when new work comes up, add it here.
   rear pair alone does not move it; no roller layout fits all of that (best 6 of 8
   patterns, `mecanum_rollers` 1122 was tried on the robot and did not strafe either),
   skid-steer with rollers held by the floor (pile) does. Turns there slip like
-  skid-steer: `mecanum_k_mm` 174 (effective; geometric 126) in `esp.yaml` gives
-  1.00-1.07 of the commanded turn rate, odometry within ~5 %, ~5-8 cm drift per
-  90 deg. Still to do: a strafe test on a hard floor (if it strafes there, it is the
+  skid-steer. Calibrated on the living-room rug (`esp.yaml`): circumference 179 mm
+  (nominal 188.5 over-reported distance ~5 %), `mecanum_k_mm` 165 (effective;
+  geometric 126 turned it at ~73 %): straight runs 0.99-1.02 of odometry, turns and
+  arcs (forward and backward, 0.1-0.2 m/s, 0.3-0.6 rad/s) 0.95-1.08 of the command,
+  ~5-8 cm drift per 90 deg spin, ~2-3 deg pull to the right per 0.35 m; motors at
+  <= 112 of ~165 output, no heat. Still to do: a strafe test on a hard floor (if it strafes there, it is the
   floor; else check the rollers turn freely by hand and each wheel's roller
   direction), then `lateral_scale_pct` and `mecanum_k_mm` per floor (one value
   serves both: pick the floor it mostly drives on), the outer width (footprint)
