@@ -1,0 +1,37 @@
+# The ESP firmware's settings (parameters of YB_Car_Node), sent by esp_config on
+# every connect. Names and ranges: firmware/README.md. A value left out keeps the
+# firmware's build default. Integers must stay integers, pid_* floats.
+esp_config:
+  ros__parameters:
+    # Motor PID on encoder counts per 10 ms (tuned 2026-11-27 on the 65 mm wheels;
+    # on the mecanum wheels the wheels track 0.03-0.3 m/s within ~2 %, 2026-12-07).
+    pid_kp: 3.0
+    pid_ki: 0.6
+    pid_kd: 0.2
+    pid_kf: 0.0
+    # Stall guard: a wheel at >= stall_output_pct of its maximum turning slower than
+    # stall_min_speed_mm_s for stall_ms is cut for stall_rest_ms.
+    stall_ms: 1000
+    stall_output_pct: 90
+    stall_min_speed_mm_s: 20
+    stall_rest_ms: 2000
+    # Heat guard: each 10 ms at >= heat_output_pct adds heat, each other 10 ms cools
+    # heat_cool_pct % of that; heat_budget_ms of heat limits the wheel to
+    # heat_limit_pct until half cooled. Catches grinding (full power, still turning).
+    heat_output_pct: 85
+    heat_budget_ms: 4000
+    heat_cool_pct: 25
+    heat_limit_pct: 40
+    # Lockout: lockout_cuts stall cuts within 30 s stop all motors for lockout_ms.
+    lockout_cuts: 3
+    lockout_ms: 15000
+    # The motors are rated 7.4 V; the pack is 8.0 V full: duty capped to this.
+    motor_max_mv: 7400
+    max_wheel_speed_mm_s: 1000
+    # Calibration (2026-12-07): circumference checked against the lidar (within ~2 %,
+    # plus ~8 mm lost at each change of direction). mecanum_k_mm and
+    # lateral_scale_pct wait for the rear wheels to be swapped (see AGENTS.md).
+    wheel_circumference_um: 188496
+    mecanum_k_mm: 126
+    lateral_scale_pct: 100
+    wheel_order: 1234

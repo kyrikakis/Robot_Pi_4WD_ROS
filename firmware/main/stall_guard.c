@@ -35,3 +35,20 @@ bool stall_guard_step(stall_guard_t *g, const stall_config_t *cfg, float target,
     g->sign = sign;
     return true;
 }
+
+bool heat_guard_step(heat_guard_t *g, const heat_config_t *cfg, float output)
+{
+    if (fabsf(output) >= cfg->high_output) {
+        g->heat += 1.0f;
+    } else {
+        g->heat -= cfg->cool;
+    }
+    if (g->heat < 0.0f) g->heat = 0.0f;
+    if (g->heat > cfg->budget) g->heat = cfg->budget;
+    if (g->heat >= cfg->budget) {
+        g->limited = true;
+    } else if (g->limited && g->heat <= cfg->budget / 2.0f) {
+        g->limited = false;
+    }
+    return g->limited;
+}

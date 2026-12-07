@@ -88,6 +88,46 @@ menu "Rainbow firmware"
         int "Stall guard: a cut wheel rests this long before it may try again, ms"
         default 2000
 
+    config RAINBOW_HEAT_OUTPUT_PCT
+        int "Heat guard: output that heats a wheel, % of the maximum"
+        default 85
+        help
+            Heat guard (stall_guard.c): every 10 ms a wheel spends at or above this
+            output (turning or not) adds to its heat, every other 10 ms takes
+            RAINBOW_HEAT_COOL_PCT % of that off. At RAINBOW_HEAT_BUDGET_MS of heat
+            the wheel is limited to RAINBOW_HEAT_LIMIT_PCT until half cooled.
+            Grinding through carpet at full power (2026-11-28) never tripped the
+            stall guard. All live parameters (heat_output_pct etc.).
+    config RAINBOW_HEAT_BUDGET_MS
+        int "Heat guard: time at high output that trips the limit, ms"
+        default 4000
+    config RAINBOW_HEAT_COOL_PCT
+        int "Heat guard: cooling per period below the high output, % of a period's heat"
+        default 25
+    config RAINBOW_HEAT_LIMIT_PCT
+        int "Heat guard: a limited wheel's maximum output, % of the maximum"
+        default 40
+
+    config RAINBOW_LOCKOUT_CUTS
+        int "Lockout: this many stall cuts within 30 s stop all motors (0: off)"
+        default 3
+    config RAINBOW_LOCKOUT_MS
+        int "Lockout: how long all motors stay off, ms"
+        default 15000
+
+    config RAINBOW_MOTOR_MAX_MV
+        int "Highest average voltage the motors get, mV (duty capped by the battery)"
+        default 7400
+        help
+            The 310 motors are rated 7.4 V; the pack is 8.0 V full.
+
+    config RAINBOW_LATERAL_SCALE_PCT
+        int "Mecanum: body sideways travel per wheel sideways travel, %"
+        default 100
+        help
+            Rollers slip sideways: sideways commands are divided by this, the
+            odometry's sideways travel multiplied. Live: lateral_scale_pct.
+
     config RAINBOW_CMD_TIMEOUT_MS
         int "Stop the motors when cmd_vel is silent this long, ms"
         default 500

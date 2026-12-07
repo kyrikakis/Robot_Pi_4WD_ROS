@@ -74,8 +74,10 @@ static sensor_msgs__msg__Imu s_imu;
 static sensor_msgs__msg__LaserScan s_scan;
 static std_msgs__msg__UInt16 s_battery;
 // wheels: per wheel (M1..M4) encoder count since boot, PID output (PWM ticks before
-// the dead zone) and target x100 (counts per 10 ms); while driving and 1 s after.
-#define WHEELS_FIELDS (3 * RAINBOW_NUM_WHEELS)
+// the dead zone), target x100 (counts per 10 ms) and heat (% of the heat guard's
+// budget, negative while limited); then 1 while the lockout holds the motors, and
+// the lockouts since boot. While driving and 1 s after.
+#define WHEELS_FIELDS (4 * RAINBOW_NUM_WHEELS + 2)
 #define WHEELS_LINGER_US 1000000
 static std_msgs__msg__Int32MultiArray s_wheels;
 static int32_t s_wheels_data[WHEELS_FIELDS];
@@ -183,6 +185,9 @@ static void on_beep(const void *msg) { beep_command(((const std_msgs__msg__UInt1
 // lidar_speed_hz: accepted when in range and the lidar is free; applied in the
 // background (standby, speed, run, check). The scan_time of /scan shows the result.
 // pid_kp, pid_ki, pid_kd, pid_kf: the motor gains, applied at once, kept until reset.
+// The motor configuration (motors_cfg_info: guards, limits, calibration, pwm_test_mode),
+// integers, the same. esp_config (rainbow_drivers) sets them from a YAML file on every
+// connect.
 static const char *const GAIN_PARAMS[MOTOR_NUM_GAINS] = {"pid_kp", "pid_ki", "pid_kd", "pid_kf"};
 #define GAIN_MAX 50.0
 
@@ -195,6 +200,13 @@ static bool on_parameter(const Parameter *old_param, const Parameter *new_param,
         double v = new_param->value.double_value;
         if (v < 0.0 || v > GAIN_MAX) return false;
         motors_set_gain((motor_gain_t)g, (float)v);
+        return true;
+    }
+    for (int c = 0; c < MOTOR_NUM_CFG; c++) {
+        if (strcmp(new_param->name.data, motors_cfg_info((motor_cfg_t)c)->name) != 0) continue;
+        if (new_param->value.type != RCLC_PARAMETER_INT) return false;
+        if (!motors_set_cfg((motor_cfg_t)c, (int)new_param->value.integer_value)) return false;
+        if (c == MCFG_WHEEL_ORDER) motors_get_counts(s_prev_counts);  // no odometry jump
         return true;
     }
     if (strcmp(new_param->name.data, "pwm_test") == 0) {
@@ -278,6 +290,11 @@ static void on_odom_timer(rcl_timer_t *timer, int64_t last_call)
             s_wheels_data[RAINBOW_NUM_WHEELS + i] = out[i];
             s_wheels_data[2 * RAINBOW_NUM_WHEELS + i] = (int32_t)lroundf(target[i] * 100.0f);
         }
+        bool locked;
+        uint32_t lockouts;
+        motors_get_guards(&s_wheels_data[3 * RAINBOW_NUM_WHEELS], &locked, &lockouts);
+        s_wheels_data[4 * RAINBOW_NUM_WHEELS] = locked ? 1 : 0;
+        s_wheels_data[4 * RAINBOW_NUM_WHEELS + 1] = (int32_t)lockouts;
         SOFT(rcl_publish(&s_pub_wheels, &s_wheels, NULL));
     }
 }
@@ -390,7 +407,7 @@ static bool create_entities(void)
     s_exec = rclc_executor_get_zero_initialized_executor();
     rclc_parameter_options_t popts = {
         .notify_changed_over_dds = false,
-        .max_params = 2 + MOTOR_NUM_GAINS,
+        .max_params = 2 + MOTOR_NUM_GAINS + MOTOR_NUM_CFG,
         .allow_undeclared_parameters = false,
         .low_mem_mode = false,
     };
@@ -416,6 +433,12 @@ static bool create_entities(void)
         OK(rclc_add_parameter(&s_params, GAIN_PARAMS[g], RCLC_PARAMETER_DOUBLE));
         OK(rclc_parameter_set_double(&s_params, GAIN_PARAMS[g], motors_get_gain((motor_gain_t)g)));
         OK(rclc_add_parameter_constraint_double(&s_params, GAIN_PARAMS[g], 0.0, GAIN_MAX, 0.0));
+    }
+    for (int c = 0; c < MOTOR_NUM_CFG; c++) {  // guards, limits, calibration: kept across reconnects
+        const motor_cfg_info_t *info = motors_cfg_info((motor_cfg_t)c);
+        OK(rclc_add_parameter(&s_params, info->name, RCLC_PARAMETER_INT));
+        OK(rclc_parameter_set_int(&s_params, info->name, motors_get_cfg((motor_cfg_t)c)));
+        OK(rclc_add_parameter_constraint_integer(&s_params, info->name, info->min, info->max, 1));
     }
     s_params_ready = true;
     s_lidar_ticket = 0;

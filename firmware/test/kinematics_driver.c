@@ -8,7 +8,7 @@
 int main(void)
 {
     int mecanum;
-    kin_config_t cfg;
+    kin_config_t cfg = {0};  // lat_scale 0: none
     float max_speed;
     if (scanf("%d %f %f %f", &mecanum, &cfg.half_track, &cfg.k, &max_speed) != 4) return 1;
     cfg.mecanum = mecanum != 0;

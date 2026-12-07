@@ -26,3 +26,25 @@ typedef struct {
 // A zero target or a reversed one resets the guard at once.
 bool stall_guard_step(stall_guard_t *g, const stall_config_t *cfg, float target, float output,
                       float measured);
+
+// Heat guard: limits a wheel that has spent too long near full power, turning or
+// not. A wheel grinding through carpet at full power but still turning (2026-11-28)
+// never trips the stall guard, yet heats the motor as much. Each PID period at or
+// above high_output adds 1 to the wheel's heat, every other period takes `cool`
+// off (so a sustained share of cool / (1 + cool) at high output never trips it).
+// At `budget` the wheel is limited (the caller caps its output below high_output)
+// until the heat is back to half the budget.
+typedef struct {
+    float high_output;  // |output| at or above this heats the wheel
+    float budget;       // heat (periods at high output) that trips the limit
+    float cool;         // heat removed per period below high_output
+} heat_config_t;
+
+typedef struct {
+    float heat;
+    bool limited;
+} heat_guard_t;
+
+// One PID period with the output the wheel got. Returns whether it is limited
+// for the next period.
+bool heat_guard_step(heat_guard_t *g, const heat_config_t *cfg, float output);

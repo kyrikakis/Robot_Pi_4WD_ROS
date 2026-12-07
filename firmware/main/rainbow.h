@@ -25,7 +25,8 @@ void motors_init(void);
 void motors_command(float vx, float vy, float w);
 // Zero all wheel targets (agent lost, command timeout).
 void motors_stop(void);
-// Encoder counts since boot, per wheel (M1..M4), forward positive.
+// Encoder counts since boot, per logical wheel (LF, LR, RF, RR: see wheel_order),
+// forward positive.
 void motors_get_counts(int64_t counts[RAINBOW_NUM_WHEELS]);
 // Metres of travel per encoder count.
 float motors_metres_per_count(void);
@@ -39,11 +40,31 @@ float motors_get_gain(motor_gain_t g);
 void motors_set_gain(motor_gain_t g, float value);
 // Diagnostics: each wheel's last PID output (PWM ticks before the dead zone,
 // signed) and target (encoder counts per 10 ms); true while any target is non-zero.
-// Test: drive all wheels at a fixed duty, -100..100 % (bypasses cmd_vel and the
-// PID), for PWM_TEST_S at most; 0 stops it.
+// Test: drive the wheels at a fixed duty, -100..100 % (bypasses cmd_vel and the
+// PID; capped by motor_max_mv and the heat guard, cut by the stall guard), for
+// PWM_TEST_S at most; 0 stops it. Which wheels and which way: pwm_test_mode.
 #define PWM_TEST_S 15
 void motors_pwm_test(int percent);
 bool motors_get_debug(int16_t output[RAINBOW_NUM_WHEELS], float target[RAINBOW_NUM_WHEELS]);
+// Live configuration (parameters on YB_Car_Node; boot values are the build options).
+typedef enum {
+    MCFG_STALL_MS, MCFG_STALL_OUTPUT_PCT, MCFG_STALL_MIN_SPEED_MM_S, MCFG_STALL_REST_MS,
+    MCFG_HEAT_OUTPUT_PCT, MCFG_HEAT_BUDGET_MS, MCFG_HEAT_COOL_PCT, MCFG_HEAT_LIMIT_PCT,
+    MCFG_LOCKOUT_CUTS, MCFG_LOCKOUT_MS, MCFG_MOTOR_MAX_MV, MCFG_MAX_WHEEL_SPEED_MM_S,
+    MCFG_WHEEL_CIRCUMFERENCE_UM, MCFG_MECANUM_K_MM, MCFG_LATERAL_SCALE_PCT, MCFG_PWM_TEST_MODE,
+    MCFG_WHEEL_ORDER,
+    MOTOR_NUM_CFG
+} motor_cfg_t;
+typedef struct {
+    const char *name;
+    int min, max;
+} motor_cfg_info_t;
+const motor_cfg_info_t *motors_cfg_info(motor_cfg_t c);
+int motors_get_cfg(motor_cfg_t c);
+bool motors_set_cfg(motor_cfg_t c, int value);  // false: out of range
+// Guards: each wheel's heat in % of the budget (negative while limited), whether
+// the lockout holds the motors now, and how many lockouts since boot.
+void motors_get_guards(int32_t heat_pct[RAINBOW_NUM_WHEELS], bool *locked, uint32_t *lockouts);
 // Load since boot, per wheel: time powered (or cut by the stall guard), time at
 // or above the stall guard's high output (RAINBOW_STALL_OUTPUT_PCT, "full power"),
 // time cut by the stall guard, and the number of cuts.

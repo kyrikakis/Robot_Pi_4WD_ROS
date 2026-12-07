@@ -38,6 +38,10 @@ were read from its NVS: domain 20, serial agent at 921600 baud, servo offsets
 | `cmd_vel` silent | wheels keep the last command | stop after 0.5 s | safety if the Pi side stops; the velocity watchdog republishes at 10 Hz |
 | Encoder sign | | right encoders (M3, M4) inverted: turned forward by hand they count down; uninverted the right PID ran away to full power and spun the robot | measured 2026-11-27 |
 | Stall | | a wheel at >= 90 % PID output that turns slower than 0.02 m/s for 1 s gets no power for 2 s (short beep), then tries again; a zero or reversed command resets it (`stall_guard.c`, build options `RAINBOW_STALL_*`) | stalls at full power wore out the 310 motors (2026-11-29) |
+| Heat | | a wheel's time at >= 85 % output (turning or not) builds heat that cools at 25 % of the rate below it; 4 s of heat limits the wheel to 40 % until half cooled (`stall_guard.c`, tested on the robot 2026-12-07) | grinding through carpet at full power while still turning never tripped the stall guard |
+| Lockout | | 3 stall cuts within 30 s stop all motors for 15 s (long beep) | a held stall retried 1 s on / 2 s off forever |
+| Supply cap | | duty capped so the motors average at most 7.4 V on the battery's voltage | the 310 motors are rated 7.4 V, the pack is 8.0 V full |
+| Live settings | build options (Yahboom: NVS via its config tool) | every guard, limit, the calibration and `wheel_order` are node parameters; `esp_config` on the Pi sets them from `config/esp.yaml` on every connect | tune without reflashing |
 | Runaway | | a wheel at full PID output reading the opposite way to its target for 0.3 s stops all wheels and beeps 0.5 s, until a zero command | a wrong encoder sign cannot spin the robot away |
 | Zero wheel target | PID keeps running, hunts around zero through the dead zone | that wheel brakes, its PID resets | no jitter at standstill |
 | Servos at boot | jump to the firmware's default pose | no pulse until the first command | the head does not swing on every reset; the head node resends its pose every second |
@@ -53,7 +57,7 @@ were read from its NVS: domain 20, serial agent at 921600 baud, servo offsets
 | WiFi, BLE, WiFi agent | built in | not built | serial only; less power and heat |
 | Serial config tool (`config_robot.py`: domain, baud, PID, offsets, namespace, WiFi into NVS) | yes | no: settings are build options | we rebuild and reflash instead; one source of truth in git |
 | New: `/esp_firmware` | | latched version string | see what is flashed |
-| New: `pwm_test` | | node parameter: fixed duty on all wheels from the ESP, 15 s at most | tell a weak motor from a weak driver or supply |
+| New: `pwm_test` | | node parameter: fixed duty from the ESP, 15 s at most, on the wheels `pwm_test_mode` picks (patterns or raw channels) | tell a weak motor from a weak driver or supply; find which pattern moves the robot how |
 | New: `/motor_load` | | per-wheel time driven, at full power and cut by the stall guard, every 5 s | see how hard the motors work (the old 310s wore out from full-power stalls) |
 | New: `/wheels` | | per-wheel counts, PID output, target, only while driving | see a dead motor or encoder (the side averages in `odom_raw` hide which wheel) |
 | New: `lidar/enable` | | SetBool service: MS200 standby / run | lidar on/off (see below) |

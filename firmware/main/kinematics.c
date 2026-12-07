@@ -8,6 +8,7 @@ void kin_wheels(const kin_config_t *cfg, float vx, float vy, float w, float max_
                 float wheel[KIN_WHEELS])
 {
     if (cfg->mecanum) {
+        if (cfg->lat_scale > 0.0f) vy /= cfg->lat_scale;
         float turn = w * cfg->k;
         wheel[LF] = vx - vy - turn;
         wheel[LR] = vx + vy - turn;
@@ -34,6 +35,7 @@ void kin_body(const kin_config_t *cfg, const double d[KIN_WHEELS], double *dx, d
     if (cfg->mecanum) {
         *dx = (d[LF] + d[LR] + d[RF] + d[RR]) / 4;
         *dy = (-d[LF] + d[LR] + d[RF] - d[RR]) / 4;
+        if (cfg->lat_scale > 0.0f) *dy *= cfg->lat_scale;
         *dth = (-d[LF] - d[LR] + d[RF] + d[RR]) / (4 * cfg->k);
     } else {
         double left = (d[LF] + d[LR]) / 2, right = (d[RF] + d[RR]) / 2;

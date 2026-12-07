@@ -19,6 +19,9 @@ typedef struct {
     bool mecanum;
     float half_track;  // skid-steer: effective half track (m)
     float k;           // mecanum: half wheelbase + half track (m)
+    float lat_scale;   // mecanum: body sideways travel per unit of wheel sideways travel
+                       // (rollers slip; 1 = none, 0 counts as 1). Commands are divided
+                       // by it, odometry multiplied.
 } kin_config_t;
 
 // Wheel surface speeds (m/s) for a body command. When one would exceed max_speed,

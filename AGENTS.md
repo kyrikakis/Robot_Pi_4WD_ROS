@@ -30,12 +30,17 @@ firmware: off by default, build option `RAINBOW_PUBLISH_IMU`), and
 `/battery` (UInt16, volts x 10, 1 Hz; the owner's pack runs ~6.9-8.0 V). The ESP's IMU is mounted wrongly and
 unused; the EKF fuses `/odom_raw` with the BNO055 (`/bno055/imu`, `imu2_frame`).
 Our firmware adds `/esp_firmware` (latched version string), `/wheels`
-(Int32MultiArray, best effort, only while driving: per wheel M1..M4 the encoder
-count, PID output (+-200 = full power) and target; `odom_raw` averages each side,
+(Int32MultiArray, best effort, only while driving: per wheel LF, LR, RF, RR the encoder
+count, PID output (+-200 = full power), target and heat-guard heat, then the lockout
+state; `odom_raw` averages each side,
 which hides a dead wheel), `/motor_load` (Int32MultiArray, best effort, every 5 s:
 per wheel ms driven, ms at >= 90 % output, ms cut by the stall guard, cuts, all
-since boot; `motor_load` in rainbow_drivers keeps the totals), the `pwm_test` parameter (fixed duty on all wheels
-straight from the ESP, 15 s at most; wheels in the air only), `servo_goal`
+since boot; `motor_load` in rainbow_drivers keeps the totals), the `pwm_test` parameter (fixed duty
+straight from the ESP on the wheels `pwm_test_mode` picks, 15 s at most), the motor
+settings as live parameters (stall guard, heat guard, lockout, `motor_max_mv`, the
+calibration `wheel_circumference_um` / `mecanum_k_mm` / `lateral_scale_pct`,
+`wheel_order`; lost at an ESP reset: `esp_config` in rainbow_drivers sets them from
+`rainbow_bringup/config/esp.yaml` on every connect; see `firmware/README.md`), `servo_goal`
 (`rainbow_esp_msgs/HeadServoGoal`: the head node's moves, run on the ESP; the
 package is compiled into micro-ROS by `firmware/build.sh`), the
 `lidar/enable` service (SetBool: MS200 standby / run; standby stops its motor)
@@ -425,31 +430,40 @@ git config core.sshCommand "ssh -i ~/.ssh/id_ed25519_personal.pub -o IdentitiesO
 Keep this list current: when an item is done, remove it in the same commit;
 when new work comes up, add it here.
 
-- Worn motors (found 2026-11-29, see Motors above): the owner is buying four new
-  310 1:20 motors (other models do not fit the chassis). Replace all four at
-  once (mixed motors make one side do the stalling). Then: delete `/data/rainbow/motor_load.yaml` so the new motors
-  start from zero, compare the new motors with `pwm_test` (wheels in the air, the owner
-  says "go"), re-check the PID and `angular_gain` (spins vs the gyro) with the
-  owner watching, tape on all four tyres from the start, no spins on thick
-  carpet. Consider gentler spins (teleop/Nav2 max turn rate, smaller recovery
-  spins).
-  Then run the navigation test (place to place) to see the goal and recovery
-  changes of 2026-11-29 work end to end: they are deployed but were not seen
-  finishing a goal because of the motors. Turns in place are commanded at least
-  0.6 rad/s now (`v_angular_min_in_place`). AMCL fell ~0.7 s behind while
-  driving (controller `transform_tolerance` 1.0 s now): check its CPU
-  (`max_particles` 5000).
-- Mecanum wheels (2026-12-03): code built and deployed (firmware flashed, image
-  rebuilt), the kinematics unit-tested on the Mac only; no wheel has turned on
-  them yet. With the owner watching, one test per "go": wheels in the air, forward,
-  strafe left and turn left in place, slowly, checking on `/wheels` that M1 left
-  front, M2 left rear, M3 right front, M4 right rear (from `motor_load.py`) and the
-  roller pattern are right (strafe left: M1 and M4 backward); then on the floor:
-  measure the outer width (footprint, `outer_width`) and the ride height, check
-  `RAINBOW_MECANUM_K_MM` against the gyro (spins), then `angular_gain`, the PID
-  and whether `/odom_raw`'s sideways speed is trustworthy (its covariance is a
-  guess); how they roll on carpet. The worn motors (above) make a mecanum robot
-  veer: test with the new ones.
+- New motors (fitted 2026-12-07, four 310 1:20; the worn ones: see Motors above).
+  Done 2026-12-07: `motor_load.yaml` reset (old one beside it, `.old-motors-2026-12-07`);
+  in the air at 70 % duty all four turn forward, 0.45-0.53 m/s (M2 left rear ~10 %
+  slower than the mean: check it turns as freely by hand); the firmware's new guards
+  (heat, lockout, 7.4 V cap; `esp.yaml`) built, flashed and seen working on the robot.
+  Floor tests the same day (owner away, lidar-gated, `~/esp_rig/` on the Pi host:
+  `rig.py`, scan matching against the gyro and `/odom_raw`): forward/back roll from
+  ~60-62 % duty; the PID tracks 0.03-0.3 m/s within ~2 % at outputs of only 25-50 of
+  ~165 (no stall risk at low speed); the circumference (188.5 mm) holds within ~2 %,
+  plus ~8 mm lost at each change of direction (gear/roller play); straight runs pull
+  ~1.5 deg right per 0.25 m. The BNO055 over-reads rotation by ~3.5 % (two turns,
+  gyro vs scan match): the EKF's yaw rate too. Still to do: re-check `angular_gain`
+  and the PID with the owner watching after the wheel swap (below), then the
+  navigation test (place to place) to see the goal and recovery changes of
+  2026-11-29 work end to end (deployed, never seen finishing a goal). Turns in place
+  are commanded at least 0.6 rad/s (`v_angular_min_in_place`). AMCL fell ~0.7 s
+  behind while driving (controller `transform_tolerance` 1.0 s now): check its CPU
+  (`max_particles` 5000). Consider a gyro scale in `bno055_lean`.
+- Mecanum wheels (2026-12-03): **the two rear wheels are on the wrong sides**
+  (found 2026-12-07 on the floor with the new motors): "strafe" turns the robot
+  (left +39 deg, right -35 deg, little sideways motion), the rear pair alone (M2
+  back, M4 forward: `pwm_test_mode` 201) spins without moving it, the front pair
+  alone turns it cleanly on the spot, the fight patterns 1212/2121 do nothing (so
+  M1..M4 are where the firmware thinks: no wiring swap). Turns in place slip ~36 %
+  (wheel odometry 0.60 rad/s, gyro 0.44) and drift in an orbit (17 cm in a full
+  turn), the rear wheels working ~2.5x harder than the front. **Sideways moves do
+  not work until the rear wheels are swapped** (the phone's strafe toggle turns the
+  robot). Software cannot fix the rollers; turning on the front pair alone would
+  double their load. After the swap: rerun the floor checks (`~/esp_rig/`): strafe
+  left/right against the scan match (`lateral_scale_pct`), turns against the gyro
+  (`mecanum_k_mm`; the ESP's turn rate is now ~73 % of the command), then
+  `angular_gain` (velocity watchdog) back towards 1.0, and the outer width
+  (footprint) and ride height. The living-room spot (2026-12-07) had only ~0.7-1.2 m
+  around the robot: do straight-line calibration where there are 2 m of floor.
 
 - Drive test with the ESP on (teleop, head directions, lidar/odometry, Nav2
   in a small room). The image rebuild of the refactor is done.

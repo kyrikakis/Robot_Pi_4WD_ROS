@@ -31,6 +31,7 @@ setup(
             'pose_keeper = rainbow_drivers.pose_keeper:main',
             'bno055_lean = rainbow_drivers.bno055_lean:main',
             'motor_load = rainbow_drivers.motor_load:main',
+            'esp_config = rainbow_drivers.esp_config:main',
         ],
     },
 )
