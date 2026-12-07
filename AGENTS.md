@@ -468,10 +468,12 @@ when new work comes up, add it here.
   calibration where there are 2 m of floor.
 
 - Skid-steer from here on (the owner's call, 2026-12-07: Nav2 and the robot drive
-  skid-steer, mecanum work parked). Follow-ups: (1) switch the ESP to its skid-steer
-  kinematics (`RAINBOW_MECANUM` off, half track as a live setting at the calibrated
-  165 mm) so `/odom_raw` reports no sideways speed (the EKF fuses vy; on skid-steer
-  it is skid noise); (2) a gyro scale in `bno055_lean` (the BNO055 over-reads
+  skid-steer, mecanum work parked). Follow-ups: (1) make the kinematics a live ESP
+  setting (today skid-steer vs mecanum is the build option `RAINBOW_MECANUM` and the
+  half track is build-only): a `kinematics` parameter and `half_track_mm` in
+  `esp.yaml`, one last reflash, then set skid-steer with the calibrated 165 mm, so
+  `/odom_raw` reports no sideways speed (the EKF fuses vy; on skid-steer it is skid
+  noise); (2) a gyro scale in `bno055_lean` (the BNO055 over-reads
   rotation ~3.5 %, two turns against scan matching; the EKF takes its yaw rate);
   (3) check the rug calibration (179 mm, k 165) on a hard floor; (4) the
   place-to-place navigation test with the owner watching (see New motors above).
