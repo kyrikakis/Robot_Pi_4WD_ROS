@@ -29,6 +29,7 @@ from rainbow_agent.conversation import Conversation, skill_line
 from rainbow_agent.robot import SimRobot
 from rainbow_agent.servers import chat_server, embed_server
 from rainbow_agent.status import Status
+from rainbow_agent.web import Web
 
 DIM, BOLD, RESET = '\033[2m', '\033[1m', '\033[0m'
 
@@ -140,7 +141,8 @@ def start_agent(cfg, real):
     memory = open_memory(cfg)
     on_tool, photos = tool_display(robot, cfg, note)
     conversation = Conversation(llm_client(cfg), cfg.chat_alias, robot, cfg, on_tool,
-                                memory=memory, log=note.tagged('memory'), status=status)
+                                memory=memory, log=note.tagged('memory'), status=status,
+                                web=Web(cfg))
     return robot, status, note, memory, conversation, photos
 
 

@@ -16,6 +16,8 @@ SimRobot attributes first (robot: {face_in_view: Bambu}). An item of say can be 
 event in between ({event: {kind: face_joined}}): the robot's reply to it counts too.
 An expected arg of {empty: true} must be absent or empty (not invented).
 Every reply is also checked for being speakable: short, no markdown or emoji.
+The internet is a fake (FakeWeb: canned results, no network); its calls
+(web_search, weather; play_music reaches the robot) count like skills.
 """
 
 import asyncio
@@ -28,6 +30,28 @@ from rainbow_agent.robot import SimRobot
 import yaml
 
 DIM, RED, GREEN, RESET = '\033[2m', '\033[31m', '\033[32m', '\033[0m'
+
+
+class FakeWeb:
+    """rainbow_agent.web.Web with canned answers, for the eval."""
+
+    async def search(self, query):
+        return {'ok': True, 'query': query, 'results': [
+            {'title': 'Search result', 'site': 'example.org',
+             'snippet': f'The answer about {query}: the Argentina national team won the '
+                        'last football World Cup, in 2022.'}],
+            'message': 'answer from these results only, in one or two short sentences'}
+
+    async def weather(self):
+        return {'ok': True, 'place': 'Stockholm',
+                'now': {'sky': 'light rain', 'temperature_c': 4.2, 'feels_like_c': 1.0},
+                'forecast': [{'day': 'today', 'sky': 'light rain', 'min_c': 2, 'max_c': 6,
+                              'chance_of_rain_percent': 80}],
+                'message': 'answer in one or two short sentences'}
+
+    async def song(self, query):
+        return {'ok': True, 'title': f'{query} (official video)',
+                'url': 'https://example.org/song.m4a', 'headers': {}}
 
 
 def value_matches(expected, actual):
@@ -103,7 +127,10 @@ async def run(cfg, llm, cases_path, only=None):
         robot = SimRobot(time_scale=0.0)
         for key, value in (case.get('robot') or {}).items():
             setattr(robot, key, value)      # e.g. face_in_view: Bambu
-        conversation = Conversation(llm, cfg.chat_alias, robot, cfg)
+        conversation = Conversation(
+            llm, cfg.chat_alias, robot, cfg, web=FakeWeb(),
+            on_tool=lambda n, a, _r, calls=robot.calls: n in ('web_search', 'weather')
+            and calls.append((n, a)))
         says = case['say'] if isinstance(case['say'], list) else [case['say']]
         replies = []
         start = time.monotonic()

@@ -63,6 +63,7 @@ class SimRobot:
         self.certainty = 'sure'         # AMCL: sure, roughly, lost (trips need sure)
         self.activity = 'idle'
         self.tracking = ''
+        self.playing = ''               # the song playing (play_music)
         self.faces = {}                 # name -> True; the face in view is 'in_view'
         self.face_in_view = ''          # name the face in front is saved under, '' = unknown
         self.others_in_view = 0         # other people in view (switch_face turns to one)
@@ -154,7 +155,12 @@ class SimRobot:
         if self._move is not None and not self._move.done():
             self._move.cancel()
         self.activity = 'idle'
+        self.playing = ''
         return {'ok': True, 'message': 'stopped'}
+
+    async def _play_music(self, url, title='', headers=None):
+        self.playing = title or url
+        return {'ok': True, 'message': f'playing {self.playing}'}
 
     # Questions
 

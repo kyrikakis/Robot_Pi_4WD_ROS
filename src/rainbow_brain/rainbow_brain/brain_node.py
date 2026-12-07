@@ -31,6 +31,9 @@ Topics:
                       health (ESP messages, Nav2, speech) and the agent's status
                       (from the link), every status_period s and on every change
   /agent/log          rcl_interfaces/Log   the agent's log lines (from the link)
+  /speech/play        std_msgs/String out: play_music's song (JSON {url, title,
+                      headers}: the agent found it on YouTube); the speech node plays
+                      it, pauses it while speaking, and stops it on stop or the wake word
   /lifted             std_msgs/Bool (latched) out: the robot is in someone's hands
   /lidar/wanted       std_msgs/Bool out: a move needs the lidar (lidar_power)
   /power/state        std_msgs/String (latched) in: power_manager's awake/asleep
@@ -387,6 +390,7 @@ class BrainNode(Node):
         # The agent's decision after a reply: go on listening or end the conversation
         self.listen_pub = self.create_publisher(Bool, '/voice/listen', 10)
         self.speech_stop_pub = self.create_publisher(Empty, '/speech/stop', 10)
+        self.play_pub = self.create_publisher(String, '/speech/play', 10)
         # After "stop": the agent's late replies are not spoken (hush), and the next one
         # ends the conversation (end); both until the next wake word
         self.hush_until = 0.0
@@ -2011,8 +2015,17 @@ class LinkHandler:
 
     def skill_stop(self):
         self.node.stop_everything(hush=False)
-        return {'ok': True, 'message': 'stopped everything (moving, my head, talking); the '
-                'conversation is over after your reply'}
+        return {'ok': True, 'message': 'stopped everything (moving, my head, talking, '
+                'music); the conversation is over after your reply'}
+
+    def skill_play_music(self, url, title='', headers=None):
+        """A song the agent found: the speech node plays it until stop or the wake word."""
+        if not str(url).startswith(('https://', 'http://')):
+            return {'ok': False, 'message': 'not a song address'}
+        self.node.play_pub.publish(String(data=json.dumps(
+            {'url': str(url), 'title': str(title),
+             'headers': headers if isinstance(headers, dict) else {}})))
+        return {'ok': True, 'message': f'playing {title or "the song"}'}
 
     def skill_where_am_i(self):
         return self.node.where_am_i()

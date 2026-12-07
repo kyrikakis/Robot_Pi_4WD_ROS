@@ -262,6 +262,7 @@ The head has `look` (see [Head](#head)).
 | `switch_face()` | Two people in view: turn to the other one and get to know them first |
 | `turn(angle)`, `drive(distance)` | Corner cases: Nav2 Spin / DriveOnHeading (forward only) |
 | `say(text)` | espeak |
+| `play_music(url, title, headers)` | Play an audio stream on the speaker (the agent found the song on YouTube with yt-dlp; `/speech/play` to the speech node, ffmpeg to ALSA at `music_volume`): pauses while the robot speaks, stops on stop or the wake word |
 | `set_expression(name)` | Eyes |
 | `set_pose_estimate(x, y, yaw, cov)` | Send AMCL an initial pose |
 

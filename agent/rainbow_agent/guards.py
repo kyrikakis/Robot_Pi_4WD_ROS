@@ -14,6 +14,9 @@
 - wants_other_first: asked which of two people to meet first, they chose the
   other one; the model only talked ("I'll get to know your friend first") and
   never called switch_face.
+- wants_search / wants_weather / wants_music: the internet tools are offered only
+  on the turns that ask for them (nothing said leaves the house otherwise); a
+  yes to the robot's "Shall I search for it?" counts as asking.
 """
 
 import re
@@ -196,3 +199,68 @@ def check_remember_face(name, said, last_reply, last_said, confirmed=()):
         return (f'not saved yet: say the name back ("{name}, did I get that right?") and '
                 'call remember_face only after they say yes')
     return None
+
+
+# The internet, only when asked (rainbow_agent.web). "Rainbow" must never count as rain.
+_SEARCH = re.compile(r"""
+    \b(search|google)\b
+  | \blook\s+(it\s+|that\s+|this\s+)?up\b
+  | \b(find|check)\s+(it\s+|that\s+)?(out\s+)?(online|on\s+the\s+(internet|web))\b
+  | \b(on|in)\s+the\s+(internet|web)\b
+""", re.IGNORECASE | re.VERBOSE)
+_OFFERED_SEARCH = re.compile(r'\b(search|look\s+(it\s+|that\s+)?up|internet|online)\b',
+                             re.IGNORECASE)
+_WEATHER = re.compile(r"""
+    \b(weather|forecast|umbrella|temperature)\b
+  | \b(rain|raining|rainy|snow|snowing|snowy|sunny|windy|stormy|thunder|foggy)\b
+  | \b(hot|cold|warm|chilly|freezing)\b.*\boutside\b
+  | \boutside\b.*\b(hot|cold|warm|chilly|freezing)\b
+  | \b(wear|need)\s+(a\s+)?(coat|jacket|hat|gloves|scarf)\b
+""", re.IGNORECASE | re.VERBOSE)
+# "play <a song>", "put on some music"; not "let's play a game", "play with me"
+_PLAY = re.compile(r"""
+    ^\W*(hey\s+)?(rainbow\W+)?(please\s+)?play\b
+  | \b(can|could|would|will)\s+you\s+(please\s+)?play\b
+  | \b(i\s+want|i'?d\s+like)\s+to\s+(hear|listen)\b
+  | \bput\s+on\b
+  | \blet'?s\s+(play|hear|listen\s+to)\b.*\b(song|music|tune)
+""", re.IGNORECASE | re.VERBOSE)
+_MUSIC = re.compile(r"""
+    \b(song|songs|music|tune|tunes|lullaby|nursery\s+rhymes?|album|playlist)\b
+  | \bplay\b.*\bby\s+\w+
+  | \bplay\b.*\bfrom\s+(frozen|moana|encanto|the\s+movie|the\s+film)\b
+""", re.IGNORECASE | re.VERBOSE)
+_GAME = re.compile(r"""
+    \b(game|games|guess|guessing|hide\s+and\s+seek|pretend|tag|catch|ball|football)\b
+  | \bplay\s+(with|together|outside|again\s+with)\b
+  | \blet'?s\s+play\b
+""", re.IGNORECASE | re.VERBOSE)
+
+
+def wants_search(text, last_reply=''):
+    """They asked to search or look something up, or said yes to the robot's offer."""
+    if _SEARCH.search(text or ''):
+        return True
+    reply = (last_reply or '').rstrip()
+    return reply.endswith('?') and bool(_OFFERED_SEARCH.search(reply)) and said_yes(text)
+
+
+def wants_weather(text):
+    return bool(_WEATHER.search(text or ''))
+
+
+def wants_music(text):
+    """They asked to play a song or music (music words win over game words: "let's
+    play some music")."""
+    text = text or ''
+    if (_PLAY.search(text) or re.search(r'\b(play|hear|listen)\b', text, re.IGNORECASE)) \
+            and _MUSIC.search(text):
+        return True
+    return bool(_PLAY.search(text)) and not _GAME.search(text)
+
+
+def asked_to_play(text):
+    """A clear request to play something ("play baby shark", "put on some music"), not
+    only music talked about ("I like to listen to music"): the model must act on it."""
+    text = text or ''
+    return bool(_PLAY.search(text)) and (bool(_MUSIC.search(text)) or not _GAME.search(text))

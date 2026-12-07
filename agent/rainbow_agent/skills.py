@@ -124,14 +124,44 @@ TOOLS = [
           'they say goodbye, "thanks, that\'s all", "never mind", or their request is done '
           'and you expect nothing more. Do not call it when you asked them something or '
           'they are still chatting or playing with you.'),
+    # The internet (rainbow_agent.web): offered only on the turns that ask for it
+    _tool('web_search',
+          'Search the internet, then answer from its results only, in one or two short '
+          'sentences. They asked you to search or look something up, or said yes to your '
+          'offer: call it. query: the search words, in English.',
+          {'query': _TEXT}, ['query']),
+    _tool('weather',
+          'The weather at home now, and the forecast for today and tomorrow. Call it at once '
+          'for any question about the weather, rain, sun, snow, cold or what to wear outside; '
+          'never guess the weather or offer to search for it.'),
+    _tool('play_music',
+          'Play a song or music from YouTube on your speaker. Call it at once with what '
+          'they asked for, never ask which version: the best match plays. query: the song '
+          'and singer as they said it ("baby shark", "let it go frozen"); for "some music", '
+          'something cheerful for kids. It plays until someone says stop or calls you ("stop '
+          'the music": stop).',
+          {'query': _TEXT}, ['query']),
 ]
 
 # Tools the agent handles itself, never sent to the robot
-LOCAL = {'end_conversation'}
+LOCAL = {'end_conversation', 'web_search', 'weather'}
+# Offered only on the turns the guards allow (guards.wants_search, wants_weather):
+# nothing leaves the house unless asked, and a smaller tool list keeps the model sharp
+ON_REQUEST = {'web_search', 'weather', 'play_music'}
 # Offered only while several people are in view: one more tool made the local model
 # worse at unrelated requests (it drove with an empty battery, ended no goodbye)
 SITUATIONAL = {'switch_face'}
-EVERYDAY_TOOLS = [t for t in TOOLS if t['function']['name'] not in SITUATIONAL]
+EVERYDAY_TOOLS = [t for t in TOOLS if t['function']['name'] not in SITUATIONAL | ON_REQUEST]
+
+
+def tools_for(several_people=False, extra=()):
+    """The tools offered on a turn: the everyday ones, switch_face while several people
+    are in view, and the on-request tools (extra) the guards allowed."""
+    names = {t['function']['name'] for t in EVERYDAY_TOOLS} | set(extra)
+    if several_people:
+        names |= SITUATIONAL
+    return [t for t in TOOLS if t['function']['name'] in names]
+
 
 # The robot's skills (each one a brain skill and a SimRobot handler)
 NAMES = [t['function']['name'] for t in TOOLS if t['function']['name'] not in LOCAL]

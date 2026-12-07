@@ -1,4 +1,4 @@
-"""Text to speech with espeak-ng.
+"""Text to speech with espeak-ng, and music (songs the agent found on YouTube).
 
 Interfaces:
   ~/say              rainbow_interfaces/srv/Say   returns once spoken
@@ -9,9 +9,19 @@ Interfaces:
   /speech/question   std_msgs/Empty               what was just said was a question:
                                                   the voice node listens for the answer
   /speech/stop       std_msgs/Empty               stop talking now ("stop" stops everything);
-                                                  says already waiting are dropped too
+                                                  says already waiting are dropped too;
+                                                  stops the music too
+  /speech/play       std_msgs/String              play a song: JSON {url, title, headers}
+                                                  (an audio stream; ffmpeg plays it on the
+                                                  same speaker, at music_volume)
+  /speech/music      std_msgs/String (latched)    the song playing, '' when none
+
+One speaker: while speaking, the music pauses and then goes on where it was. The
+wake word stops it (the microphone must hear the person, not the song), and so
+does "stop".
 """
 
+import json
 import subprocess
 import threading
 import time
@@ -34,13 +44,22 @@ class SpeechNode(Node):
         self.word_gap = self.declare_parameter('word_gap', 0.9).value
         self.device = self.declare_parameter('audio_device', 'plughw:2,0').value
         self.amplitude = self.declare_parameter('amplitude', 40).value
+        self.music_volume = self.declare_parameter('music_volume', 0.3).value
 
         self.lock = threading.Lock()
         self.process = None         # the espeak-ng speaking now
+        self.speaking = False       # in speak(): the speaker is taken
         self.stopped_at = -1e9
+        self.music = None           # the song: {url, title, headers, offset (s)}
+        self.music_process = None   # the ffmpeg playing it now (None: paused or none)
+        self.music_started = 0.0    # monotonic time ffmpeg started, at music['offset']
         # Its own thread: a stop must arrive while a say is speaking
-        self.create_subscription(Empty, '/speech/stop', self.on_stop, 10,
-                                 callback_group=MutuallyExclusiveCallbackGroup())
+        side = MutuallyExclusiveCallbackGroup()
+        self.create_subscription(Empty, '/speech/stop', self.on_stop, 10, callback_group=side)
+        self.create_subscription(String, '/speech/play', self.on_play, 10, callback_group=side)
+        self.create_subscription(Empty, '/voice/wake',
+                                 lambda _m: self.stop_music('wake word'), 10,
+                                 callback_group=side)
         self.create_subscription(String, '/speech/speak', lambda m: self.speak(m.data), 10)
         self.create_subscription(UInt16, '/speech/amplitude', self.on_amplitude, 10)
         self.create_service(Say, '~/say', self.on_say)
@@ -49,6 +68,10 @@ class SpeechNode(Node):
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.speaking_pub.publish(Bool(data=False))
         self.question_pub = self.create_publisher(Empty, '/speech/question', 10)
+        self.music_pub = self.create_publisher(
+            String, '/speech/music',
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.music_pub.publish(String(data=''))
 
     def speak(self, text):
         """Speak text; returns an error message, or '' on success."""
@@ -58,6 +81,9 @@ class SpeechNode(Node):
                '-g', str(self.word_gap), '-d', self.device,
                '-a', str(self.amplitude), text]
         self.speaking_pub.publish(Bool(data=True))
+        with self.lock:
+            self.speaking = True
+        self.pause_music()
         stopped = False
         try:
             with self.lock:
@@ -79,6 +105,8 @@ class SpeechNode(Node):
         finally:
             with self.lock:
                 self.process = None
+                self.speaking = False
+            self.resume_music()
             self.speaking_pub.publish(Bool(data=False))
             if text.rstrip().endswith('?') and not stopped:
                 self.question_pub.publish(Empty())
@@ -89,6 +117,98 @@ class SpeechNode(Node):
             if self.process is not None and self.process.poll() is None:
                 self.process.terminate()
                 self.get_logger().info('stopped talking')
+        self.stop_music('stop')
+
+    # Music
+
+    def on_play(self, msg):
+        try:
+            song = json.loads(msg.data)
+            url = str(song['url'])
+        except (ValueError, KeyError, TypeError):
+            self.get_logger().error('play: not a JSON song with a url')
+            return
+        self.stop_music('a new song')
+        headers = song.get('headers') if isinstance(song.get('headers'), dict) else {}
+        title = str(song.get('title') or '')
+        with self.lock:
+            self.music = {'url': url, 'title': title, 'headers': headers, 'offset': 0.0}
+            speaking = self.speaking
+        self.music_pub.publish(String(data=title))
+        self.get_logger().info(f'playing: {title or url}')
+        if not speaking:            # else it starts once the speaking is over
+            self.resume_music()
+
+    def music_command(self, music):
+        cmd = ['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error',
+               '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5']
+        if music['headers']:
+            cmd += ['-headers', ''.join(f'{k}: {v}\r\n' for k, v in music['headers'].items())]
+        if music['offset'] > 0.5:
+            cmd += ['-ss', f"{music['offset']:.1f}"]
+        return cmd + ['-i', music['url'], '-vn', '-af', f'volume={float(self.music_volume)}',
+                      '-f', 'alsa', self.device]
+
+    def resume_music(self):
+        """Start (or go on with) the song, if there is one and it is not playing."""
+        with self.lock:
+            if self.music is None or self.music_process is not None or self.speaking:
+                return
+            try:
+                process = subprocess.Popen(self.music_command(self.music),
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            except OSError as e:
+                self.get_logger().error(f'ffmpeg failed: {e}')
+                self.music = None
+                process = None
+            self.music_process = process
+            self.music_started = time.monotonic()
+        if process is None:
+            self.music_pub.publish(String(data=''))
+            return
+        threading.Thread(target=self.watch_music, args=(process,), daemon=True).start()
+
+    def watch_music(self, process):
+        """The song ended by itself (or failed): forget it."""
+        _, stderr = process.communicate()
+        with self.lock:
+            if self.music_process is not process:
+                return              # paused or stopped by us
+            self.music_process = None
+            self.music = None
+        if process.returncode:
+            self.get_logger().error(f'music failed: ffmpeg exit {process.returncode} '
+                                    f'{stderr.decode(errors="replace").strip()[-300:]}')
+        else:
+            self.get_logger().info('the song is over')
+        self.music_pub.publish(String(data=''))
+
+    def _halt_music(self):
+        """Stop ffmpeg (lock held); the song stays, with where it was."""
+        process, self.music_process = self.music_process, None
+        if process is None:
+            return
+        if self.music is not None:
+            self.music['offset'] += time.monotonic() - self.music_started
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+    def pause_music(self):
+        with self.lock:
+            self._halt_music()
+
+    def stop_music(self, why):
+        with self.lock:
+            had = self.music is not None
+            self._halt_music()
+            self.music = None
+        if had:
+            self.get_logger().info(f'music stopped ({why})')
+            self.music_pub.publish(String(data=''))
 
     def on_amplitude(self, msg):
         self.amplitude = msg.data
@@ -111,5 +231,6 @@ def main(args=None):
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:
+        node.stop_music('shutting down')
         node.destroy_node()
         rclpy.try_shutdown()

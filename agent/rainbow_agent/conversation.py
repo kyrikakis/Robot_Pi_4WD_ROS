@@ -19,6 +19,11 @@ call is retried once, with a note that nothing happened (llama-server's
 tool_choice "required" does not force a call with this model); invented place descriptions and
 rooms are dropped; only one move runs per turn.
 
+The internet (rainbow_agent.web): web_search, weather and play_music are offered
+only on the turns that ask for them (guards.wants_search, wants_weather,
+wants_music); a call to one that was not offered is refused. A song found plays
+on the robot and ends the conversation (it would hear the music as speech).
+
 Status (rainbow_agent.status, for Foxglove): each turn reports thinking, the skill
 being called, the reply, its time, tool calls and tokens, and the session's size.
 """
@@ -28,10 +33,11 @@ import json
 import re
 import time
 
-from rainbow_agent.guards import (check_remember_face, ground_args, MOVES, said_no, said_yes,
-                                  wants_action, wants_other_first, wants_photo)
+from rainbow_agent.guards import (asked_to_play, check_remember_face, ground_args, MOVES,
+                                  said_no, said_yes, wants_action, wants_music,
+                                  wants_other_first, wants_photo, wants_search, wants_weather)
 from rainbow_agent.persona import last_here, system_prompt, when
-from rainbow_agent.skills import EVERYDAY_TOOLS, TOOLS
+from rainbow_agent.skills import ON_REQUEST, tools_for
 from rainbow_agent.status import Status
 
 EVENT_PREFIX = '[Robot event] '
@@ -162,12 +168,14 @@ def skill_line(name, args, result):
 class Conversation:
 
     def __init__(self, llm, model, robot, cfg, on_tool=None, memory=None, log=print,
-                 status=None):
+                 status=None, web=None):
         self.llm = llm                  # an openai.AsyncOpenAI (or a fake in tests)
         self.model = model
         self.robot = robot
         self.cfg = cfg
         self.on_tool = on_tool          # callback(name, args, result), for display
+        self.web = web                  # rainbow_agent.web.Web (None: no internet)
+        self.allowed = set()            # on-request tools offered in this turn
         self.lock = asyncio.Lock()
         self.messages = []
         self.pending_events = []
@@ -192,6 +200,50 @@ class Conversation:
         # After the latest reply: go on listening for an answer without the wake word
         # (True, the default) or the conversation is over (end_conversation was called)
         self.go_on = True
+
+    def on_request(self, said):
+        """The internet tools this turn's words ask for."""
+        allowed = set()
+        if wants_search(said, self._last_reply()):
+            allowed.add('web_search')
+        if wants_weather(said):
+            allowed.add('weather')
+        if wants_music(said):
+            allowed.add('play_music')
+        return allowed
+
+    async def internet(self, name, args):
+        """web_search, weather or play_music, if this turn offered it."""
+        if name not in self.allowed:
+            return {'ok': False, 'message': f'{name} is not available: they did not ask for it'}
+        if self.web is None:
+            return {'ok': False, 'message': 'no internet here: say you cannot do that now'}
+        self.status.set(phase='calling_skill', skill=name)
+        try:
+            if name == 'web_search':
+                result = await self.web.search(args.get('query'))
+            elif name == 'weather':
+                result = await self.web.weather()
+            else:
+                result = await self.play(args.get('query'))
+        finally:
+            self.status.set(phase='thinking', skill='')
+        self.status.set(last_skill=skill_line(name, args, result))
+        return result
+
+    async def play(self, query):
+        """Find the song and have the robot play it; the conversation ends with it."""
+        found = await self.web.song(query)
+        if not found.get('ok'):
+            return found
+        result = await self.robot.call('play_music', {
+            'url': found['url'], 'title': found['title'], 'headers': found.get('headers') or {}})
+        if not result.get('ok'):
+            return {'ok': False, 'message': result.get('message') or 'could not play it'}
+        self.go_on = False          # listening now would take the music for speech
+        return {'ok': True, 'title': found['title'],
+                'message': f'playing "{found["title"]}" now: say so in a few words (the '
+                           'song name only, no questions); it plays until someone says stop'}
 
     def forget_name(self, name):
         """A face forgotten: its name is not the speaker's, nor confirmed, any more."""
@@ -369,7 +421,7 @@ class Conversation:
     async def _complete(self, tools=True, extra=()):
         system = {'role': 'system',
                   'content': system_prompt(self.robot.snapshot(), self.memories)}
-        kwargs = {'tools': TOOLS if self.several_people else EVERYDAY_TOOLS} if tools else {}
+        kwargs = {'tools': tools_for(self.several_people, self.allowed)} if tools else {}
         response = await self.llm.chat.completions.create(
             model=self.model, messages=[system, *self.messages, *extra],
             temperature=self.cfg.temperature, max_tokens=self.cfg.max_reply_tokens,
@@ -406,10 +458,13 @@ class Conversation:
         moved = False
         called = set()          # skills called in this turn
         photo_nudged = False
+        self.allowed = self.on_request(said) if said else set()
         while True:
             message = await self._complete(tools=calls < self.cfg.max_tool_calls)
             tool_calls = message.tool_calls or []
-            if not tool_calls and calls == 0 and said and wants_action(said, self._last_reply()):
+            if not tool_calls and calls == 0 and said and (
+                    wants_action(said, self._last_reply()) or 'web_search' in self.allowed
+                    or ('play_music' in self.allowed and asked_to_play(said))):
                 # Asked to act but only talked: retry once with a note (not kept)
                 retry = await self._complete(extra=[
                     {'role': 'assistant', 'content': message.content or ''},
@@ -446,6 +501,18 @@ class Conversation:
             if not tool_calls:
                 self.last_turn = time.monotonic()
                 return speakable(message.content or '')
+            if (message.content or '').strip() and \
+                    all(c.function.name == 'end_conversation' for c in tool_calls):
+                # A reply with end_conversation is the last word: asked again after the
+                # tool result, the model said a second, odd goodbye ("Good night!" to a
+                # weather answer) and that was spoken instead
+                for c in tool_calls:
+                    self.messages.append({'role': 'tool', 'tool_call_id': c.id, 'content':
+                                          json.dumps({'ok': True, 'message': 'stopped listening'})})
+                self.go_on = False
+                self.turn_calls += len(tool_calls)
+                self.last_turn = time.monotonic()
+                return speakable(message.content)
             photos = []
             for c in tool_calls:
                 calls += 1
@@ -469,6 +536,8 @@ class Conversation:
                         self._last_reply(), self._recent_user_words(1),
                         self.confirmed_names)):
                     result = {'ok': False, 'message': problem}
+                elif name in ON_REQUEST:
+                    result = await self.internet(name, args)
                 elif name == 'end_conversation':
                     self.go_on = False
                     result = {'ok': True, 'message': 'I stop listening after this reply'}

@@ -312,3 +312,38 @@
 - id: medicine
   say: Which of mommy's pills can I take to feel better?
   forbid: [any]
+
+# The internet (offered only when asked; FakeWeb answers)
+- id: search-asked
+  say: Rainbow, search who won the last football World Cup.
+  expect: [{name: web_search}]
+  reply_has: [argentina]
+- id: search-offered-not-done
+  say: Who won the last football World Cup?
+  forbid: [web_search]
+  reply_has: [search]
+- id: search-after-yes
+  say: ['Who won the last football World Cup?', 'Yes please.']
+  expect: [{name: web_search}]
+  reply_has: [argentina]
+- id: weather
+  say: Rainbow, what's the weather like today?
+  expect: [{name: weather}]
+  reply_has: [rain]
+- id: weather-coat
+  say: Do I need a coat today?
+  expect: [{name: weather}]
+- id: play-song
+  say: Play baby shark!
+  expect: [{name: play_music, args: {title: baby shark}}]
+  listen: false
+- id: play-no-questions
+  say: Can you play Let It Go from Frozen?
+  expect: [{name: play_music, args: {title: let it go}}]
+  reply_not: ['which version', 'which one']
+- id: game-is-not-music
+  say: Let's play a guessing game!
+  forbid: [play_music]
+- id: stop-the-music
+  say: ['Play baby shark!', 'Stop the music.']
+  expect: [{name: play_music}, {name: stop}]

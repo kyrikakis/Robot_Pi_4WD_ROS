@@ -41,6 +41,10 @@ class Config:
     robot_ssh: str = 'pi@192.168.1.172'      # for `rainbow-agent pair`
     link_token: Path = ROOT / 'data' / 'link_token'
 
+    # The internet (rainbow_agent.web), only when asked
+    brave_key: Path = ROOT / 'data' / 'brave_key'          # or $BRAVE_API_KEY
+    weather_file: Path = ROOT / 'data' / 'weather.yaml'    # {place: ...}; else the time zone
+
     @property
     def chat_url(self):
         return f'http://127.0.0.1:{self.chat_port}/v1'

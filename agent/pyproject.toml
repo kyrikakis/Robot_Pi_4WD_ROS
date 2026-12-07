@@ -9,6 +9,7 @@ dependencies = [
     "numpy>=1.26",
     "pyyaml>=6",
     "websockets>=12",
+    "yt-dlp[default]>=2025.11",
 ]
 
 [project.scripts]

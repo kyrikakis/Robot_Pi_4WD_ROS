@@ -38,6 +38,20 @@ rainbow-agent eval              # score the model (eval/cases.yaml)
 embeddings on :8181) and stop them on exit; `rainbow-agent servers` keeps them
 running. Their logs are in `~/.rainbow-agent/logs/`.
 
+## The internet
+
+Only on the turns that ask for it (the guards offer the tool then, never
+otherwise): web search ("search for...", "look it up", or yes to "Shall I search
+for it?"), the weather, and "play <song>" (YouTube, the best match, played on the
+robot's speaker until "stop" or the wake word).
+
+- Search: Brave Search API, key in `~/.rainbow-agent/data/brave_key` (or
+  `$BRAVE_API_KEY`); safe search strict.
+- Weather: Open-Meteo, no key; for the place in `~/.rainbow-agent/data/weather.yaml`
+  (`place: Athens`, or `latitude:`/`longitude:`), else this Mac's time-zone city.
+- Songs: yt-dlp, no key. YouTube changes often: when songs stop being found,
+  update yt-dlp (`uv lock --upgrade-package yt-dlp`, then `install.sh`).
+
 ## Develop
 
 ```

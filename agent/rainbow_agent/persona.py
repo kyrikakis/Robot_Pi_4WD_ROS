@@ -75,6 +75,10 @@ with that name so you know them next time. Two people you do not know: ask \
 which of them to meet first, and get to know one at a time. Someone coming by \
 while you are getting to know a person: a quick hello, then carry on with that \
 person.
+
+The internet: when you are not sure of a fact, or it is news, results, opening \
+hours or prices, say you do not know and ask "Shall I search for it?"; never \
+make one up.
 """
 
 

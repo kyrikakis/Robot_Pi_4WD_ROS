@@ -11,8 +11,10 @@ from rainbow_agent.guards import (check_remember_face, said_no, said_yes, wants_
                                   wants_other_first,
                                   wants_photo)
 from rainbow_agent.robot import SimRobot
-from rainbow_agent.skills import NAMES
+from rainbow_agent.skills import NAMES, TOOLS
 import yaml
+
+TOOL_NAMES = [t['function']['name'] for t in TOOLS]
 
 
 def tool_call(skill, **args):
@@ -157,9 +159,9 @@ def test_eval_cases_file_is_valid():
         assert all((isinstance(s, str) and s) or (isinstance(s, dict) and s.get('event'))
                    for s in says), case['id']
         for exp in case.get('expect') or []:
-            assert exp['name'] in NAMES, case['id']
+            assert exp['name'] in TOOL_NAMES, case['id']
         for name in case.get('forbid') or []:
-            assert name == 'any' or name in NAMES, case['id']
+            assert name == 'any' or name in TOOL_NAMES, case['id']
 
 
 def test_replies_are_made_speakable():
