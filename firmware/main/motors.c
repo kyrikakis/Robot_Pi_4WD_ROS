@@ -4,7 +4,8 @@
 // sees the same robot: 25 kHz PWM with a 400-tick period, a 200-tick dead zone
 // added to any non-zero output, and an incremental PID on encoder counts per 10 ms.
 // Wheel speeds come from kinematics.c: skid-steer (v -/+ w * half_track, as stock)
-// or mecanum (CONFIG_RAINBOW_MECANUM).
+// or mecanum, switched live by the kinematics parameter (0 skid-steer, the default;
+// 1 mecanum, for teleop).
 //
 // Differences: a wheel whose target is zero brakes and its PID resets (the stock
 // PID hunted around zero through the dead zone), the motors stop when cmd_vel is
@@ -118,6 +119,8 @@ static const motor_cfg_info_t CFG_INFO[MOTOR_NUM_CFG] = {
     [MCFG_WHEEL_ORDER] = {"wheel_order", 1234, 4321},
     [MCFG_MECANUM_ROLLERS] = {"mecanum_rollers", 1111, 2222},
     [MCFG_MECANUM_HALF_WHEELBASE_MM] = {"mecanum_half_wheelbase_mm", 20, 200},
+    [MCFG_KINEMATICS] = {"kinematics", 0, 1},
+    [MCFG_HALF_TRACK_MM] = {"half_track_mm", 50, 300},
 };
 
 float motors_metres_per_count(void) { return s_m_per_count; }
@@ -161,6 +164,8 @@ static void apply_cfg(void)
         code /= 10;
     }
     s_kin.a = s_cfg[MCFG_MECANUM_HALF_WHEELBASE_MM] / 1000.0f;
+    s_kin.half_track = s_cfg[MCFG_HALF_TRACK_MM] / 1000.0f;
+    s_kin.mecanum = s_cfg[MCFG_KINEMATICS] == 1;
     kin_update(&s_kin);
     s_max_speed = s_cfg[MCFG_MAX_WHEEL_SPEED_MM_S] / 1000.0f;
 }
@@ -176,7 +181,9 @@ bool motors_set_cfg(motor_cfg_t c, int value)
             if (v % 10 != 1 && v % 10 != 2) return false;
         }
     }
-    if (c == MCFG_WHEEL_ORDER) motors_stop();  // targets were for the old order
+    if ((c == MCFG_WHEEL_ORDER || c == MCFG_KINEMATICS) && value != s_cfg[c]) {
+        motors_stop();  // the targets were for the old order / kinematics
+    }
     s_cfg[c] = value;  // aligned int: atomic; the motor task reads the guards each period
     apply_cfg();
     return true;
@@ -629,9 +636,11 @@ void motors_init(void)
     s_cfg[MCFG_MECANUM_ROLLERS] = CONFIG_RAINBOW_MECANUM_ROLLERS;
     s_cfg[MCFG_MECANUM_HALF_WHEELBASE_MM] = CONFIG_RAINBOW_MECANUM_HALF_WHEELBASE_MM;
 #ifdef CONFIG_RAINBOW_MECANUM
-    s_kin.mecanum = true;
+    s_cfg[MCFG_KINEMATICS] = 1;
+#else
+    s_cfg[MCFG_KINEMATICS] = 0;
 #endif
-    s_kin.half_track = CONFIG_RAINBOW_HALF_TRACK_MM / 1000.0f;
+    s_cfg[MCFG_HALF_TRACK_MM] = CONFIG_RAINBOW_HALF_TRACK_MM;
     apply_cfg();
     for (int i = 0; i < RAINBOW_NUM_WHEELS; i++) {
         pcnt_init_one(i);

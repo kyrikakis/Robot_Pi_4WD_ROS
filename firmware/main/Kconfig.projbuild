@@ -9,17 +9,19 @@ menu "Rainbow firmware"
         default 20
 
     config RAINBOW_MECANUM
-        bool "Mecanum wheels (sideways motion from cmd_vel linear.y)"
-        default y
+        bool "Boot in mecanum kinematics (sideways motion from cmd_vel linear.y)"
+        default n
         help
-            The 60 mm mecanum wheels (2026-12-03). Off: skid-steer, linear.y
-            ignored (the 65 mm and 45 mm rubber wheels). Set the circumference too.
+            Only the boot value of the live kinematics parameter (0 skid-steer,
+            1 mecanum). Skid-steer since 2026-12-07 (the owner's call: Nav2 drives
+            skid-steer; mecanum for teleop, from the phone page).
 
     config RAINBOW_WHEEL_CIRCUMFERENCE_UM
         int "Wheel circumference in micrometres"
-        default 188496
+        default 179000
         help
-            The 60 mm mecanum wheels (pi x 60 mm). The 65 mm rubber wheels
+            The 60 mm mecanum wheels: 179 mm effective on the rugs (lidar scan
+            matching, 2026-12-07; pi x 60 mm = 188.5 over-reported ~5 %). The 65 mm rubber wheels
             (2026-11-27) were 204200; the stock firmware used 150800 (a 48 mm
             wheel) with the old 45 mm wheels.
 
@@ -29,14 +31,15 @@ menu "Rainbow firmware"
 
     config RAINBOW_HALF_TRACK_MM
         int "Effective half track for skid-steer kinematics, in mm"
-        default 115
+        default 165
         help
-            Skid-steer only. The stock firmware's ROBOT_APB: wheel speed =
-            v -/+ w * this.
+            Skid-steer: wheel speed = v -/+ w * this. 165 on the mecanum wheels
+            (2026-12-07, turns at the commanded rate on the rugs; geometric ~61,
+            the stock firmware's ROBOT_APB 115). Live: half_track_mm.
 
     config RAINBOW_MECANUM_K_MM
         int "Mecanum: half wheelbase + half track, in mm"
-        default 126
+        default 165
         help
             Mecanum only: wheel speed = vx -/+ vy -/+ w * this. Half wheelbase
             65 mm (axles 13 cm apart, measured) + half track 61 mm (15 cm outer

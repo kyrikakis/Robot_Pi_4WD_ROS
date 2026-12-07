@@ -36,6 +36,10 @@ esp_config:
     # odometry angles within ~1-10 %. ~8 mm is lost at each change of direction.
     # Re-check both on a hard floor: they serve the floor it mostly drives on.
     wheel_circumference_um: 179000
+    # Kinematics: 0 skid-steer (Nav2, the default), 1 mecanum (the phone page's
+    # strafe toggle, through /esp/kinematics_request; back to this when it lapses).
+    kinematics: 0
+    half_track_mm: 165
     mecanum_k_mm: 165
     mecanum_half_wheelbase_mm: 65
     mecanum_rollers: 1221

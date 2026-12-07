@@ -39,7 +39,9 @@ bno055:
     placement_axis_remap: "P2"
     acc_factor: 100.0
     mag_factor: 16000000.0
-    gyr_factor: 900.0
+    # LSB per rad/s. The datasheet's 900 over-read rotation by 3.5 % (two turns
+    # against lidar scan matching, 2026-12-07): 900 x 1.035.
+    gyr_factor: 931.5
     grav_factor: 100.0
     set_offsets: true # set to true to use offsets below
     offset_acc: [0x0012, 0x0030, 0xFFDB]

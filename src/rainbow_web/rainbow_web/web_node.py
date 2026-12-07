@@ -36,6 +36,11 @@ While the map is wanted, the page also gets the state of Nav2's current goal
       velocity watchdog's input, like Foxglove's Teleop panel; past Nav2's
       collision monitor). The watchdog stops the robot 0.2 s after the last one,
       so a dropped connection stops it.
+  {"t": "kinematics", "mecanum": bool}   the page's strafe toggle: while any page
+      has it on, /esp/kinematics_request 1 (mecanum) is renewed every second
+      (esp_config switches the ESP and falls back to skid-steer 5 s after the
+      last one, so a closed page leaves the robot skid-steer); 0 when the last
+      page turns it off or closes
   {"t": "head", "x": -1..1 (right), "y": -1..1 (up)}   on /head/jog
   {"t": "call", "id": n, "op": "...", "args": {...}}    answered with a "result"
 Sleep (power_manager, rainbow_drivers): every command (drive, head, call, the
@@ -90,7 +95,7 @@ from rclpy.qos import (DurabilityPolicy, qos_profile_sensor_data, QoSProfile,
                        ReliabilityPolicy)
 from rclpy.time import Time
 from sensor_msgs.msg import CompressedImage, LaserScan, PointCloud2, Temperature
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, String, UInt8
 from std_srvs.srv import Empty, SetBool, Trigger
 import tf2_ros
 from visualization_msgs.msg import MarkerArray
@@ -135,6 +140,7 @@ class Client:
         self.video = deque()        # h264: access units waiting to be sent
         self.video_task = None
         self.driving = False
+        self.mecanum = False   # the page's strafe toggle
         self.last_drive = 0.0
 
 
@@ -176,6 +182,9 @@ class WebNode(Node):
         self.base_frame = 'base_footprint'
 
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel_stamped', 10)
+        self.kinematics_pub = self.create_publisher(UInt8, '/esp/kinematics_request', 10)
+        self.want_mecanum = False
+        self.create_timer(1.0, self.renew_kinematics)
         self.jog_pub = self.create_publisher(Twist, '/head/jog', 10)
         self.goal_pub = self.create_publisher(PoseStamped, '/goal_pose', 10)
         self.pose_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
@@ -538,6 +547,16 @@ class WebNode(Node):
         msg.angular.z = angular
         self.cmd_pub.publish(msg)
 
+    def set_mecanum(self, on):
+        """Ask esp_config for mecanum (renewed every second) or skid-steer."""
+        if on != self.want_mecanum:
+            self.want_mecanum = on
+            self.kinematics_pub.publish(UInt8(data=1 if on else 0))
+
+    def renew_kinematics(self):
+        if self.want_mecanum:
+            self.kinematics_pub.publish(UInt8(data=1))
+
     def jog(self, x, y):
         msg = Twist()
         msg.angular.z = -grids.clamp(float(x), -1.0, 1.0) * self.max_head_rate
@@ -641,6 +660,7 @@ class Server:
             if page.driving:
                 self.node.drive(0.0, 0.0, 0.0)
             self.update_wanted()
+            self.node.set_mecanum(any(p.mecanum for p in self.pages))
 
     def update_wanted(self):
         groups = set()
@@ -666,6 +686,9 @@ class Server:
             if page.driving:
                 self.node.interaction('drive')
             self.node.drive(x, z, float(msg.get('speed', 1.0)), y)
+        elif kind == 'kinematics':
+            page.mecanum = bool(msg.get('mecanum'))
+            self.node.set_mecanum(any(p.mecanum for p in self.pages))
         elif kind == 'head':
             self.node.interaction('head')
             self.node.jog(msg.get('x', 0.0), msg.get('y', 0.0))

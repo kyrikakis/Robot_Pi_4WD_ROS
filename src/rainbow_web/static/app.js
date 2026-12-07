@@ -55,6 +55,7 @@ function connect() {
     $('#conn').classList.add('ok');
     $('#offline').classList.add('hidden');
     sendWant(true);
+    if (state.strafe) send({ t: 'kinematics', mecanum: true });  // the robot forgot the closed page's
   };
   ws.onclose = () => {
     state.connected = false;
@@ -1594,11 +1595,13 @@ function setup() {
     const steps = [30, 60, 100];
     setSpeed(steps[(steps.indexOf(state.speed) + 1) % steps.length] || 60);
   });
-  // strafe (mecanum): the drive stick's left/right moves sideways instead of turning
+  // strafe (mecanum): the drive stick's left/right moves sideways instead of turning,
+  // and the ESP drives mecanum kinematics meanwhile (skid-steer otherwise, as Nav2)
   $('#strafe').addEventListener('click', () => {
     sticks.forEach((s) => s.release());
     state.strafe = !state.strafe;
     $('#strafe').classList.toggle('on', state.strafe);
+    send({ t: 'kinematics', mecanum: state.strafe });  // the ESP switches; skid-steer again when off
   });
 
   $$('#quality button').forEach((b) => {

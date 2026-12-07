@@ -55,10 +55,11 @@ def generate_launch_description():
         ),
 
         # 20 Hz so commands reach the ESP as often as Nav2's controller sends them.
-        # Mecanum wheels (2026-12-03): angular_gain 1.0 and min_inner_ratio 0 (off)
-        # until measured. The rubber wheels' values were angular_gain 1.1 (65 mm
-        # wheels, spins turned at ~90% of the command: skid-steer slip) and
-        # min_inner_ratio 0.15 (tight arcs pivot and scrub; mecanum wheels do not)
+        # Mecanum wheels driven skid-steer (2026-12-07): angular_gain 1.0 (the ESP's
+        # half_track_mm 165 turns at 1.00-1.08 of the command on the rugs) and
+        # min_inner_ratio 0 (arcs down to an inner wheel near 0 measured fine: no
+        # scrub, low motor load). The rubber wheels' values were angular_gain 1.1 and
+        # min_inner_ratio 0.15 (tight arcs pivoted and scrubbed).
         Node(package='rainbow_drivers', executable='cmd_vel_watchdog',
              parameters=[{'rate': 20.0, 'angular_gain': 1.0, 'min_inner_ratio': 0.0}]),
         Node(package='rainbow_drivers', executable='eyes', respawn=True, respawn_delay=2.0),

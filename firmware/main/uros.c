@@ -127,13 +127,7 @@ static void init_messages(void)
     s_odom.pose.pose.orientation.w = 1.0;
     s_odom.pose.covariance[0] = s_odom.pose.covariance[7] = s_odom.pose.covariance[35] = 0.001;
     s_odom.twist.covariance[0] = s_odom.twist.covariance[35] = 0.0001;
-    // Sideways: mecanum rollers slip more than the wheels roll (unmeasured guess,
-    // 10x forward); skid-steer reports vy = 0, which stays near-certain.
-#ifdef CONFIG_RAINBOW_MECANUM
-    s_odom.twist.covariance[7] = 0.001;
-#else
-    s_odom.twist.covariance[7] = 0.0001;
-#endif
+    // Sideways (index 7): set per message from the kinematics (on_odom_timer).
 
     s_wheels.data.data = s_wheels_data;
     s_wheels.data.size = s_wheels.data.capacity = WHEELS_FIELDS;
@@ -167,7 +161,7 @@ static void init_messages(void)
 static void on_cmd_vel(const void *msg)
 {
     const geometry_msgs__msg__Twist *t = msg;
-    motors_command((float)t->linear.x, (float)t->linear.y, (float)t->angular.z);  // vy: mecanum only
+    motors_command((float)t->linear.x, (float)t->linear.y, (float)t->angular.z);  // vy: kinematics 1 only
 }
 
 static void on_servo_s1(const void *msg) { servos_set(SERVO_S1, ((const std_msgs__msg__Int32 *)msg)->data); }
@@ -277,6 +271,9 @@ static void on_odom_timer(rcl_timer_t *timer, int64_t last_call)
     s_odom.pose.pose.orientation.w = cos(s_heading / 2);
     s_odom.twist.twist.linear.x = ds / dt;
     s_odom.twist.twist.linear.y = dy / dt;
+    // Sideways: skid-steer reports 0, near-certain (a non-holonomic constraint for the
+    // EKF); mecanum's sideways speed is less sure (rollers slip; a guess, 10x forward).
+    s_odom.twist.covariance[7] = motors_kinematics()->mecanum ? 0.001 : 0.0001;
     s_odom.twist.twist.angular.z = dth / dt;
     stamp(&s_odom.header.stamp);
     SOFT(rcl_publish(&s_pub_odom, &s_odom, NULL));
