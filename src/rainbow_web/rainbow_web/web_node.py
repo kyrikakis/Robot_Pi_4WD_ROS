@@ -20,6 +20,9 @@ While the map is wanted, the page also gets the state of Nav2's current goal
   {"t": "goal", "state": "active", "remaining": m, "eta": s, "recoveries": n}
   {"t": "goal", "state": "succeeded" | "aborted" | "canceled"}   at the end
   {"t": "goal", "state": "idle"}   no longer followed (no page shows the map)
+  {"t": "speeds", "max_linear", "min_linear", "nav", "nav_min", "nav_max"}  m/s: the
+      teleop slider's range and Nav2's top speed (call nav_speed {value} sets it;
+      kept in <data_dir>/web_settings.json and set again after a Nav2 restart)
       quality: where the browser can play H.264 (WebCodecs on HTTPS or localhost,
       else Media Source Extensions), the page's "Fast" is h264: the camera
       re-encoded by an ffmpeg process to H.264 at h264_width px (~1.6 Mbit/s, ~21%
@@ -31,7 +34,8 @@ While the map is wanted, the page also gets the state of Nav2's current goal
       audio: the page's Listen button is on: the robot's microphone, read from the
       voice node's audio tap (a Unix socket, audio_tap) only while some page
       listens, sent as G.711 mu-law (16 kHz mono, 128 kbit/s; no encoder process)
-  {"t": "drive", "x": -1..1 (forward), "z": -1..1 (turn left), "speed": 0..1}
+  {"t": "drive", "x": -1..1 (forward), "z": -1..1 (turn left), "top": m/s}
+      top: the page's top speed (its slider, up to max_linear); or "speed": 0..1
       sent at ~20 Hz while the stick is held. Published on cmd_vel_stamped (the
       velocity watchdog's input, like Foxglove's Teleop panel; past Nav2's
       collision monitor). The watchdog stops the robot 0.2 s after the last one,
@@ -85,7 +89,8 @@ from rainbow_interfaces.msg import BrainStatus, TrackerStatus
 from rainbow_interfaces.srv import (DeletePlace, ListPlaces, SavePlace, Say,
                                     SetExpression, SetHeadPose, Track)
 from rainbow_web import grids, system
-from rcl_interfaces.msg import Log
+from rcl_interfaces.msg import Log, Parameter, ParameterType, ParameterValue
+from rcl_interfaces.srv import GetParameters, SetParameters
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
@@ -157,6 +162,13 @@ class WebNode(Node):
         self.max_lateral = param('max_lateral', 0.15).value
         self.max_angular = param('max_angular', 1.8).value
         self.max_head_rate = param('max_head_rate', 1.2).value
+        # Speed sliders (m/s): teleop from min_linear up to max_linear; Nav2's top speed
+        # (the controller's FollowPath.v_linear_max and the velocity smoother's
+        # max_velocity) from nav_speed_min to nav_speed_max, kept in data_dir
+        self.min_linear = param('min_linear', 0.10).value
+        self.nav_speed_min = param('nav_speed_min', 0.10).value
+        self.nav_speed_max = param('nav_speed_max', 0.60).value
+        self.data_dir = param('data_dir', '/data/rainbow').value
         self.low_width = param('low_width', 640).value
         self.h264_width = param('h264_width', 640).value
         self.audio_tap = param('audio_tap', '/tmp/rainbow_audio.sock').value
@@ -206,6 +218,12 @@ class WebNode(Node):
             'places': self.create_client(ListPlaces, '/places/list'),
             'place_save': self.create_client(SavePlace, '/places/save'),
             'place_delete': self.create_client(DeletePlace, '/places/delete'),
+            'ctrl_get': self.create_client(GetParameters, '/controller_server/get_parameters'),
+            'ctrl_set': self.create_client(SetParameters, '/controller_server/set_parameters'),
+            'smooth_get': self.create_client(GetParameters,
+                                             '/velocity_smoother/get_parameters'),
+            'smooth_set': self.create_client(SetParameters,
+                                             '/velocity_smoother/set_parameters'),
         }
         self.go_client = ActionClient(self, GoToPlace, '/brain/go_to_place')
 
@@ -607,6 +625,10 @@ class Server:
         self.encoder_retry = {}     # quality -> when to try again after a failure
         self.audio = None           # task reading the microphone, while a page listens
         self.nav = None          # the running go-to-place goal, as {'place', 'remaining'}
+        self.nav_speed_path = os.path.join(node.data_dir, 'web_settings.json')
+        self.nav_speed = self.load_settings().get('nav_speed')   # None: Nav2's own
+        self.nav_speed_now = None   # what Nav2 runs with (read back)
+        self.send_speeds()
 
     # ---- HTTP ------------------------------------------------------------------
 
@@ -634,7 +656,77 @@ class Server:
                                     process_request=self.http, max_size=2 ** 16,
                                     ping_interval=5, ping_timeout=10):
             self.node.get_logger().info(f'web UI on port {self.node.port} (http://rainbow.local/)')
-            await asyncio.Future()
+            await self.nav_speed_loop()
+
+    # ---- speeds ------------------------------------------------------------------
+
+    def load_settings(self):
+        try:
+            with open(self.nav_speed_path) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def save_settings(self, **values):
+        settings = self.load_settings()
+        settings.update(values)
+        try:
+            os.makedirs(os.path.dirname(self.nav_speed_path), exist_ok=True)
+            with open(self.nav_speed_path, 'w') as f:
+                json.dump(settings, f)
+        except OSError as e:
+            self.node.get_logger().warning(f'cannot save {self.nav_speed_path}: {e}')
+
+    def send_speeds(self):
+        n = self.node
+        self.broadcast({'t': 'speeds', 'max_linear': n.max_linear, 'min_linear': n.min_linear,
+                        'nav': self.nav_speed_now, 'nav_min': n.nav_speed_min,
+                        'nav_max': n.nav_speed_max})
+
+    async def nav_speed_loop(self):
+        """Keep Nav2 at the chosen top speed: a Nav2 restart (sleep, wake) loads its own."""
+        while True:
+            try:
+                await self.apply_nav_speed()
+            except (RuntimeError, asyncio.TimeoutError):
+                pass                # Nav2 not running (asleep, starting): next time
+            await asyncio.sleep(10.0)
+
+    async def apply_nav_speed(self):
+        """Read Nav2's top speed and set the chosen one where it differs."""
+        ctrl = (await self.ros_call('ctrl_get', GetParameters.Request(
+            names=['FollowPath.v_linear_max']), 5.0)).values[0].double_value
+        smooth = list((await self.ros_call('smooth_get', GetParameters.Request(
+            names=['max_velocity']), 5.0)).values[0].double_array_value)
+        want, changed = self.nav_speed, False
+        if want is not None and abs(ctrl - want) > 1e-4:
+            await self.set_param('ctrl_set', 'FollowPath.v_linear_max', ParameterValue(
+                type=ParameterType.PARAMETER_DOUBLE, double_value=want))
+            ctrl, changed = want, True
+        if want is not None and smooth and abs(smooth[0] - want) > 1e-4:
+            await self.set_param('smooth_set', 'max_velocity', ParameterValue(
+                type=ParameterType.PARAMETER_DOUBLE_ARRAY,
+                double_array_value=[want] + smooth[1:]))
+            changed = True
+        if changed:
+            self.node.get_logger().info(f'Nav2 top speed set to {want:.2f} m/s')
+        if ctrl != self.nav_speed_now:
+            self.nav_speed_now = round(ctrl, 3)
+            self.send_speeds()
+
+    async def set_param(self, client, name, value):
+        res = await self.ros_call(client, SetParameters.Request(
+            parameters=[Parameter(name=name, value=value)]), 5.0)
+        if not res.results[0].successful:
+            raise RuntimeError(f'{name}: {res.results[0].reason}')
+
+    async def set_nav_speed(self, value):
+        n = self.node
+        value = round(min(max(float(value), n.nav_speed_min), n.nav_speed_max), 2)
+        self.nav_speed = value
+        self.save_settings(nav_speed=value)
+        await self.apply_nav_speed()
+        return True, f'Nav2 top speed {value:.2f} m/s'
 
     # ---- pages -----------------------------------------------------------------
 
@@ -685,7 +777,11 @@ class Server:
             page.last_drive = time.monotonic()
             if page.driving:
                 self.node.interaction('drive')
-            self.node.drive(x, z, float(msg.get('speed', 1.0)), y)
+            if 'top' in msg:        # the page's top speed in m/s
+                speed = float(msg['top']) / self.node.max_linear
+            else:
+                speed = float(msg.get('speed', 1.0))
+            self.node.drive(x, z, speed, y)
         elif kind == 'kinematics':
             page.mecanum = bool(msg.get('mecanum'))
             self.node.set_mecanum(any(p.mecanum for p in self.pages))
@@ -718,7 +814,7 @@ class Server:
 
     def broadcast(self, message, group=None):
         kind = message.get('t')
-        if kind in ('status', 'tracker') or (kind == 'flag'):
+        if kind in ('status', 'tracker', 'speeds') or (kind == 'flag'):
             key = kind if kind != 'flag' else 'flag:' + message['name']
             self.last[key] = message
         elif kind == 'goal':          # a page opened mid-trip sees it; ends are not replayed
@@ -1043,6 +1139,8 @@ class Server:
             return res.success, res.message
         if op == 'place_go':
             return await self.go_to_place(str(args.get('place', '')))
+        if op == 'nav_speed':
+            return await self.set_nav_speed(args.get('value', node.nav_speed_max))
         if op == 'places':
             ok = await self._refresh_places()
             return ok, '' if ok else 'the brain is not answering'

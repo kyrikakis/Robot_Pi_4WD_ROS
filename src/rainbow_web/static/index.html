@@ -65,7 +65,7 @@
 </div>
 <div class="stick-zone right" id="zone-drive">
   <div class="stick"><div class="knob"></div></div>
-  <div class="stick-label">DRIVE <button id="speed" class="speed">60%</button><button id="strafe" class="speed" title="Strafe: the stick's left/right moves sideways (switches the ESP to mecanum; skid-steer again when off)">&#8660;</button></div>
+  <div class="stick-label">DRIVE <button id="speed" class="speed">0.35</button><button id="strafe" class="speed" title="Strafe: the stick's left/right moves sideways (switches the ESP to mecanum; skid-steer again when off)">&#8660;</button></div>
 </div>
 
 <div id="nav-banner" class="nav-banner hidden">
@@ -94,7 +94,8 @@
   </section>
   <section id="tab-robot" class="tab">
     <h3>Driving</h3>
-    <label class="row">Top speed <input id="speed-range" type="range" min="20" max="100" step="10" value="60"><span id="speed-val">60%</span></label>
+    <label class="row">Drive top speed <input id="speed-range" type="range" min="0.1" max="0.6" step="0.05" value="0.35"><span id="speed-val">0.35 m/s</span></label>
+    <label class="row">Nav2 top speed <input id="nav-speed-range" type="range" min="0.1" max="0.6" step="0.05" value="0.5"><span id="nav-speed-val">…</span></label>
     <h3>Camera</h3>
     <label class="row"><input type="checkbox" id="camera-on" checked> Camera on (off: no video from the robot to this page)</label>
     <div class="seg" id="quality">

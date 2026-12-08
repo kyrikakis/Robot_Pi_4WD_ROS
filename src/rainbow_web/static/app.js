@@ -28,7 +28,8 @@ const state = {
   cameraOn: store.get('cameraOn', true),
   pipSize: store.get('pipSize', null),   // [w, h] px of the small view, or the default
   quality: store.get('quality', 'low'),
-  speed: store.get('speed', 60),
+  top: store.get('topSpeed', 0.35),     // teleop top speed, m/s (the slider)
+  speeds: { max_linear: 0.6, min_linear: 0.1, nav: null, nav_min: 0.1, nav_max: 0.6 },
   strafe: false,      // the drive stick's left/right moves sideways; off on every load
   layers: Object.assign({ scan: true, plan: true, places: true, global_costmap: false,
     local_costmap: false, local_voxels: true }, store.get('layers', {})),
@@ -123,6 +124,7 @@ function sendWant(force = false) {
 function onMessage(m) {
   switch (m.t) {
     case 'status': state.status = m; renderStatus(); break;
+    case 'speeds': setSpeeds(m); break;
     case 'flag': state.flags[m.name] = m.value; renderStatus(); break;
     case 'system': state.system = m; renderSystemTab(); break;
     case 'tracker': state.tracker = m; renderStatus(); break;
@@ -1107,8 +1109,8 @@ class Stick {
 }
 
 const driveStick = new Stick($('#zone-drive'), DRIVE_HZ, (x, y) => {
-  if (state.strafe) send({ t: 'drive', x: y, y: -x, z: 0, speed: state.speed / 100 });
-  else send({ t: 'drive', x: y, z: -x, speed: state.speed / 100 });
+  if (state.strafe) send({ t: 'drive', x: y, y: -x, z: 0, top: state.top });
+  else send({ t: 'drive', x: y, z: -x, top: state.top });
 }, () => {
   // Taking the stick cancels what the robot is doing on its own (a trip, a turn)
   const s = state.status;
@@ -1145,7 +1147,7 @@ const sticks = [driveStick, headStick];
   };
   const tick = () => {
     const [x, z, y] = command();
-    send({ t: 'drive', x, y, z, speed: state.speed / 100 });
+    send({ t: 'drive', x, y, z, top: state.top });
   };
   const stop = () => {
     if (!timer) return;
@@ -1541,11 +1543,27 @@ function setDrawerWidth(w) {
 })();
 
 function setSpeed(v) {
-  state.speed = v;
-  store.set('speed', v);
-  $('#speed').textContent = `${v}%`;
+  const sp = state.speeds;
+  v = Math.round(Math.min(Math.max(v, sp.min_linear), sp.max_linear) * 100) / 100;
+  state.top = v;
+  store.set('topSpeed', v);
+  $('#speed').textContent = v.toFixed(2);
   $('#speed-range').value = v;
-  $('#speed-val').textContent = `${v}%`;
+  $('#speed-val').textContent = `${v.toFixed(2)} m/s`;
+}
+
+let navSpeedDragging = false;
+function setSpeeds(m) {
+  state.speeds = m;
+  const r = $('#speed-range');
+  r.min = m.min_linear; r.max = m.max_linear;
+  setSpeed(state.top);
+  const n = $('#nav-speed-range');
+  n.min = m.nav_min; n.max = m.nav_max;
+  if (!navSpeedDragging && m.nav != null) n.value = m.nav;
+  if (!navSpeedDragging) {
+    $('#nav-speed-val').textContent = m.nav == null ? 'Nav2 off' : `${m.nav.toFixed(2)} m/s`;
+  }
 }
 
 function setup() {
@@ -1589,11 +1607,21 @@ function setup() {
   });
 
   // speed: the slider, or tap the label by the drive stick to cycle
-  setSpeed(state.speed);
+  setSpeed(state.top);
   $('#speed-range').addEventListener('input', (e) => setSpeed(Number(e.target.value)));
   $('#speed').addEventListener('click', () => {
-    const steps = [30, 60, 100];
-    setSpeed(steps[(steps.indexOf(state.speed) + 1) % steps.length] || 60);
+    const steps = [0.2, 0.35, state.speeds.max_linear];
+    setSpeed(steps[(steps.indexOf(state.top) + 1) % steps.length] || 0.35);
+  });
+  // Nav2's top speed: set on the robot when the slider is let go
+  $('#nav-speed-range').addEventListener('input', (e) => {
+    navSpeedDragging = true;
+    $('#nav-speed-val').textContent = `${Number(e.target.value).toFixed(2)} m/s`;
+  });
+  $('#nav-speed-range').addEventListener('change', async (e) => {
+    await call('nav_speed', { value: Number(e.target.value) });
+    navSpeedDragging = false;
+    setSpeeds(state.speeds);
   });
   // strafe (mecanum): the drive stick's left/right moves sideways instead of turning,
   // and the ESP drives mecanum kinematics meanwhile (skid-steer otherwise, as Nav2)
