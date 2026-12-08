@@ -450,25 +450,23 @@ when new work comes up, add it here.
   are commanded at least 0.6 rad/s (`v_angular_min_in_place`). AMCL fell ~0.7 s
   behind while driving (controller `transform_tolerance` 1.0 s now): check its CPU
   (`max_particles` 5000). Consider a gyro scale in `bno055_lean`.
-- Mecanum wheels (2026-12-03): **on the living-room floor the rollers do not roll**
-  (2026-12-07, owner away, floor tests with `~/esp_rig/` on the Pi host): no wheel
-  pattern moved the robot sideways (strafe turns it, +39/-35 deg), the cancelling
-  patterns (1212, 2121) do nothing, the front pair alone turns it on the spot, the
-  rear pair alone does not move it; no roller layout fits all of that (best 6 of 8
-  patterns, `mecanum_rollers` 1122 was tried on the robot and did not strafe either),
-  skid-steer with rollers held by the floor (pile) does. Turns there slip like
-  skid-steer. Calibrated on the living-room rug (`esp.yaml`): circumference 179 mm
-  (nominal 188.5 over-reported distance ~5 %), `mecanum_k_mm` 165 (effective;
-  geometric 126 turned it at ~73 %): straight runs 0.99-1.02 of odometry, turns and
-  arcs (forward and backward, 0.1-0.2 m/s, 0.3-0.6 rad/s) 0.95-1.08 of the command,
-  ~5-8 cm drift per 90 deg spin, ~2-3 deg pull to the right per 0.35 m; motors at
-  <= 112 of ~165 output, no heat. Still to do: a strafe test on a hard floor (if it strafes there, it is the
-  floor; else check the rollers turn freely by hand and each wheel's roller
-  direction), then `lateral_scale_pct` and `mecanum_k_mm` per floor (one value
-  serves both: pick the floor it mostly drives on), the outer width (footprint)
-  and ride height. On the carpet the strafe toggle (mecanum) still turns the robot instead. The
-  house has no open floor (most open spot ~0.85 m clearance): calibrate with short
-  retraced moves (`~/esp_rig/`).
+- Mecanum wheels (2026-12-03): the two rear wheels were on the wrong sides (likely
+  since the motor change of 2026-12-07): each side's pair had the same roller hand
+  (1122), so on the kitchen tiles, where the rollers roll, skid-steer turns strafed
+  (commanded 90 deg: 22-73 deg and ~30 cm sideways; straight runs were clean). Found
+  2026-12-08 (`~/esp_rig/` p23-p26: a fit of all 16 layouts, then mecanum with 1122 turned
+  cleanly) and fixed the same day by swapping the rear wheels: seen from the side, left
+  front `\`, left rear `/`, right front `/`, right rear `\` (diagonals alike); the
+  firmware's 1221 is this. The owner saw mecanum (strafe) work after the swap. Tiles test after
+  the swap (p27): skid-steer spins 93 deg with 1-1.6 cm drift (odometry read 77: on tiles
+  half track ~136 at circumference ~188), straight 22 cm with < 1 cm sideways (true/odometry
+  1.04-1.06: circumference ~188 mm, nominal, vs 179 on carpet), mecanum spins likewise
+  clean, strafe 8.4 / 9.1 cm for 8.4 / 8.7 by odometry (`lateral_scale_pct` 100 fits).
+  esp.yaml keeps the carpet values (179 / 156): one value serves all floors; the EKF
+  takes yaw from the gyro, so only distance (~5 % short on tiles) and turn speed (~20 %
+  fast on tiles) differ. Still to do: re-check the carpet's 179 / 156 and whether it strafes there (the
+  2026-12-07 "rollers do not roll in the pile" was measured with the wrong wheels), the outer width (footprint) and ride
+  height. The house has no open floor: calibrate with short retraced moves (`~/esp_rig/`).
 
 - Skid-steer from here on (the owner's call, 2026-12-07: Nav2 and the robot drive
   skid-steer, mecanum only for teleop). Done 2026-12-07: `kinematics` and
