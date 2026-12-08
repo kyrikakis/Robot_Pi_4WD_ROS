@@ -90,7 +90,7 @@ controller_server:
       beta: 0.1
       lambda: 2.0
       v_linear_min: 0.05
-      v_linear_max: 0.40        # was 0.32; faster in the open
+      v_linear_max: 0.50        # was 0.40 (2026-12-08, the owner: a bit faster)
       v_angular_max: 0.8        # was 1.0; slower turns bend the lidar scans less
       # Slowest turn in place. 0.25 stalled: on the rugs turns below ~0.5 rad/s
       # do not move the robot at all (recorded 2026-11-29: 0.43 rad/s commanded
@@ -417,10 +417,10 @@ velocity_smoother:
     feedback: "OPEN_LOOP"
     # Same limits as the controller, except reverse: -0.05 lets the recovery's
     # short BackUp through (the controller never reverses, allow_backward: false)
-    max_velocity: [0.40, 0.0, 0.8]
+    max_velocity: [0.50, 0.0, 0.8]
     min_velocity: [-0.05, 0.0, -0.8]
     # turns spin up gently (less jerk) but brake hard (shorter overshoot).
-    # Linear: smooth start (0 -> 0.4 m/s in ~1.1 s), soft braking (~10 cm from 0.4);
+    # Linear: smooth start (0 -> 0.5 m/s in ~1.4 s), soft braking (~16 cm from 0.5);
     # turns spin up a bit softer too (1.5), braking for turns unchanged
     max_accel: [0.35, 0.0, 1.5]
     max_decel: [-0.8, 0.0, -3.2]

@@ -6,5 +6,8 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
     return LaunchDescription([
-        Node(package='rainbow_web', executable='web', output='screen'),
+        # Teleop top speed 0.60 m/s (node default 0.45; 2026-12-08, the owner: a bit
+        # faster). The motors held 0.3 m/s at ~25-50 of ~165 PID output on the floor
+        Node(package='rainbow_web', executable='web', output='screen',
+             parameters=[{'max_linear': 0.60}]),
     ])

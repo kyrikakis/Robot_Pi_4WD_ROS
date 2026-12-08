@@ -594,7 +594,7 @@ when new work comes up, add it here.
   encoder competes with it),
   map with lidar/plan/places/costmaps/local voxels (by height) and the goal status (any Nav2 goal), drive and head joysticks, places, goals,
   pose estimate, the brain's buttons. Teleop goes to `cmd_vel_stamped` like
-  Foxglove's, past the collision monitor (limits `max_linear` 0.45, `max_reverse`
+  Foxglove's, past the collision monitor (limits `max_linear` 0.60 (Nav2 0.50), `max_reverse`
   0.1, `max_angular` 1.8, times the page's speed setting). Subscribes only while a
   page is open: ~1% of a core idle; a page on the camera ("Fast", ~15 fps, ~25 KB
   frames) ~11%, on the map (TF in Python) ~7%, both ~20-30%. The camera topic is
