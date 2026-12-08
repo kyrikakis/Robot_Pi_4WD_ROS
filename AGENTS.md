@@ -603,7 +603,8 @@ when new work comes up, add it here.
   0.1, `max_angular` 1.8; the page's Drive top speed slider in m/s, 0.10-0.60). Its Nav2
   top speed slider (0.10-0.60 m/s) sets the controller's `FollowPath.v_linear_max` and the
   velocity smoother's `max_velocity` live, kept in `/data/rainbow/web_settings.json` and
-  set again every 10 s if Nav2 restarted with its own (nav2.yaml's 0.50). Subscribes only while a
+  set again every 10 s if Nav2 restarted with its own (nav2.yaml's 0.50). The map's rotation
+  (two-finger twist, Shift + wheel) is kept there too, shared by every device. Subscribes only while a
   page is open: ~1% of a core idle; a page on the camera ("Fast", ~15 fps, ~25 KB
   frames) ~11%, on the map (TF in Python) ~7%, both ~20-30%. The camera topic is
   taken raw (`jpeg_from_cdr`) and frames no page can take are dropped first.

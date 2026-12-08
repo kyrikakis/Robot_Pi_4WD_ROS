@@ -125,6 +125,7 @@ function onMessage(m) {
   switch (m.t) {
     case 'status': state.status = m; renderStatus(); break;
     case 'speeds': setSpeeds(m); break;
+    case 'map_rot': onMapRot(m.value); break;
     case 'flag': state.flags[m.name] = m.value; renderStatus(); break;
     case 'system': state.system = m; renderSystemTab(); break;
     case 'tracker': state.tracker = m; renderStatus(); break;
@@ -892,7 +893,7 @@ const mapView = {
         const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
         const da = Math.atan2(Math.sin(ang - pinch.angle), Math.cos(ang - pinch.angle));
         if (!pinch.rotating && Math.abs(da) > 0.15) Object.assign(pinch, { rotating: true, angle: ang });
-        if (pinch.rotating) mapView.setRotation(pinch.rot + da, true);
+        if (pinch.rotating) { mapRotating = true; mapView.setRotation(pinch.rot + da, true); }
       }
       mapView.dirty();
       return;
@@ -930,7 +931,7 @@ const mapView = {
     const p = local(e);
     pts.delete(e.pointerId);
     if (pts.size < 2) {
-      if (pinch && pinch.rotating) store.set('mapRot', mapView.userRot);
+      if (pinch && pinch.rotating) { mapRotating = false; saveMapRot(); }
       pinch = null;
     }
     if (pts.size > 0) return;
@@ -941,7 +942,9 @@ const mapView = {
     if (!moved) tapMap(p);
   };
   el.addEventListener('pointerup', end);
-  el.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; mapView.draft = null; mapView.dirty(); });
+  el.addEventListener('pointercancel', (e) => {
+    pts.delete(e.pointerId); pinch = null; mapRotating = false; mapView.draft = null; mapView.dirty();
+  });
   let rotSave = 0;
   el.addEventListener('wheel', (e) => {
     if (e.shiftKey && !mapView.headingUp) {
@@ -949,9 +952,10 @@ const mapView = {
       // browsers send Shift + wheel as deltaX); saved a moment after the last step
       const raw = e.deltaY || e.deltaX;
       const d = e.deltaMode === 1 ? raw * 33 : e.deltaMode === 2 ? raw * 400 : raw;
+      mapRotating = true;
       mapView.setRotation(mapView.userRot + d * Math.PI / 18000);
       clearTimeout(rotSave);
-      rotSave = setTimeout(() => store.set('mapRot', mapView.userRot), 400);
+      rotSave = setTimeout(() => { mapRotating = false; saveMapRot(); }, 400);
       e.preventDefault();
       return;
     }
@@ -963,6 +967,19 @@ const mapView = {
     e.preventDefault();
   }, { passive: false });
 })();
+
+// The map's rotation is kept on the robot, shared by every device (and in this
+// browser, for the moment before the robot answers)
+let mapRotating = false;
+function saveMapRot() {
+  store.set('mapRot', mapView.userRot);
+  call('map_rot', { value: mapView.userRot }, true);
+}
+function onMapRot(value) {
+  if (mapRotating || typeof value !== 'number') return;
+  mapView.setRotation(value);
+  store.set('mapRot', value);
+}
 
 function setFollow(on) {
   mapView.follow = on;
@@ -1769,7 +1786,7 @@ function setup() {
       if (mapView.follow) { mapView.fitted = true; mapView.fit(); }
     } else if (tool === 'north') {
       mapView.setRotation(0);
-      store.set('mapRot', 0);
+      saveMapRot();
     } else if (tool === 'rotate') {
       mapView.headingUp = !mapView.headingUp;
       b.classList.toggle('on', mapView.headingUp);

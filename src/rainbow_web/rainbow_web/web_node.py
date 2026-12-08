@@ -23,6 +23,8 @@ While the map is wanted, the page also gets the state of Nav2's current goal
   {"t": "speeds", "max_linear", "min_linear", "nav", "nav_min", "nav_max"}  m/s: the
       teleop slider's range and Nav2's top speed (call nav_speed {value} sets it;
       kept in <data_dir>/web_settings.json and set again after a Nav2 restart)
+  {"t": "map_rot", "value": rad}   the map's rotation on the page, shared by every
+      device (call map_rot {value} saves it in web_settings.json)
       quality: where the browser can play H.264 (WebCodecs on HTTPS or localhost,
       else Media Source Extensions), the page's "Fast" is h264: the camera
       re-encoded by an ffmpeg process to H.264 at h264_width px (~1.6 Mbit/s, ~21%
@@ -71,6 +73,7 @@ from collections import deque
 from functools import partial
 import http
 import json
+import math
 import mimetypes
 import os
 import signal
@@ -629,6 +632,8 @@ class Server:
         self.nav_speed = self.load_settings().get('nav_speed')   # None: Nav2's own
         self.nav_speed_now = None   # what Nav2 runs with (read back)
         self.send_speeds()
+        # The map's rotation on the page (rad), the same on every device
+        self.broadcast({'t': 'map_rot', 'value': float(self.load_settings().get('map_rot', 0.0))})
 
     # ---- HTTP ------------------------------------------------------------------
 
@@ -814,7 +819,7 @@ class Server:
 
     def broadcast(self, message, group=None):
         kind = message.get('t')
-        if kind in ('status', 'tracker', 'speeds') or (kind == 'flag'):
+        if kind in ('status', 'tracker', 'speeds', 'map_rot') or (kind == 'flag'):
             key = kind if kind != 'flag' else 'flag:' + message['name']
             self.last[key] = message
         elif kind == 'goal':          # a page opened mid-trip sees it; ends are not replayed
@@ -1139,6 +1144,11 @@ class Server:
             return res.success, res.message
         if op == 'place_go':
             return await self.go_to_place(str(args.get('place', '')))
+        if op == 'map_rot':
+            value = math.remainder(float(args.get('value', 0.0)), 2 * math.pi)
+            self.save_settings(map_rot=value)
+            self.broadcast({'t': 'map_rot', 'value': value})
+            return True, 'map rotation saved'
         if op == 'nav_speed':
             return await self.set_nav_speed(args.get('value', node.nav_speed_max))
         if op == 'places':
