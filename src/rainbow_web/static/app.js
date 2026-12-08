@@ -639,7 +639,7 @@ const mapView = {
   },
   setRotation(r, snap) {
     const q = Math.PI / 2;
-    if (snap && Math.abs(r - Math.round(r / q) * q) < 0.1) r = Math.round(r / q) * q;   // snaps to 90 deg
+    if (snap && Math.abs(r - Math.round(r / q) * q) < 0.035) r = Math.round(r / q) * q;   // snaps to 90 deg within 2 deg
     this.userRot = Math.atan2(Math.sin(r), Math.cos(r));
     $('#north-arrow').style.transform = `rotate(${this.userRot}rad)`;
     this.dirty();
@@ -942,7 +942,19 @@ const mapView = {
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; mapView.draft = null; mapView.dirty(); });
+  let rotSave = 0;
   el.addEventListener('wheel', (e) => {
+    if (e.shiftKey && !mapView.headingUp) {
+      // Shift + wheel: fine rotation, ~1 deg a mouse notch (smooth on a trackpad;
+      // browsers send Shift + wheel as deltaX); saved a moment after the last step
+      const raw = e.deltaY || e.deltaX;
+      const d = e.deltaMode === 1 ? raw * 33 : e.deltaMode === 2 ? raw * 400 : raw;
+      mapView.setRotation(mapView.userRot + d * Math.PI / 18000);
+      clearTimeout(rotSave);
+      rotSave = setTimeout(() => store.set('mapRot', mapView.userRot), 400);
+      e.preventDefault();
+      return;
+    }
     // proportional to the wheel's travel (a trackpad sends many small steps, a mouse
     // wheel ~100 per notch: ~16 % a notch), eased about the cursor
     const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
