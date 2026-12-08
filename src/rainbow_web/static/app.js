@@ -1120,18 +1120,16 @@ class Stick {
   radius() { return this.base.getBoundingClientRect().width / 2; }
   down(e) {
     if (this.id !== null || e.target.closest('button')) return;
+    // Only a touch on the stick (its circle, a little margin) takes it; it stays put
+    const br = this.base.getBoundingClientRect();
+    const r = br.width / 2;
+    const c = [br.left + r, br.top + r];
+    if (Math.hypot(e.clientX - c[0], e.clientY - c[1]) > r + 12) return;
     e.preventDefault();
     this.id = e.pointerId;
     this.zone.setPointerCapture(e.pointerId);
-    const zr = this.zone.getBoundingClientRect();
-    const r = this.radius();
-    // the stick appears under the finger (kept inside the zone)
-    const cx = Math.min(Math.max(e.clientX - zr.left, r + 4), zr.width - r - 4);
-    const cy = Math.min(Math.max(e.clientY - zr.top, r + 4), zr.height - r - 4);
-    this.base.style.left = cx + 'px';
-    this.base.style.top = cy + 'px';
     this.base.classList.add('active');
-    this.origin = [zr.left + cx, zr.top + cy];
+    this.origin = c;
     const now = performance.now();
     this.doubleTap = now - this.lastTap < 300;
     this.lastTap = now;
@@ -1169,8 +1167,6 @@ class Stick {
     clearInterval(this.timer);
     this.value = [0, 0];
     this.knob.style.transform = '';
-    this.base.style.left = '';
-    this.base.style.top = '';
     this.base.classList.remove('active');
     // a few zeros, in case one is lost
     this.onMove(0, 0);

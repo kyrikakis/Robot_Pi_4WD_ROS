@@ -133,7 +133,11 @@ button.stop:active { background: #ff1744; transform: translateX(-50%) scale(0.94
 
 /* ---- joysticks ---- */
 .stick-zone {
-  position: fixed; bottom: 0; width: calc((100vw - var(--dw)) * 0.34); height: 58vh; z-index: 6;
+  /* only the stick itself (and a small margin) takes touches: the big zones caught
+     touches far from the sticks and covered the map */
+  position: fixed; bottom: 0; z-index: 6;
+  width: calc(var(--stick) + 40px + var(--safe-l) + var(--safe-r));
+  height: calc(var(--stick) + 36px + var(--safe-b));
   touch-action: none; transition: right var(--slide), width var(--slide);
 }
 .stick-zone.left { left: 0; }
