@@ -53,12 +53,20 @@
 <div id="maptools" class="hidden">
   <button data-tool="follow" class="tool on" title="Follow the robot">◎</button>
   <button data-tool="rotate" class="tool" title="Robot's heading up">⬆</button>
-  <button data-tool="north" class="tool" title="Rotate the map: twist two fingers, or Shift + mouse wheel (fine); tap: back to unrotated"><span id="north-arrow">N</span></button>
+  <button data-tool="north" class="tool" title="Rotate the map: tap for fine rotation (or twist two fingers)"><span id="north-arrow">N</span></button>
   <button data-tool="goal" class="tool mode" title="Drive there: tap and drag the direction">🏁</button>
   <button data-tool="pose" class="tool mode" title="I am here: tap and drag the direction">📍</button>
   <button data-tool="place" class="tool mode" title="Save a place: tap and drag the direction">⭐</button>
 </div>
 <div id="hint" class="hint hidden"></div>
+<div id="rotbox" class="rotbox hidden">
+  <button id="rot-minus" aria-label="Rotate left 0.5 degrees">&#9664;</button>
+  <input id="rot-range" type="range" min="-180" max="180" step="0.5" value="0" aria-label="Map rotation">
+  <button id="rot-plus" aria-label="Rotate right 0.5 degrees">&#9654;</button>
+  <span id="rot-val">0°</span>
+  <button id="rot-zero">0°</button>
+  <button id="rot-close" aria-label="Close">&#10005;</button>
+</div>
 
 <div class="stick-zone left" id="zone-head">
   <div class="stick"><div class="knob"></div></div>

@@ -189,6 +189,16 @@ button.speed.on { background: var(--accent); color: #fff; }
   background: var(--panel); border: 1px solid var(--line);
 }
 button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
+/* fine map rotation (the N button): a slider and 0.5 deg steps, touch-sized */
+.rotbox {
+  position: fixed; bottom: calc(66px + var(--safe-b)); left: calc((100vw - var(--dw)) / 2);
+  transform: translateX(-50%); transition: left var(--slide); z-index: 8;
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 14px;
+  background: var(--panel); border: 1px solid var(--line); touch-action: none;
+}
+.rotbox button { min-width: 44px; height: 40px; padding: 0 8px; font-size: 16px; border-radius: 10px; }
+.rotbox input { width: min(38vw, 260px); height: 36px; }
+.rotbox span { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
 .hint {
   position: fixed; bottom: calc(66px + var(--safe-b)); left: calc((100vw - var(--dw)) / 2);
   transform: translateX(-50%); z-index: 7; padding: 6px 12px; border-radius: 10px; background: var(--panel);

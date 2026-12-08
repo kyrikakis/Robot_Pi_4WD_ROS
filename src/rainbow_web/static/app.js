@@ -643,6 +643,7 @@ const mapView = {
     if (snap && Math.abs(r - Math.round(r / q) * q) < 0.035) r = Math.round(r / q) * q;   // snaps to 90 deg within 2 deg
     this.userRot = Math.atan2(Math.sin(r), Math.cos(r));
     $('#north-arrow').style.transform = `rotate(${this.userRot}rad)`;
+    showRot(this.userRot);
     this.dirty();
   },
   setTool(tool) {
@@ -945,20 +946,7 @@ const mapView = {
   el.addEventListener('pointercancel', (e) => {
     pts.delete(e.pointerId); pinch = null; mapRotating = false; mapView.draft = null; mapView.dirty();
   });
-  let rotSave = 0;
   el.addEventListener('wheel', (e) => {
-    if (e.shiftKey && !mapView.headingUp) {
-      // Shift + wheel: fine rotation, ~1 deg a mouse notch (smooth on a trackpad;
-      // browsers send Shift + wheel as deltaX); saved a moment after the last step
-      const raw = e.deltaY || e.deltaX;
-      const d = e.deltaMode === 1 ? raw * 33 : e.deltaMode === 2 ? raw * 400 : raw;
-      mapRotating = true;
-      mapView.setRotation(mapView.userRot + d * Math.PI / 18000);
-      clearTimeout(rotSave);
-      rotSave = setTimeout(() => { mapRotating = false; saveMapRot(); }, 400);
-      e.preventDefault();
-      return;
-    }
     // proportional to the wheel's travel (a trackpad sends many small steps, a mouse
     // wheel ~100 per notch: ~16 % a notch), eased about the cursor
     const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
@@ -980,6 +968,57 @@ function onMapRot(value) {
   mapView.setRotation(value);
   store.set('mapRot', value);
 }
+
+// Fine rotation box (the N button). The map turns as the slider moves; saved on the
+// robot when let go, and a moment after the last 0.5 deg step
+const RAD = Math.PI / 180;
+let rotStepSave = 0;
+function showRot(rad) {
+  const box = $('#rotbox');
+  if (!box) return;
+  const deg = Math.round(rad / RAD * 2) / 2;
+  if (!mapRotating) $('#rot-range').value = deg;
+  $('#rot-val').textContent = `${deg.toFixed(1)}°`;
+}
+function toggleRotBox() {
+  const box = $('#rotbox');
+  box.classList.toggle('hidden');
+  if (mapView.headingUp && !box.classList.contains('hidden')) {
+    mapView.headingUp = false;
+    $('[data-tool=rotate]').classList.remove('on');
+  }
+  showRot(mapView.userRot);
+}
+function stepRot(deg) {
+  mapRotating = true;
+  mapView.setRotation(mapView.userRot + deg * RAD);
+  clearTimeout(rotStepSave);
+  rotStepSave = setTimeout(() => { mapRotating = false; showRot(mapView.userRot); saveMapRot(); }, 500);
+}
+(function rotBox() {
+  const range = $('#rot-range');
+  range.addEventListener('input', () => {
+    mapRotating = true;
+    mapView.setRotation(Number(range.value) * RAD);
+  });
+  range.addEventListener('change', () => { mapRotating = false; saveMapRot(); });
+  // hold a step button to keep turning
+  const hold = (btn, deg) => {
+    let t = 0;
+    const stop = () => { clearInterval(t); t = 0; };
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      stepRot(deg);
+      stop();
+      t = setInterval(() => stepRot(deg), 120);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => btn.addEventListener(ev, stop));
+  };
+  hold($('#rot-minus'), -0.5);    // anticlockwise (a positive rotation turns the map clockwise)
+  hold($('#rot-plus'), 0.5);
+  $('#rot-zero').addEventListener('click', () => { mapView.setRotation(0); saveMapRot(); });
+  $('#rot-close').addEventListener('click', () => $('#rotbox').classList.add('hidden'));
+})();
 
 function setFollow(on) {
   mapView.follow = on;
@@ -1785,8 +1824,7 @@ function setup() {
       setFollow(!mapView.follow);
       if (mapView.follow) { mapView.fitted = true; mapView.fit(); }
     } else if (tool === 'north') {
-      mapView.setRotation(0);
-      saveMapRot();
+      toggleRotBox();
     } else if (tool === 'rotate') {
       mapView.headingUp = !mapView.headingUp;
       b.classList.toggle('on', mapView.headingUp);
