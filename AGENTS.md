@@ -230,10 +230,12 @@ The code you edit is the code the robot runs. Lessons learned:
   container got it by a rebuild of `micro_ros_agent` in `/uros_ws` (the old
   binary is beside it as `micro_ros_agent.old`).
 - The ToF is in both costmaps (STVL). The node does the floor filtering and
-  publishes `/tof/obstacles` (1.2-16 cm above the floor within 0.8 m, 2.5-16 cm
+  publishes `/tof/obstacles` (1.2-16 cm above the floor within 1.0 m, 2.5-16 cm
   beyond; Nav2 marks only from this; 1.2 cm catches a desk foot on the hard floor
-  beside the carpet, which reads only ~2 cm above the carpet), after dropping flying pixels and the image
-  edges. The floor test is levelled with the BNO055's roll/pitch (relative to a
+  beside the carpet, which reads only ~2 cm above the carpet; 1.0 m since 2026-12-08:
+  the desk leg's foot tip at 0.87 m read 1.3-2.8 cm and was missed, its top and the
+  shiny chair mat give no return, the mat's few returns read below the floor), after
+  dropping flying pixels and the image edges. The floor test is levelled with the BNO055's roll/pitch (relative to a
   5 s average) and measured from a floor plane fitted in each frame (the robot
   resting tilted on a carpet edge made the floor read ~1.5 cm low, hiding a
   3-4 cm desk foot), and obstacle pixels need half their 5x5 neighbourhood to be

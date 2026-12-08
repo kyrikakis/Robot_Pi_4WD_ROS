@@ -23,11 +23,16 @@ def generate_launch_description():
             # carpet reads only ~1.4-2.4 cm above the carpet the robot stands on
             # (measured 2026-11-25), and was missed at 2 cm / 0.7 m. 1.5 cm made
             # floor ghosts on 2026-11-20, before the per-frame floor plane; with
-            # it the carpet reads within +-0.5 cm
+            # it the carpet reads within +-0.5 cm.
+            # Near zone 1.0 m (2026-12-08): the desk leg's foot reaches 23 cm in
+            # front of its upright, its tip at 0.87 m reading 1.3-2.8 cm (the
+            # foot's top and the shiny chair mat give no return), missed at 2.5 cm.
+            # Carpet at 0.8-1.0 m: p99.9 +1.1-1.2 cm, as at 0.4-0.6 m; no floor
+            # pixels marked in 30 frames
             parameters=[{'frame_rate': 15,
                          'horizontal_fov_deg': 48.5,
                          'vertical_fov_deg': 39.3,
-                         'near_distance': 0.8,
+                         'near_distance': 1.0,
                          'obstacle_min_height_near': 0.012,
                          'obstacle_min_height_far': 0.025}],
             respawn=True,
