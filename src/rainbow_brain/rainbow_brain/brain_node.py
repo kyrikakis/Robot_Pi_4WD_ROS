@@ -60,8 +60,11 @@ once the face is saved the next stranger in view is a face_unknown (after: name)
 set_pose_estimate publishes /initialpose for AMCL (startup localization).
 Quiet (off unless switched on; saved in <data_dir>/settings.json): the robot says
 nothing on its own, not even the low-battery warning or a call for help; it still
-answers for answer_window_s (30 s) after the wake word or an utterance, and the
-agent's replies to people (link say with answer true). Switched with /brain/set_quiet
+answers for answer_window_s (30 s) after a command or a request (an utterance the
+agent gets), and the agent's replies to people (link say with answer true). The wake
+word alone and "stop" open no window (stop closes it, without its "Okay."), and
+while the agent is away nothing is said for words that are not a command. Switched
+with /brain/set_quiet
 (std_srvs/SetBool; the phone page's button), "be quiet" / "you can talk" and the
 agent's set_quiet skill. The phone page's Say box calls /speech/say itself: it
 always speaks.
@@ -992,6 +995,7 @@ class BrainNode(Node):
         self.end_until = now + 15.0
         if hush:
             self.hush_until = now + 8.0
+        self.last_asked = -1e9          # quiet mode: a stop asked for nothing to be said
 
     def say(self, text, answer=False, listen=None):
         """Speak; while quiet only an answer (or within answer_window of being asked).
@@ -1589,8 +1593,8 @@ class BrainNode(Node):
         self.emit({'kind': 'stopped_by_voice'})
 
     def on_wake(self, _msg):
+        # The wake word alone is no request: in quiet mode it opens no answer window
         self.busy()
-        self.last_asked = time.monotonic()
         self.hush_until = self.end_until = 0.0     # a new conversation
         self.caller = {'at': time.monotonic(), 'name': None, 'done': False}
         self.executor.create_task(self.greet_caller, self.caller)
@@ -1598,7 +1602,6 @@ class BrainNode(Node):
 
     def on_utterance(self, msg):
         self.busy()
-        self.last_asked = time.monotonic()
         command = None
         # An answer to the agent's question goes to the agent: Vosk squeezes anything
         # into its few phrases ("Stefanos", the answer to "what is your name?", came out
@@ -1607,8 +1610,10 @@ class BrainNode(Node):
         if msg.command and msg.command_confidence >= self.command_confidence and not answer:
             command = parse(msg.command, self.place_names())
         if command is not None:
+            self.last_asked = time.monotonic()      # a command (stop closes it again)
             self.local_command(msg.command, command)
         elif self.mode == 'remote':
+            self.last_asked = time.monotonic()      # a request for the agent
             audio = base64.b64encode(bytes(msg.samples.tobytes())).decode('ascii')
             out = {'type': 'utterance', 'audio': audio, 'rate': msg.sample_rate,
                    'follow_up': msg.follow_up}
@@ -1623,7 +1628,7 @@ class BrainNode(Node):
             if self.caller is not None and not msg.follow_up:
                 self.caller['done'] = True  # greeted with the reply, not on its own
             self.link.send(out)
-        elif not msg.follow_up:
+        elif not msg.follow_up and not self.quiet:   # maybe only noise after the wake word
             self.say("I'm offline right now. I can only go to places I know, "
                      'come back, or wait.')
 
@@ -1708,7 +1713,8 @@ class BrainNode(Node):
         if command['action'] == 'stop':
             self.stop_everything(hush=True)
             done = 'stopped everything'
-            self.executor.create_task(self.say_after, 0.7, 'Okay.')   # after the cut speech
+            if not self.quiet:
+                self.executor.create_task(self.say_after, 0.7, 'Okay.')   # after the cut speech
         elif command['action'] == 'localize':
             self.executor.create_task(self.spin_localize)
             done = 'started turning in place until I know where I am'
