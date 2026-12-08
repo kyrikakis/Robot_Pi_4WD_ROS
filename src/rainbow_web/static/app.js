@@ -1758,7 +1758,7 @@ function setup() {
   $('#stop').addEventListener('click', () => {
     sticks.forEach((s) => s.release());
     send({ t: 'drive', x: 0, z: 0, speed: 0 });
-    call('stop');
+    call('stop', { people: true });    // and follow nobody until asked again
   });
   $('#btn-swap').addEventListener('click', swapViews);
   $('#pip').addEventListener('click', swapViews);

@@ -217,6 +217,7 @@ class WebNode(Node):
             'stop': self.create_client(Trigger, '/brain/stop'),
             'sleep': self.create_client(Trigger, '/power/sleep'),
             'quiet': self.create_client(SetBool, '/brain/set_quiet'),
+            'greet': self.create_client(SetBool, '/brain/set_greet_people'),
             'relocalize': self.create_client(Empty, '/reinitialize_global_localization'),
             'head_center': self.create_client(Trigger, '/head/center'),
             'head_pose': self.create_client(SetHeadPose, '/head/set_pose'),
@@ -1110,6 +1111,8 @@ class Server:
         node = self.node
         if op == 'stop':
             res = await self.ros_call('stop', Trigger.Request())
+            if args.get('people'):      # the STOP button: and follow nobody until asked
+                await self.ros_call('greet', SetBool.Request(data=False))
             return res.success, res.message
         if op == 'sleep':
             res = await self.ros_call('sleep', Trigger.Request())
@@ -1139,7 +1142,12 @@ class Server:
             res = await self.ros_call('track', Track.Request(
                 target=str(args.get('target', 'face'))))
             return res.success, res.message
+        if op == 'greet':
+            res = await self.ros_call('greet', SetBool.Request(data=bool(args.get('on'))))
+            return res.success, res.message
         if op == 'track_stop':
+            if args.get('people'):      # "Stop following": nobody followed until asked
+                await self.ros_call('greet', SetBool.Request(data=False))
             res = await self.ros_call('track_stop', Trigger.Request())
             return res.success, res.message
         if op == 'goal':

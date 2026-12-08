@@ -75,6 +75,10 @@ follows "face" for greet_follow_s, then the head centres. A known face is a
 face_seen event the agent answers with a greeting (in local mode the brain says
 hi itself); an unknown one is face_unknown. Driving, a look or track asked for,
 or low battery take the head back.
+Stop (the stop word, "stop", the agent's stop, the phone's STOP) and "stop following"
+also switch greeting people off, saved: nobody is followed or looked at until "look out
+for people", "watch me", a track request or the phone's "Look out for people"
+(/brain/set_greet_people, std_srvs/SetBool).
 Driving (a move of ours, or motion on /cmd_vel within drive_hold_s, 3 s: teleop,
 anyone's Nav2 goal, recovery spins) centres the head and stops any tracking; no
 looks at people, and track or look (other than straight ahead) are refused.
@@ -462,6 +466,7 @@ class BrainNode(Node):
 
         self.create_service(Trigger, '~/stop', self.on_stop, **g)
         self.create_service(SetBool, '~/set_quiet', self.on_set_quiet, **g)
+        self.create_service(SetBool, '~/set_greet_people', self.on_set_greet, **g)
         self.create_service(WhereAmI, '~/where_am_i', self.on_where_am_i, **g)
         self.create_service(GetState, '~/get_state', self.on_get_state, **g)
         self.create_service(SavePlace, '/places/save', self.on_save_place, **g)
@@ -1000,6 +1005,13 @@ class BrainNode(Node):
         self.stop()
         self.speech_stop_pub.publish(Empty())
         self.listen_pub.publish(Bool(data=False))
+        # "stop" also means: stop following anyone, until asked again (the owner,
+        # 2026-12-08); "look out for people" / "watch me" / the phone switch it back
+        if self.greet:
+            self.set_greet(False)
+        else:
+            self.attention.dismiss()
+            self.stop_tracking()
         now = time.monotonic()
         self.end_until = now + 15.0
         if hush:
@@ -1359,6 +1371,13 @@ class BrainNode(Node):
         self.set_quiet(request.data)
         response.success = True
         response.message = 'quiet: I only answer when asked' if self.quiet else 'talking again'
+        return response
+
+    def on_set_greet(self, request, response):
+        self.set_greet(request.data)
+        response.success = True
+        response.message = ('I will look out for people' if self.greet else
+                            'I will not follow or look at anyone until you say so')
         return response
 
     def set_greet(self, enabled):
@@ -2112,9 +2131,10 @@ class LinkHandler:
         return out
 
     def skill_stop_tracking(self):
-        self.node.attention.dismiss()      # not followed again by the greeting's own look
-        self.node.stop_tracking()
-        return {'ok': True, 'message': 'stopped following; my head is back in the middle'}
+        # "stop following": nobody followed or looked at again until asked (the owner)
+        self.node.set_greet(False)
+        return {'ok': True, 'message': 'stopped following; my head is back in the middle and '
+                'I will not follow or look at anyone until you say so'}
 
     async def skill_capture_photo(self):
         jpeg = await self.node.capture_photo()

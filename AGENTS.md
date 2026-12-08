@@ -517,6 +517,11 @@ when new work comes up, add it here.
   head's tilt limit (36 deg up), so only the pan follows. Still to measure: the
   camera FOV and `frame_latency_s` (0.15 s). Later: ToF + camera fusion, the
   distance of what the camera sees, placed in the map.
+- Stop means stop following (brain, 2026-12-08, the owner): the stop word, "stop", the
+  agent's stop or stop_tracking, the phone's STOP and "Stop following" switch greeting
+  people off (saved in settings.json) until "look out for people", "watch me", a track
+  request or the phone's "Look out for people". The stop word fired ~15 times on
+  2026-12-08 mostly unasked (TV?): each now also switches following off.
 - Head while driving (brain, 2026-12-08, the owner: looking around while driving is
   dangerous): any motion on `/cmd_vel` (teleop, anyone's Nav2 goal, recovery spins)
   or a brain move centres the head and stops tracking; no greeting looks, `track` or
