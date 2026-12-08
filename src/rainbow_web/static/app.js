@@ -111,6 +111,7 @@ function sendWant(force = false) {
     local_costmap: mapShown && state.layers.local_costmap,
     local_voxels: mapShown && state.layers.local_voxels,
     system: visible && tabOpen('system'),
+    speed: visible,    // the speedometer (not while the page is hidden)
     audio: visible && listen.on,
     // with H.264, "Fast" is 640 px and "Sharp" the camera's size, both ffmpeg-encoded
     quality: H264 ? { low: 'h264', high: 'h264_high' }[state.quality] : state.quality,

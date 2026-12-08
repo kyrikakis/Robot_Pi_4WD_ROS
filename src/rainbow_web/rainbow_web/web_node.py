@@ -24,7 +24,7 @@ While the map is wanted, the page also gets the state of Nav2's current goal
       teleop slider's range and Nav2's top speed (call nav_speed {value} sets it;
       kept in <data_dir>/web_settings.json and set again after a Nav2 restart)
   {"t": "speed", "v": m/s (negative: reversing), "w": rad/s}   the speedometer, from
-      the EKF's /odom, 5 times a second while a page is open
+      the EKF's /odom, 5 times a second to visible pages (want speed)
   {"t": "map_view", "rot": rad, "span": m, "follow": bool, "x", "y"}   the page's map
       view, shared by every device: rotation, zoom (metres across the screen's shorter
       side), following the robot, else the centre (call map_view saves it in
@@ -144,6 +144,7 @@ class Client:
         self.ws = ws
         self.want = {'camera': False, 'map': False, 'global_costmap': False,
                      'local_costmap': False, 'local_voxels': False, 'system': False,
+                     'speed': False,
                      'audio': False}
         self.quality = 'low'
         self.camera_busy = False
@@ -305,9 +306,11 @@ class WebNode(Node):
                 sub(MarkerArray, '/places/markers', self.on_markers, LATCHED),
                 sub(Log, '/agent/log', partial(self.on_log, 'agent'), 50),
                 sub(Log, '/rosout', partial(self.on_log, 'ros'), 50),
-                # the speedometer: the EKF's speed (wheels + gyro), ~30 Hz, sent at 5 Hz
-                sub(Odometry, '/odom', self.on_odom, 10),
             ]
+        if group == 'speed':
+            # the speedometer, while a page is visible: the EKF's speed (wheels + gyro),
+            # ~30 Hz, sent at 5 Hz
+            return [sub(Odometry, '/odom', self.on_odom, 10)]
         if group == 'camera':
             # reliable: best effort lost ~8% of the 225 KB frames, with gaps up to
             # 0.46 s (reliable: all 15 fps, gaps under 0.11 s; 2026-12-05)
@@ -556,7 +559,7 @@ class WebNode(Node):
         self.speed_sent = now
         t = msg.twist.twist
         v = math.copysign(math.hypot(t.linear.x, t.linear.y), t.linear.x)
-        self.broadcast({'t': 'speed', 'v': round(v, 3), 'w': round(t.angular.z, 2)})
+        self.broadcast({'t': 'speed', 'v': round(v, 3), 'w': round(t.angular.z, 2)}, 'speed')
 
     def send_pose(self):
         if self.tf_buffer is None:

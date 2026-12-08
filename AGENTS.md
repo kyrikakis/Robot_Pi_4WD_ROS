@@ -610,7 +610,7 @@ when new work comes up, add it here.
   frames) ~11%, on the map (TF in Python) ~7%, both ~20-30%. The camera topic is
   taken raw (`jpeg_from_cdr`) and frames no page can take are dropped first.
   Speedometer by the drive stick (2026-12-08): the EKF's `/odom` speed in m/s, km/h below,
-  sent 5 times a second while a page is open.
+  sent 5 times a second to visible pages only.
   The System tab (Pi CPU per core, clock, throttling, memory, disk, Wi-Fi, every
   supervisor program's state and CPU incl. the Hailo's over its socket, the Hailo's
   NPU load and fps per network (HailoRT's monitor files, `/tmp/hmon_files` in its
