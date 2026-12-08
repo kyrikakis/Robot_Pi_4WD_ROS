@@ -23,6 +23,8 @@ While the map is wanted, the page also gets the state of Nav2's current goal
   {"t": "speeds", "max_linear", "min_linear", "nav", "nav_min", "nav_max"}  m/s: the
       teleop slider's range and Nav2's top speed (call nav_speed {value} sets it;
       kept in <data_dir>/web_settings.json and set again after a Nav2 restart)
+  {"t": "speed", "v": m/s (negative: reversing), "w": rad/s}   the speedometer, from
+      the EKF's /odom, 5 times a second while a page is open
   {"t": "map_view", "rot": rad, "span": m, "follow": bool, "x", "y"}   the page's map
       view, shared by every device: rotation, zoom (metres across the screen's shorter
       side), following the robot, else the centre (call map_view saves it in
@@ -87,7 +89,7 @@ from action_msgs.msg import GoalStatus, GoalStatusArray
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav2_msgs.action import NavigateToPose
-from nav_msgs.msg import OccupancyGrid, Path
+from nav_msgs.msg import OccupancyGrid, Odometry, Path
 import numpy as np
 from rainbow_interfaces.action import GoToPlace
 from rainbow_interfaces.msg import BrainStatus, TrackerStatus
@@ -195,6 +197,7 @@ class WebNode(Node):
         self.voxels_sent = 0.0
         self.goal_id = None       # Nav2's current goal (bytes), while it runs
         self.goal_sent = 0.0
+        self.speed_sent = 0.0
         self.map_frame = 'map'
         self.base_frame = 'base_footprint'
 
@@ -302,6 +305,8 @@ class WebNode(Node):
                 sub(MarkerArray, '/places/markers', self.on_markers, LATCHED),
                 sub(Log, '/agent/log', partial(self.on_log, 'agent'), 50),
                 sub(Log, '/rosout', partial(self.on_log, 'ros'), 50),
+                # the speedometer: the EKF's speed (wheels + gyro), ~30 Hz, sent at 5 Hz
+                sub(Odometry, '/odom', self.on_odom, 10),
             ]
         if group == 'camera':
             # reliable: best effort lost ~8% of the 225 KB frames, with gaps up to
@@ -543,6 +548,15 @@ class WebNode(Node):
         self.plan_sent = now
         pts = grids.thin_path([(p.pose.position.x, p.pose.position.y) for p in msg.poses])
         self.broadcast({'t': 'plan', 'points': pts}, 'map')
+
+    def on_odom(self, msg):
+        now = time.monotonic()
+        if now - self.speed_sent < 0.2:
+            return
+        self.speed_sent = now
+        t = msg.twist.twist
+        v = math.copysign(math.hypot(t.linear.x, t.linear.y), t.linear.x)
+        self.broadcast({'t': 'speed', 'v': round(v, 3), 'w': round(t.angular.z, 2)})
 
     def send_pose(self):
         if self.tf_buffer is None:

@@ -125,6 +125,7 @@ function onMessage(m) {
   switch (m.t) {
     case 'status': state.status = m; renderStatus(); break;
     case 'speeds': setSpeeds(m); break;
+    case 'speed': showSpeed(m.v); break;
     case 'map_view': onMapView(m); break;
     case 'flag': state.flags[m.name] = m.value; renderStatus(); break;
     case 'system': state.system = m; renderSystemTab(); break;
@@ -1714,6 +1715,16 @@ function paintSpeed(el, v) {
   if (!el) return;
   if (el.tagName === 'INPUT') el.style.accentColor = speedColour(v);
   else { el.style.background = speedColour(v); el.style.color = '#fff'; }
+}
+
+// Speedometer: the robot's real speed (m/s, km/h below), coloured like the speed button
+function showSpeed(v) {
+  const el = $('#speedo');
+  if (!el || typeof v !== 'number') return;
+  const a = Math.abs(v) < 0.01 ? 0 : v;
+  el.querySelector('b').textContent = (a < 0 ? '−' : '') + Math.abs(a).toFixed(2);
+  el.querySelector('small').textContent = `${(Math.abs(a) * 3.6).toFixed(1)} km/h`;
+  el.style.borderColor = a === 0 ? '' : speedColour(Math.abs(a));
 }
 
 function setSpeed(v) {

@@ -175,6 +175,13 @@ button.stop:active { background: #ff1744; transform: translateX(50%) scale(0.94)
   right: calc(28px + var(--safe-r) + var(--stick) + 14px);
   display: flex; flex-direction: column; gap: 10px;
 }
+.speedo {
+  min-width: 64px; padding: 4px 8px; border-radius: 14px; text-align: center;
+  background: var(--panel); border: 2px solid var(--line); font-size: 11px; line-height: 1.2;
+  font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.speedo b { display: block; font-size: 20px; }
+.speedo small { display: block; opacity: 0.75; }
 button.speed {
   min-width: 64px; height: 46px; padding: 0 12px; font-size: 17px; font-weight: 700;
   border-radius: 14px; background: var(--panel);
