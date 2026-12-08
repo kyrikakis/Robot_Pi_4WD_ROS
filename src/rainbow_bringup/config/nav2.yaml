@@ -5,7 +5,7 @@
 #   - thin, steep inflation so doorways and gaps stay cheap away from walls
 #   - Graceful controller: turns in place, slowing into the heading, then
 #     follows the path with a smooth control law; never reverses
-#   - Theta* planner (any-angle, straight lines), cost aware, may plan through unknown space
+#   - Theta* planner (any-angle, straight lines), cost aware, never through unknown space
 #   - progress checker that accepts slow, turning progress
 #
 # Velocity output: velocity_smoother -> collision_monitor -> cmd_vel_stamped
@@ -331,10 +331,13 @@ planner_server:
       w_euc_cost: 1.0
       # How much it minds costs against distance (costs unchanged): takes a
       # longer way through open space when there is one; a narrow passage is
-      # never forbidden, so it is used when it is the only way
-      w_traversal_cost: 4.0
+      # never forbidden, so it is used when it is the only way. 8 (was 4, 2026-12-08):
+      # it went under the kitchen table among the chairs when it could go round
+      w_traversal_cost: 8.0
       use_final_approach_orientation: false
-      allow_unknown: true
+      # Not through unknown space (the page's black tiles): it planned across the void
+      # to goals outside the map. The free space is one connected area, none is lost
+      allow_unknown: false
       terminal_checking_interval: 5000
 
 smoother_server:
