@@ -119,17 +119,17 @@ button.icon {
   width: 38px; height: 34px; padding: 0; font-size: 18px; flex: none;
   background: var(--panel);
 }
-/* STOP: bottom centre, between the sticks (in the top bar it covered the chips) */
+/* STOP: round, just above the drive stick (in the top bar it covered the chips) */
 button.stop {
-  position: fixed; z-index: 9; bottom: calc(12px + var(--safe-b));
-  left: calc((100vw - var(--dw)) / 2); transform: translateX(-50%);
-  transition: left var(--slide);
+  position: fixed; z-index: 9; bottom: calc(36px + var(--safe-b) + var(--stick));
+  right: calc(var(--dw) + 28px + var(--safe-r) + var(--stick) / 2); transform: translateX(50%);
+  transition: right var(--slide);
   width: 76px; height: 76px; padding: 0; border-radius: 50%;
   font-weight: 800; letter-spacing: 1px; font-size: 16px;
   background: #d32f2f; border: 3px solid #ff6b6b; color: #fff;
   box-shadow: 0 2px 14px rgba(211, 47, 47, 0.6);
 }
-button.stop:active { background: #ff1744; transform: translateX(-50%) scale(0.94); }
+button.stop:active { background: #ff1744; transform: translateX(50%) scale(0.94); }
 
 /* ---- joysticks ---- */
 .stick-zone {
@@ -169,22 +169,28 @@ button.stop:active { background: #ff1744; transform: translateX(-50%) scale(0.94
 .stick-label small { letter-spacing: 0; opacity: 0.7; margin-left: 4px; }
 .stick-zone.left .stick-label { left: calc(30px + var(--safe-l)); }
 .stick-zone.right .stick-label { right: calc(30px + var(--safe-r)); }
+/* speed and strafe: a column on the drive stick's inner side, thumb-sized */
+.drive-buttons {
+  position: absolute; bottom: calc(24px + var(--safe-b));
+  right: calc(28px + var(--safe-r) + var(--stick) + 14px);
+  display: flex; flex-direction: column; gap: 10px;
+}
 button.speed {
-  padding: 2px 8px; font-size: 11px; border-radius: 999px; margin-left: 4px;
-  background: var(--panel);
+  min-width: 64px; height: 46px; padding: 0 12px; font-size: 17px; font-weight: 700;
+  border-radius: 14px; background: var(--panel);
 }
 button.speed.on { background: var(--accent); color: #fff; }
 
 /* ---- map tools ---- */
 #maptools {
-  position: fixed; bottom: calc(96px + var(--safe-b)); left: calc((100vw - var(--dw)) / 2);
+  position: fixed; bottom: calc(10px + var(--safe-b)); left: calc((100vw - var(--dw)) / 2);
   transform: translateX(-50%); transition: left var(--slide);
   display: flex; gap: 6px; z-index: 7; padding: 5px; border-radius: 14px;
   background: var(--panel); border: 1px solid var(--line);
 }
 button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
 .hint {
-  position: fixed; bottom: calc(152px + var(--safe-b)); left: calc((100vw - var(--dw)) / 2);
+  position: fixed; bottom: calc(66px + var(--safe-b)); left: calc((100vw - var(--dw)) / 2);
   transform: translateX(-50%); z-index: 7; padding: 6px 12px; border-radius: 10px; background: var(--panel);
   border: 1px solid var(--line); font-size: 12px; white-space: nowrap;
 }
@@ -297,7 +303,5 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
 @media (max-height: 360px) {
   :root { --stick: 136px; --knob: 60px; }
   button.stop { width: 62px; height: 62px; font-size: 14px; }
-  #maptools { bottom: calc(80px + var(--safe-b)); }
-  .hint { bottom: calc(134px + var(--safe-b)); }
   .chip { font-size: 11px; padding: 2px 6px; }
 }
