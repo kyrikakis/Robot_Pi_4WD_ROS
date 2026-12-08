@@ -81,14 +81,14 @@
 <aside id="drawer" class="drawer">
   <div id="drawer-grip" class="drawer-grip" title="Drag to resize"></div>
   <nav class="tabs">
-    <button data-tab="places" class="on">Places</button>
-    <button data-tab="robot">Robot</button>
+    <button data-tab="robot" class="on">Robot</button>
     <button data-tab="system">System</button>
+    <button data-tab="places">Places</button>
     <button data-tab="status">Status</button>
     <button data-tab="log">Log</button>
     <button id="drawer-close" class="close" aria-label="Close">✕</button>
   </nav>
-  <section id="tab-places" class="tab on">
+  <section id="tab-places" class="tab">
     <div id="places-map" class="muted"></div>
     <ul id="places" class="list"></ul>
     <form id="save-here" class="row">
@@ -97,7 +97,7 @@
     </form>
     <p class="muted">Or press ⭐ on the map and drag to place one anywhere.</p>
   </section>
-  <section id="tab-robot" class="tab">
+  <section id="tab-robot" class="tab on">
     <h3>Driving</h3>
     <label class="row">Drive top speed <input id="speed-range" type="range" min="0.1" max="0.6" step="0.05" value="0.35"><span id="speed-val">0.35 m/s</span></label>
     <label class="row">Nav2 top speed <input id="nav-speed-range" type="range" min="0.1" max="0.6" step="0.05" value="0.5"><span id="nav-speed-val">…</span></label>
