@@ -23,8 +23,10 @@ While the map is wanted, the page also gets the state of Nav2's current goal
   {"t": "speeds", "max_linear", "min_linear", "nav", "nav_min", "nav_max"}  m/s: the
       teleop slider's range and Nav2's top speed (call nav_speed {value} sets it;
       kept in <data_dir>/web_settings.json and set again after a Nav2 restart)
-  {"t": "map_rot", "value": rad}   the map's rotation on the page, shared by every
-      device (call map_rot {value} saves it in web_settings.json)
+  {"t": "map_view", "rot": rad, "span": m, "follow": bool, "x", "y"}   the page's map
+      view, shared by every device: rotation, zoom (metres across the screen's shorter
+      side), following the robot, else the centre (call map_view saves it in
+      web_settings.json)
       quality: where the browser can play H.264 (WebCodecs on HTTPS or localhost,
       else Media Source Extensions), the page's "Fast" is h264: the camera
       re-encoded by an ffmpeg process to H.264 at h264_width px (~1.6 Mbit/s, ~21%
@@ -633,7 +635,9 @@ class Server:
         self.nav_speed_now = None   # what Nav2 runs with (read back)
         self.send_speeds()
         # The map's rotation on the page (rad), the same on every device
-        self.broadcast({'t': 'map_rot', 'value': float(self.load_settings().get('map_rot', 0.0))})
+        settings = self.load_settings()
+        view = settings.get('map_view') or {'rot': float(settings.get('map_rot', 0.0))}
+        self.broadcast(dict(view, t='map_view'))
 
     # ---- HTTP ------------------------------------------------------------------
 
@@ -819,7 +823,7 @@ class Server:
 
     def broadcast(self, message, group=None):
         kind = message.get('t')
-        if kind in ('status', 'tracker', 'speeds', 'map_rot') or (kind == 'flag'):
+        if kind in ('status', 'tracker', 'speeds', 'map_view') or (kind == 'flag'):
             key = kind if kind != 'flag' else 'flag:' + message['name']
             self.last[key] = message
         elif kind == 'goal':          # a page opened mid-trip sees it; ends are not replayed
@@ -1144,11 +1148,16 @@ class Server:
             return res.success, res.message
         if op == 'place_go':
             return await self.go_to_place(str(args.get('place', '')))
-        if op == 'map_rot':
-            value = math.remainder(float(args.get('value', 0.0)), 2 * math.pi)
-            self.save_settings(map_rot=value)
-            self.broadcast({'t': 'map_rot', 'value': value})
-            return True, 'map rotation saved'
+        if op == 'map_view':
+            view = {'rot': math.remainder(float(args.get('rot', 0.0)), 2 * math.pi),
+                    'follow': bool(args.get('follow', True))}
+            if args.get('span') is not None:
+                view['span'] = min(max(float(args['span']), 0.2), 200.0)
+            if not view['follow'] and args.get('x') is not None and args.get('y') is not None:
+                view['x'], view['y'] = float(args['x']), float(args['y'])
+            self.save_settings(map_view=view)
+            self.broadcast(dict(view, t='map_view'))
+            return True, 'map view saved'
         if op == 'nav_speed':
             return await self.set_nav_speed(args.get('value', node.nav_speed_max))
         if op == 'places':

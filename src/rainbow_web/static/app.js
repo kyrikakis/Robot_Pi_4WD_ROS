@@ -125,7 +125,7 @@ function onMessage(m) {
   switch (m.t) {
     case 'status': state.status = m; renderStatus(); break;
     case 'speeds': setSpeeds(m); break;
-    case 'map_rot': onMapRot(m.value); break;
+    case 'map_view': onMapView(m); break;
     case 'flag': state.flags[m.name] = m.value; renderStatus(); break;
     case 'system': state.system = m; renderSystemTab(); break;
     case 'tracker': state.tracker = m; renderStatus(); break;
@@ -569,6 +569,7 @@ const mapView = {
     this.h = r.height;
     this.canvas.width = Math.round(r.width * this.dpr);
     this.canvas.height = Math.round(r.height * this.dpr);
+    if (pendingView && this.w) { const v = pendingView; pendingView = null; onMapView(v); }
     this.fit();
     this.dirty();
   },
@@ -633,7 +634,7 @@ const mapView = {
       const next = this.scale + (t - this.scale) * 0.3;
       const done = Math.abs(next - t) < t * 0.003;
       this.zoomAt(this.zoomAnchor[0], this.zoomAnchor[1], done ? t : next);
-      if (done) { this.zoomTarget = null; this.zoomAnimating = false; return; }
+      if (done) { this.zoomTarget = null; this.zoomAnimating = false; scheduleViewSave(); return; }
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -932,7 +933,7 @@ const mapView = {
     const p = local(e);
     pts.delete(e.pointerId);
     if (pts.size < 2) {
-      if (pinch && pinch.rotating) { mapRotating = false; saveMapRot(); }
+      if (pinch) { mapRotating = false; scheduleViewSave(); }   // zoomed, maybe rotated
       pinch = null;
     }
     if (pts.size > 0) return;
@@ -941,6 +942,7 @@ const mapView = {
       return;
     }
     if (!moved) tapMap(p);
+    else scheduleViewSave();     // panned
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', (e) => {
@@ -956,17 +958,42 @@ const mapView = {
   }, { passive: false });
 })();
 
-// The map's rotation is kept on the robot, shared by every device (and in this
-// browser, for the moment before the robot answers)
-let mapRotating = false;
-function saveMapRot() {
-  store.set('mapRot', mapView.userRot);
-  call('map_rot', { value: mapView.userRot }, true);
+// The map's view (rotation, zoom, position, following the robot) is kept on the
+// robot, shared by every device. The zoom is saved as the metres across the screen's
+// shorter side, so a phone and a laptop show the same area
+let mapRotating = false;     // a gesture of this page is going on: no updates from the robot
+let pendingView = null;      // a view that came before the map had its size
+let viewSaveTimer = 0;
+function viewState() {
+  const short = Math.min(mapView.w, mapView.h) || 1;
+  const v = { rot: mapView.userRot, span: short / mapView.scale, follow: mapView.follow };
+  if (!mapView.follow && mapView.center) { v.x = mapView.center.x; v.y = mapView.center.y; }
+  return v;
 }
-function onMapRot(value) {
-  if (mapRotating || typeof value !== 'number') return;
-  mapView.setRotation(value);
-  store.set('mapRot', value);
+function saveView() {
+  clearTimeout(viewSaveTimer);
+  store.set('mapRot', mapView.userRot);
+  call('map_view', viewState(), true);
+}
+function saveMapRot() { saveView(); }
+function scheduleViewSave() {
+  clearTimeout(viewSaveTimer);
+  viewSaveTimer = setTimeout(saveView, 700);
+}
+function onMapView(v) {
+  if (mapRotating || !v) return;
+  if (!mapView.w) { pendingView = v; return; }
+  if (typeof v.rot === 'number') { mapView.setRotation(v.rot); store.set('mapRot', v.rot); }
+  if (typeof v.span === 'number' && v.span > 0) {
+    mapView.scale = Math.min(800, Math.max(4, Math.min(mapView.w, mapView.h) / v.span));
+    mapView.fitted = false;
+  }
+  mapView.follow = v.follow !== false;
+  $('[data-tool=follow]').classList.toggle('on', mapView.follow);
+  if (!mapView.follow && typeof v.x === 'number' && typeof v.y === 'number') {
+    mapView.center = { x: v.x, y: v.y };
+  }
+  mapView.dirty();
 }
 
 // Fine rotation box (the N button). The map turns as the slider moves; saved on the
@@ -1021,6 +1048,7 @@ function stepRot(deg) {
 })();
 
 function setFollow(on) {
+  if (mapView.follow !== on) scheduleViewSave();
   mapView.follow = on;
   $('[data-tool=follow]').classList.toggle('on', on);
   mapView.dirty();
