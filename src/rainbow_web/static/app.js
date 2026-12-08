@@ -603,6 +603,40 @@ const mapView = {
     return { x: c.x + rx * cos - ry * sin, y: c.y + rx * sin + ry * cos };
   },
   screenAngle(yaw) { return -(yaw - this.rotation()); },
+  // Zoom to scale keeping the world point under (px, py) in place (the robot stays
+  // centred while following)
+  zoomAt(px, py, scale) {
+    scale = Math.min(800, Math.max(4, scale));
+    this.fitted = false;
+    if (this.follow && this.pose) { this.scale = scale; this.dirty(); return; }
+    const before = this.toWorld(px, py);
+    this.scale = scale;
+    const after = this.toWorld(px, py);
+    if (this.center) {
+      this.center = { x: this.center.x + before.x - after.x, y: this.center.y + before.y - after.y };
+    }
+    this.fitted = false;
+    this.dirty();
+  },
+  // Wheel zoom eased over a few frames towards zoomTarget, about the cursor
+  zoomTarget: null,
+  zoomAnchor: [0, 0],
+  smoothZoom(px, py, factor) {
+    this.zoomTarget = Math.min(800, Math.max(4, (this.zoomTarget || this.scale) * factor));
+    this.zoomAnchor = [px, py];
+    if (this.zoomAnimating) return;
+    this.zoomAnimating = true;
+    const step = () => {
+      const t = this.zoomTarget;
+      if (t == null) { this.zoomAnimating = false; return; }
+      const next = this.scale + (t - this.scale) * 0.3;
+      const done = Math.abs(next - t) < t * 0.003;
+      this.zoomAt(this.zoomAnchor[0], this.zoomAnchor[1], done ? t : next);
+      if (done) { this.zoomTarget = null; this.zoomAnimating = false; return; }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  },
   setRotation(r, snap) {
     const q = Math.PI / 2;
     if (snap && Math.abs(r - Math.round(r / q) * q) < 0.1) r = Math.round(r / q) * q;   // snaps to 90 deg
@@ -746,8 +780,33 @@ const mapView = {
     }
     if (this.draft) {
       const colours = { goal: '#3ddc84', pose: '#4aa3ff', place: '#f5b942' };
+      const colour = colours[this.tool] || '#fff';
       const [sx, sy] = this.toScreen(this.draft.x, this.draft.y);
-      this.arrow(sx, sy, this.screenAngle(this.draft.yaw), colours[this.tool] || '#fff', 14, true);
+      const f = this.draft.finger;
+      if (f) {
+        // the line to the finger shows the direction exactly; the angle in degrees
+        ctx.save();
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(f[0], f[1]);
+        ctx.stroke();
+        ctx.restore();
+      }
+      this.arrow(sx, sy, this.screenAngle(this.draft.yaw), colour, 14, true);
+      if (this.draft.aimed) {
+        const deg = Math.round(this.draft.yaw * 180 / Math.PI);
+        const label = `${deg}°`;
+        ctx.font = '700 14px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(label, sx, sy - 26);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(label, sx, sy - 26);
+      }
     }
     // scale bar
     const metres = [0.1, 0.2, 0.5, 1, 2, 5].find((m) => m * this.scale > 50) || 5;
@@ -811,6 +870,7 @@ const mapView = {
     }
     if (pts.size === 2) {
       const [a, b] = Array.from(pts.values());
+      mapView.zoomTarget = null;
       pinch = { dist: Math.hypot(a[0] - b[0], a[1] - b[1]), scale: mapView.scale,
         angle: Math.atan2(b[1] - a[1], b[0] - a[0]), rot: mapView.userRot, rotating: false };
       mapView.draft = null;
@@ -825,7 +885,7 @@ const mapView = {
     if (pts.size === 2 && pinch) {
       const [a, b] = Array.from(pts.values());
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      mapView.scale = Math.min(800, Math.max(4, pinch.scale * d / pinch.dist));
+      mapView.zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, pinch.scale * d / pinch.dist);
       mapView.fitted = false;
       if (!mapView.headingUp) {
         // twist to rotate, once the fingers turned ~9 deg (a pinch alone does not)
@@ -839,9 +899,18 @@ const mapView = {
     }
     if (pts.size !== 1) return;
     if (mapView.tool && mapView.draft) {
-      const w = mapView.toWorld(p[0], p[1]);
-      if (Math.hypot(w.x - mapView.draft.x, w.y - mapView.draft.y) > 0.03) {
-        mapView.draft.yaw = Math.atan2(w.y - mapView.draft.y, w.x - mapView.draft.x);
+      // Aim from the finger's place on the screen: the farther it is dragged, the finer
+      // the angle (any pixel distance, whatever the zoom); a small wobble near the
+      // point does not turn the arrow
+      const d = mapView.draft;
+      const [sx, sy] = mapView.toScreen(d.x, d.y);
+      if (Math.hypot(p[0] - sx, p[1] - sy) > 24) {
+        const w = mapView.toWorld(p[0], p[1]);
+        d.yaw = Math.atan2(w.y - d.y, w.x - d.x);
+        d.aimed = true;
+        d.finger = p;
+      } else {
+        d.finger = null;
       }
       mapView.dirty();
       return;
@@ -874,9 +943,11 @@ const mapView = {
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; mapView.draft = null; mapView.dirty(); });
   el.addEventListener('wheel', (e) => {
-    mapView.scale = Math.min(800, Math.max(4, mapView.scale * (e.deltaY < 0 ? 1.15 : 0.87)));
-    mapView.fitted = false;
-    mapView.dirty();
+    // proportional to the wheel's travel (a trackpad sends many small steps, a mouse
+    // wheel ~100 per notch: ~16 % a notch), eased about the cursor
+    const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+    const [x, y] = local(e);
+    mapView.smoothZoom(x, y, Math.exp(-Math.max(-300, Math.min(300, px)) * 0.0015));
     e.preventDefault();
   }, { passive: false });
 })();
