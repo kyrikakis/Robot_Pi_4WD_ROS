@@ -517,6 +517,11 @@ when new work comes up, add it here.
   head's tilt limit (36 deg up), so only the pan follows. Still to measure: the
   camera FOV and `frame_latency_s` (0.15 s). Later: ToF + camera fusion, the
   distance of what the camera sees, placed in the map.
+- Head while driving (brain, 2026-12-08, the owner: looking around while driving is
+  dangerous): any motion on `/cmd_vel` (teleop, anyone's Nav2 goal, recovery spins)
+  or a brain move centres the head and stops tracking; no greeting looks, `track` or
+  `look` until 3 s after the last motion (`drive_hold_s`). Still to see on the robot:
+  a phone drive with someone in view, the head staying centred.
 - Greeting people (brain + agent, `docs/brain.md` "Camera and faces"): built
   2026-11-25 (agent eval 50/50), running on the robot since: right after the
   brain started it noticed someone, followed "face" for 21 s and let go, and sent

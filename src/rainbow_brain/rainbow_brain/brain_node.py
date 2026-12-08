@@ -75,6 +75,9 @@ follows "face" for greet_follow_s, then the head centres. A known face is a
 face_seen event the agent answers with a greeting (in local mode the brain says
 hi itself); an unknown one is face_unknown. Driving, a look or track asked for,
 or low battery take the head back.
+Driving (a move of ours, or motion on /cmd_vel within drive_hold_s, 3 s: teleop,
+anyone's Nav2 goal, recovery spins) centres the head and stops any tracking; no
+looks at people, and track or look (other than straight ahead) are refused.
 Low battery (rainbow_brain.battery: <= 7.0 V for 30 s, until >= 7.6 V for 1 min):
 every motion is cancelled and refused, the head centred, battery_stop_programs
 stopped with supervisorctl (no dock yet, so driving is pointless and Nav2's CPU
@@ -387,6 +390,12 @@ class BrainNode(Node):
         self.agent_log_pub = self.create_publisher(Log, '/agent/log', 50)
         self.create_timer(status_period, self.publish_status)
         self.create_timer(1.0, self.update_attention)
+        # Driving (a move of ours, or any motion on /cmd_vel within drive_hold_s: teleop,
+        # anyone's Nav2 goal, recovery spins): the head stays centred, no looks at people
+        # (the owner, 2026-12-08: looking around while driving is dangerous)
+        self.drive_hold = param('drive_hold_s', 3.0).value
+        self.was_driving = False
+        self.create_timer(0.2, self.check_driving)
         self.create_subscription(PoseStamped, '/places/pick', self.on_pick, 10)
         self.markers_pub = self.create_publisher(MarkerArray, '/places/markers', LATCHED)
         self.grammar_pub = self.create_publisher(String, '/voice/grammar', LATCHED)
@@ -1253,8 +1262,27 @@ class BrainNode(Node):
 
     # Greeting people
 
+    def driving(self):
+        """A move of ours, or motion on /cmd_vel within drive_hold_s."""
+        last = self.last_motion
+        return self.current is not None or (
+            last is not None and time.monotonic() - last < self.drive_hold)
+
+    def check_driving(self):
+        """Driving started: end any look or tracking and centre the head."""
+        driving = self.driving()
+        if driving and not self.was_driving:
+            if self.attention.attending or self.tracking:
+                self.get_logger().info('driving: head centred, not looking at people')
+            if self.attention.attending:
+                self.release_attention()
+            self.stop_tracking()
+            if self.center_client.service_is_ready():
+                self.center_client.call_async(Trigger.Request())
+        self.was_driving = driving
+
     def update_attention(self):
-        idle = self.current is None and not self.low_battery
+        idle = not self.driving() and not self.low_battery
         busy_head = bool(self.tracking) and not self.attention.attending
         change = self.attention.update(time.monotonic(), idle, self.greet, busy_head)
         if change == 'start':
@@ -1275,7 +1303,7 @@ class BrainNode(Node):
         if not self.greet:
             self.attention.resume()
             return
-        idle = self.current is None and not self.low_battery
+        idle = not self.driving() and not self.low_battery
         asked = bool(self.tracking) and not self.attention.attending   # "watch the ball"
         if not idle or asked:
             return
@@ -1375,6 +1403,8 @@ class BrainNode(Node):
     async def track(self, target, track_id=0):
         """Follow target with the head (tracker node), preferring the face with the
         Hailo's track_id (0 = any); returns (ok, message)."""
+        if self.driving():
+            return False, 'I keep my head straight ahead while driving'
         if not self.track_client.service_is_ready():
             return False, 'my head tracking is not running'
         await self.wait_awake('track')
@@ -1388,6 +1418,8 @@ class BrainNode(Node):
 
     async def look(self, pan_deg, tilt_deg):
         """Point the head (degrees, 0, 0 = straight ahead); returns (ok, message, pan, tilt)."""
+        if self.driving() and (pan_deg or tilt_deg):
+            return False, 'I keep my head straight ahead while driving', None, None
         self.release_attention()
         # The tracker would turn the head straight back (and replace this move)
         if self.untrack_client.service_is_ready():
