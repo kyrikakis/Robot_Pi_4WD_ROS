@@ -68,10 +68,12 @@ def test_jpeg_from_cdr():
 
 
 def test_drive_command_limits():
-    assert drive_command(1, 0, 1, 0.3, 0.1, 1.0) == (0.3, 0.0)
-    lin, ang = drive_command(-5, 3, 1, 0.3, 0.1, 1.0)
-    assert lin == -0.1 and ang == 1.0
-    lin, ang = drive_command(1, 1, 0.2, 0.3, 0.1, 1.0)
+    assert drive_command(1, 0, 1, 0.3, 1 / 3, 1.0) == (0.3, 0.0)
+    lin, ang = drive_command(-5, 3, 1, 0.3, 1 / 3, 1.0)
+    assert math.isclose(lin, -0.1) and ang == 1.0     # reverse: a third of forward
+    lin, _ = drive_command(-1, 0, 0.5, 0.6, 1 / 3, 1.0)
+    assert math.isclose(lin, -0.1)                    # a third of the chosen 0.3 m/s
+    lin, ang = drive_command(1, 1, 0.2, 0.3, 1 / 3, 1.0)
     assert math.isclose(lin, 0.06) and ang == 0.5   # turning keeps half speed
     assert clamp(2, 0, 1) == 1
 

@@ -60,7 +60,7 @@ keyframe every second), or audio: "AU" then 80 ms of mu-law samples (16 kHz mono
 While some page listens: {"t": "audio", "ok": bool} when the microphone's stream
 starts or cannot be had (the voice program stopped).
 
-Parameters: port (80), camera_topic, max_linear (m/s), max_reverse (m/s),
+Parameters: port (80), camera_topic, max_linear (m/s), reverse_ratio (reverse speed / forward, 1/3),
 max_lateral (m/s, sideways on mecanum wheels), max_angular (rad/s),
 max_head_rate (rad/s), low_width (px, the "low" camera quality's width),
 h264_width (px), audio_tap (the voice node's socket), camera_enabled (live: false
@@ -161,7 +161,7 @@ class WebNode(Node):
         self.camera_topic = param(
             'camera_topic', '/hailo_face_recognition/image_bbx/compressed').value
         self.max_linear = param('max_linear', 0.45).value
-        self.max_reverse = param('max_reverse', 0.10).value
+        self.reverse_ratio = param('reverse_ratio', 1.0 / 3.0).value
         self.max_lateral = param('max_lateral', 0.15).value
         self.max_angular = param('max_angular', 1.8).value
         self.max_head_rate = param('max_head_rate', 1.2).value
@@ -561,7 +561,7 @@ class WebNode(Node):
 
     def drive(self, x, z, speed, y=0.0):
         linear, angular = grids.drive_command(x, z, speed, self.max_linear,
-                                              self.max_reverse, self.max_angular)
+                                              self.reverse_ratio, self.max_angular)
         msg = Twist()
         msg.linear.x = linear
         msg.linear.y = grids.strafe_command(y, speed, self.max_lateral)

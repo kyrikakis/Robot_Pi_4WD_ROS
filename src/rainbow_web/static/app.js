@@ -28,7 +28,7 @@ const state = {
   cameraOn: store.get('cameraOn', true),
   pipSize: store.get('pipSize', null),   // [w, h] px of the small view, or the default
   quality: store.get('quality', 'low'),
-  top: store.get('topSpeed', 0.35),     // teleop top speed, m/s (the slider)
+  top: store.get('topSpeed', 0.3),     // teleop top speed, m/s (the slider)
   speeds: { max_linear: 0.6, min_linear: 0.1, nav: null, nav_min: 0.1, nav_max: 0.6 },
   strafe: false,      // the drive stick's left/right moves sideways; off on every load
   layers: Object.assign({ scan: true, plan: true, places: true, global_costmap: false,
@@ -1677,6 +1677,17 @@ function setDrawerWidth(w) {
   grip.addEventListener('pointercancel', end);
 })();
 
+// Speed colour: green at 0.20 m/s (and below) to red at 0.60
+function speedColour(v) {
+  const t = Math.min(Math.max((v - 0.2) / 0.4, 0), 1);
+  return `hsl(${Math.round(120 * (1 - t))}, 80%, 42%)`;
+}
+function paintSpeed(el, v) {
+  if (!el) return;
+  if (el.tagName === 'INPUT') el.style.accentColor = speedColour(v);
+  else { el.style.background = speedColour(v); el.style.color = '#fff'; }
+}
+
 function setSpeed(v) {
   const sp = state.speeds;
   v = Math.round(Math.min(Math.max(v, sp.min_linear), sp.max_linear) * 100) / 100;
@@ -1685,6 +1696,8 @@ function setSpeed(v) {
   $('#speed').textContent = v.toFixed(2);
   $('#speed-range').value = v;
   $('#speed-val').textContent = `${v.toFixed(2)} m/s`;
+  paintSpeed($('#speed'), v);
+  paintSpeed($('#speed-range'), v);
 }
 
 let navSpeedDragging = false;
@@ -1695,7 +1708,7 @@ function setSpeeds(m) {
   setSpeed(state.top);
   const n = $('#nav-speed-range');
   n.min = m.nav_min; n.max = m.nav_max;
-  if (!navSpeedDragging && m.nav != null) n.value = m.nav;
+  if (!navSpeedDragging && m.nav != null) { n.value = m.nav; paintSpeed(n, m.nav); }
   if (!navSpeedDragging) {
     $('#nav-speed-val').textContent = m.nav == null ? 'Nav2 off' : `${m.nav.toFixed(2)} m/s`;
   }
@@ -1745,13 +1758,16 @@ function setup() {
   setSpeed(state.top);
   $('#speed-range').addEventListener('input', (e) => setSpeed(Number(e.target.value)));
   $('#speed').addEventListener('click', () => {
-    const steps = [0.2, 0.35, state.speeds.max_linear];
-    setSpeed(steps[(steps.indexOf(state.top) + 1) % steps.length] || 0.35);
+    // 0.20, 0.30, ... up to the robot's top speed (0.60), then round again
+    const steps = [0.2, 0.3, 0.4, 0.5, 0.6].filter((v) => v <= state.speeds.max_linear + 1e-6);
+    const next = steps.find((v) => v > state.top + 1e-6);
+    setSpeed(next === undefined ? steps[0] : next);
   });
   // Nav2's top speed: set on the robot when the slider is let go
   $('#nav-speed-range').addEventListener('input', (e) => {
     navSpeedDragging = true;
     $('#nav-speed-val').textContent = `${Number(e.target.value).toFixed(2)} m/s`;
+    paintSpeed(e.target, Number(e.target.value));
   });
   $('#nav-speed-range').addEventListener('change', async (e) => {
     await call('nav_speed', { value: Number(e.target.value) });

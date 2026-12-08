@@ -599,8 +599,8 @@ when new work comes up, add it here.
   encoder competes with it),
   map with lidar/plan/places/costmaps/local voxels (by height) and the goal status (any Nav2 goal), drive and head joysticks, places, goals,
   pose estimate, the brain's buttons. Teleop goes to `cmd_vel_stamped` like
-  Foxglove's, past the collision monitor (limits `max_linear` 0.60 (Nav2 0.50), `max_reverse`
-  0.1, `max_angular` 1.8; the page's Drive top speed slider in m/s, 0.10-0.60). Its Nav2
+  Foxglove's, past the collision monitor (limits `max_linear` 0.60 (Nav2 0.50), reverse a
+  third of forward (`reverse_ratio`), `max_angular` 1.8; the page's Drive top speed slider in m/s, 0.10-0.60). Its Nav2
   top speed slider (0.10-0.60 m/s) sets the controller's `FollowPath.v_linear_max` and the
   velocity smoother's `max_velocity` live, kept in `/data/rainbow/web_settings.json` and
   set again every 10 s if Nav2 restarted with its own (nav2.yaml's 0.50). The map's rotation

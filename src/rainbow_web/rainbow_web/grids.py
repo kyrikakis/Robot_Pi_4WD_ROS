@@ -134,16 +134,16 @@ def clamp(value, low, high):
     return max(low, min(high, value))
 
 
-def drive_command(x, z, scale, max_linear, max_reverse, max_angular):
+def drive_command(x, z, scale, max_linear, reverse_ratio, max_angular):
     """Joystick (x forward, z left turn, each -1..1) to (linear, angular) velocities.
 
-    scale (0-1) is the UI's speed setting. Reverse has its own, lower limit:
-    nothing sees low obstacles behind the robot.
+    scale (0-1) is the UI's speed setting. Reverse is reverse_ratio of the forward
+    speed: nothing sees low obstacles behind the robot.
     """
     x = clamp(float(x), -1.0, 1.0)
     z = clamp(float(z), -1.0, 1.0)
     scale = clamp(float(scale), 0.0, 1.0)
-    linear = x * (max_linear if x >= 0.0 else max_reverse) * scale
+    linear = x * max_linear * scale * (1.0 if x >= 0.0 else reverse_ratio)
     angular = z * max_angular * max(scale, 0.5)
     return linear, angular
 
