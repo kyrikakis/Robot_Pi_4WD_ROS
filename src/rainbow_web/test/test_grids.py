@@ -70,7 +70,10 @@ def test_jpeg_from_cdr():
 def test_drive_command_limits():
     assert drive_command(1, 0, 1, 0.3, 1 / 3, 1.0) == (0.3, 0.0)
     lin, ang = drive_command(-5, 3, 1, 0.3, 1 / 3, 1.0)
-    assert math.isclose(lin, -0.1) and ang == 1.0     # reverse: a third of forward
+    assert math.isclose(lin, -0.1) and ang == -1.0    # reverse: a third of forward,
+    #                                                   the turn flipped (like a car)
+    assert drive_command(-0.1, 1, 1, 0.3, 1 / 3, 1.0)[1] == 1.0   # a spin, thumb a bit low
+    assert drive_command(0, -1, 1, 0.3, 1 / 3, 1.0)[1] == -1.0    # spin right
     lin, _ = drive_command(-1, 0, 0.5, 0.6, 1 / 3, 1.0)
     assert math.isclose(lin, -0.1)                    # a third of the chosen 0.3 m/s
     lin, ang = drive_command(1, 1, 0.2, 0.3, 1 / 3, 1.0)
