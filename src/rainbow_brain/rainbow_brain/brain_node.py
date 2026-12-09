@@ -75,6 +75,9 @@ follows "face" for greet_follow_s, then the head centres. A known face is a
 face_seen event the agent answers with a greeting (in local mode the brain says
 hi itself); an unknown one is face_unknown. Driving, a look or track asked for,
 or low battery take the head back.
+Talk through the robot (/web/talk, rainbow_interfaces/Utterance, from the phone page):
+sent to the agent as an utterance with relay true; its Whisper writes it out and the
+robot says the text (no model). Needs the agent (remote mode).
 Stop (the stop word, "stop", the agent's stop, the phone's STOP) and "stop following"
 also switch greeting people off, saved: nobody is followed or looked at until "look out
 for people", "watch me", a track request or the phone's "Look out for people"
@@ -415,6 +418,10 @@ class BrainNode(Node):
         # for the agent's greeting by name ({'at', 'name', 'done'} or None)
         self.caller = None
         self.caller_wait = self.declare_parameter('caller_wait_s', 5.0).value
+        # The phone page's "talk through the robot": the agent's Whisper writes it out
+        # and the robot says it (no model; spoken even when quiet)
+        self.create_subscription(Utterance, '/web/talk', self.on_web_talk, 10,
+                                 callback_group=self.group)
         self.create_subscription(Utterance, '/voice/utterance', self.on_utterance, 10,
                                  callback_group=self.group)
         self.create_subscription(Empty, '/voice/stop', self.on_voice_stop, 10,
@@ -1650,6 +1657,17 @@ class BrainNode(Node):
         self.caller = {'at': time.monotonic(), 'name': None, 'done': False}
         self.executor.create_task(self.greet_caller, self.caller)
         self.look_at_caller()
+
+    def on_web_talk(self, msg):
+        if self.mode != 'remote' or self.link is None:
+            self.get_logger().warning('talk from the phone: no agent (Whisper) connected')
+            return
+        self.busy()
+        audio = base64.b64encode(bytes(msg.samples.tobytes())).decode('ascii')
+        self.link.send({'type': 'utterance', 'relay': True, 'audio': audio,
+                        'rate': msg.sample_rate})
+        seconds = len(msg.samples) / max(msg.sample_rate, 1)
+        self.get_logger().info(f'talk from the phone: {seconds:.1f} s sent to the agent')
 
     def on_utterance(self, msg):
         self.busy()

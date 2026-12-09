@@ -62,6 +62,7 @@ function connect() {
     state.connected = false;
     $('#conn').classList.remove('ok');
     $('#offline').classList.remove('hidden');
+    talk.render();
     sticks.forEach((s) => s.release());
     lastWant = '';
     setTimeout(connect, 1000);
@@ -258,6 +259,88 @@ const MULAW = (() => {
   }
   return t;
 })();
+
+/* Talk through the robot: hold 🎙️, speak, let go. The phone's microphone (HTTPS
+   only) is recorded, resampled to 16 kHz 16-bit and sent (call talk); the agent's
+   Whisper on the Mac writes it out and the robot says it with its own voice. Only
+   while the agent is connected (status mode remote); the mic is open only while held. */
+const talk = {
+  ctx: null, stream: null, proc: null, chunks: [], timer: 0, busy: false,
+  supported() {
+    return window.isSecureContext && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  },
+  available() {
+    return this.supported() && state.connected && !!state.status && state.status.mode === 'remote';
+  },
+  render() {
+    const ok = this.available();
+    const btn = $('#btn-talk');
+    btn.disabled = !ok;
+    btn.title = ok ? 'Hold to talk: Whisper writes it out and Rainbow says it'
+      : !this.supported() ? 'Talking needs the page on https://rainbow.local'
+        : 'Talking needs Whisper: the agent on the Mac is not connected';
+    chip('#chip-talk', '🎙️', ok ? 'ok' : '');
+    $('#chip-talk').title = ok ? 'Whisper ready: hold 🎙️ to talk through the robot'
+      : btn.title;
+  },
+  async start() {
+    if (!this.available() || this.busy) return;
+    this.busy = true;
+    // the audio context first, in the tap itself (iOS starts it only from a gesture)
+    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      toast('No microphone: allow it for this page', true);
+      this.ctx.close();
+      this.ctx = null;
+      this.busy = false;
+      return;
+    }
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+    const src = this.ctx.createMediaStreamSource(this.stream);
+    this.proc = this.ctx.createScriptProcessor(4096, 1, 1);
+    this.chunks = [];
+    this.proc.onaudioprocess = (e) => this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src.connect(this.proc);
+    this.proc.connect(this.ctx.destination);   // silent: its output stays zero
+    $('#btn-talk').classList.add('rec');
+    this.timer = setTimeout(() => this.stop(), 15000);   // 15 s at most
+    if (this.released) this.stop();                       // let go while starting
+  },
+  async stop() {
+    this.released = true;
+    if (!this.stream) return;
+    clearTimeout(this.timer);
+    const rate = this.ctx.sampleRate;
+    this.proc.disconnect();
+    this.stream.getTracks().forEach((t) => t.stop());
+    await this.ctx.close();
+    this.stream = this.ctx = this.proc = null;
+    this.busy = false;
+    $('#btn-talk').classList.remove('rec');
+    const total = this.chunks.reduce((n, c) => n + c.length, 0);
+    const all = new Float32Array(total);
+    let o = 0;
+    for (const c of this.chunks) { all.set(c, o); o += c.length; }
+    this.chunks = [];
+    // to 16 kHz (linear) 16-bit, then base64
+    const n = Math.floor(total * 16000 / rate);
+    const pcm = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = i * rate / 16000;
+      const j = Math.floor(x);
+      const a = all[j] || 0;
+      const b = j + 1 < total ? all[j + 1] : a;
+      pcm[i] = Math.max(-1, Math.min(1, a + (b - a) * (x - j))) * 32767;
+    }
+    const bytes = new Uint8Array(pcm.buffer);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    call('talk', { audio: btoa(bin) });
+  },
+};
 
 const listen = {
   on: false,
@@ -1354,13 +1437,13 @@ const sticks = [driveStick, headStick];
 const compactQuery = window.matchMedia('(max-width: 950px)');
 const compact = () => compactQuery.matches;
 const CHIP_LONGEST = {
-  '#chip-battery': ['🔋 100% 8.0V', '🔋 --'],
+  '#chip-battery': ['🔋 100%', '🔋 --'],
   '#chip-loc': ['📍 rough', '📍 sure', '📍 ?'],
   '#chip-power': ['💤 Asleep', 'Sleeping…', '● Active', '○ Idle', 'Waking…'],
   '#chip-pi': ['Pi 100% 85°'],
 };
 const CHIP_LONGEST_COMPACT = {
-  '#chip-battery': ['100% 8.0V', '--'],
+  '#chip-battery': ['🔋 100%', '🔋 --'],
   '#chip-loc': ['📍 rough', '📍 sure', '📍 ?'],
   '#chip-power': ['💤', '…', '●', '○'],
   '#chip-pi': ['Pi 100% 85°'],
@@ -1420,6 +1503,7 @@ function powerText(f) {
 function renderStatus() {
   const s = state.status;
   const f = state.flags;
+  talk.render();
   const [ptext, pcls] = powerText(f);
   chip('#chip-power', compact() ? powerSymbol(f) : ptext, pcls);
   $('#chip-power').title = `Power: ${ptext}`;
@@ -1434,9 +1518,9 @@ function renderStatus() {
     const v = s.battery;
     if (v > 0) {
       const pct = Math.round(100 * Math.min(1, Math.max(0, (v - BATTERY.empty) / (BATTERY.full - BATTERY.empty))));
-      chip('#chip-battery', `${compact() ? '' : '🔋 '}${pct}% ${v.toFixed(1)}V`,
-        pct > 40 ? 'ok' : pct > 15 ? 'warn' : 'bad');
-    } else chip('#chip-battery', compact() ? '--' : '🔋 --', 'bad');
+      chip('#chip-battery', `🔋 ${pct}%`, pct > 40 ? 'ok' : pct > 15 ? 'warn' : 'bad');
+      $('#chip-battery').title = `Battery ${pct}% (${v.toFixed(1)} V)`;
+    } else chip('#chip-battery', '🔋 --', 'bad');
     const loc = { sure: 'ok', roughly: 'warn' }[s.certainty] || 'bad';
     chip('#chip-loc', `📍 ${{ sure: 'sure', roughly: 'rough' }[s.certainty] || '?'}`, loc);
     chip('#chip-nav', 'Nav', s.nav2 ? 'ok' : f.power && f.power !== 'awake' ? 'warn' : 'bad');
@@ -1846,6 +1930,10 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function setup() {
+  const tb = $('#btn-talk');
+  tb.addEventListener('pointerdown', (e) => { e.preventDefault(); talk.released = false; talk.start(); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => tb.addEventListener(ev, () => talk.stop()));
+  talk.render();
   $('#keep-awake').checked = keepAwake.on;
   $('#keep-awake').addEventListener('change', (e) => keepAwake.set(e.target.checked));
   $('#stop').addEventListener('click', () => {

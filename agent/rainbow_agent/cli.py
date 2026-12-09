@@ -253,6 +253,18 @@ async def run_agent(cfg):
             status.set(phase='transcribing')
             audio = pcm16_to_float(base64.b64decode(u.get('audio', '')))
             names = known_names(cfg.data / 'names.txt', conversation.confirmed_names)
+            if u.get('relay'):
+                # The phone page's "talk through the robot": Whisper writes it out and
+                # the robot says it in its own voice; no model, no conversation
+                text, seconds = await asyncio.to_thread(whisper.transcribe, audio, names)
+                status.set(phase='idle', stt_seconds=round(seconds, 2))
+                if not is_speech(text):
+                    note('relay: nothing heard', repr(text), level='info')
+                    continue
+                print(f'relay> {text}  {DIM}(heard in {seconds:.2f} s){RESET}')
+                status.log('info', f'relay> {text}')
+                await robot.say(text, answer=True)
+                continue
             asked = conversation.asked_question()
             text, seconds = await asyncio.to_thread(whisper.transcribe, audio, names, asked)
             status.set(phase='idle', stt_seconds=round(seconds, 2))

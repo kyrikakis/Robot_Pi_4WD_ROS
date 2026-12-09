@@ -25,6 +25,9 @@ While the map is wanted, the page also gets the state of Nav2's current goal
       kept in <data_dir>/web_settings.json and set again after a Nav2 restart)
   {"t": "speed", "v": m/s (negative: reversing), "w": rad/s}   the speedometer, from
       the EKF's /odom, 5 times a second to visible pages (want speed)
+  call talk {audio: base64 16 kHz mono 16-bit PCM, up to 15 s}   "talk through the
+      robot": on /web/talk to the brain, whose agent (Whisper) writes it out and the
+      robot says it; refused without the agent (status mode not remote)
   {"t": "map_view", "rot": rad, "span": m, "follow": bool, "x", "y"}   the page's map
       view, shared by every device: rotation, zoom (metres across the screen's shorter
       side), following the robot, else the centre (call map_view saves it in
@@ -71,6 +74,7 @@ h264_width (px), audio_tap (the voice node's socket), camera_enabled (live: fals
 sends no camera frames).
 """
 
+import array
 import asyncio
 import base64
 from collections import deque
@@ -82,8 +86,8 @@ import mimetypes
 import os
 import signal
 import socket
-import subprocess
 import ssl
+import subprocess
 import threading
 import time
 
@@ -94,7 +98,7 @@ from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 import numpy as np
 from rainbow_interfaces.action import GoToPlace
-from rainbow_interfaces.msg import BrainStatus, TrackerStatus
+from rainbow_interfaces.msg import BrainStatus, TrackerStatus, Utterance
 from rainbow_interfaces.srv import (DeletePlace, ListPlaces, SavePlace, Say,
                                     SetExpression, SetHeadPose, Track)
 from rainbow_web import grids, system, tls
@@ -128,6 +132,7 @@ RELIABLE_1 = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
 # 100% of a core and Nav2 dropped out of discovery. Losing a frame is harmless.
 BEST_EFFORT_1 = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
 LOG_KEEP = 60
+TALK_MAX_BYTES = 16000 * 2 * 15    # 15 s of 16 kHz 16-bit audio
 GOAL_STATES = {GoalStatus.STATUS_ACCEPTED: 'active', GoalStatus.STATUS_EXECUTING: 'active',
                GoalStatus.STATUS_CANCELING: 'active', GoalStatus.STATUS_SUCCEEDED: 'succeeded',
                GoalStatus.STATUS_CANCELED: 'canceled', GoalStatus.STATUS_ABORTED: 'aborted'}
@@ -219,6 +224,8 @@ class WebNode(Node):
         self.pose_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
         self.pick_pub = self.create_publisher(PoseStamped, '/places/pick', 10)
         self.interaction_pub = self.create_publisher(String, '/power/interaction', 10)
+        # "Talk through the robot": the phone's recording to the brain (agent's Whisper)
+        self.talk_pub = self.create_publisher(Utterance, '/web/talk', 10)
         self.interaction_sent = {}
 
         self.srv = {
@@ -688,7 +695,8 @@ class Server:
         return http.HTTPStatus.OK, headers, body
 
     async def run(self):
-        common = dict(max_size=2 ** 16, ping_interval=5, ping_timeout=10)
+        # 1 MiB: a "talk" recording (up to 15 s of 16 kHz PCM, base64) fits
+        common = dict(max_size=2 ** 20, ping_interval=5, ping_timeout=10)
         ctx = self.tls_context()
         if ctx is None:
             async with websockets.serve(self.serve, None, self.node.port,  # IPv4 and IPv6
@@ -1245,6 +1253,16 @@ class Server:
             return res.success, res.message
         if op == 'place_go':
             return await self.go_to_place(str(args.get('place', '')))
+        if op == 'talk':
+            if (self.last.get('status') or {}).get('mode') != 'remote':
+                return False, 'no Whisper: the agent on the Mac is not connected'
+            raw = base64.b64decode(str(args.get('audio', '')))[:TALK_MAX_BYTES]
+            if len(raw) < 16000:        # under half a second
+                return False, 'too short: hold the button while you speak'
+            msg = Utterance(sample_rate=16000)
+            msg.samples = array.array('h', raw[:len(raw) // 2 * 2])
+            node.talk_pub.publish(msg)
+            return True, 'sent: Rainbow will say it (Whisper on the Mac writes it out)'
         if op == 'map_view':
             view = {'rot': math.remainder(float(args.get('rot', 0.0)), 2 * math.pi),
                     'follow': bool(args.get('follow', True))}
