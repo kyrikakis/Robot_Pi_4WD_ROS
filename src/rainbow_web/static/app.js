@@ -600,6 +600,7 @@ const mapView = {
   fitted: true,       // zoom chosen automatically (until the user zooms)
   tool: null,         // 'goal' | 'pose' | 'place'
   draft: null,        // {x, y, yaw} while placing an arrow
+  pending: null,      // a goal or pose marked, waiting for Go / Set (two steps)
   goal: null,
   needsDraw: false,
 
@@ -738,12 +739,15 @@ const mapView = {
   setTool(tool) {
     this.tool = tool;
     this.draft = null;
+    this.pending = null;
+    showConfirm(null);
     $$('#maptools .mode').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
     const hints = {
       goal: 'Tap where to go, drag to set the direction',
       pose: 'Tap where the robot is, drag the way it faces',
       place: 'Tap the place, drag the direction, then name it',
     };
+    if (tool === 'goal' || tool === 'pose') hints[tool] += ', then press ' + (tool === 'goal' ? 'Go' : 'Set');
     $('#hint').textContent = hints[tool] || '';
     $('#hint').classList.toggle('hidden', !tool);
     this.dirty();
@@ -964,7 +968,8 @@ const mapView = {
       mapView.zoomTarget = null;
       pinch = { dist: Math.hypot(a[0] - b[0], a[1] - b[1]), scale: mapView.scale,
         angle: Math.atan2(b[1] - a[1], b[0] - a[0]), rot: mapView.userRot, rotating: false };
-      mapView.draft = null;
+      // zooming while marking: back to the marked arrow (if any), not a half-dragged one
+      mapView.draft = mapView.pending ? Object.assign({}, mapView.pending) : null;
     }
   });
   el.addEventListener('pointermove', (e) => {
@@ -1034,7 +1039,9 @@ const mapView = {
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', (e) => {
-    pts.delete(e.pointerId); pinch = null; mapRotating = false; mapView.draft = null; mapView.dirty();
+    pts.delete(e.pointerId); pinch = null; mapRotating = false;
+    mapView.draft = mapView.pending ? Object.assign({}, mapView.pending) : null;
+    mapView.dirty();
   });
   el.addEventListener('wheel', (e) => {
     // proportional to the wheel's travel (a trackpad sends many small steps, a mouse
@@ -1155,15 +1162,19 @@ function tapMap(p) {
   else closeSheet();
 }
 
+// Goals and poses take two steps: the arrow marked on the map stays (tap and drag
+// again to move it), and Go / Set at the top middle sends it
 function finishTool(tool, draft) {
   const args = { x: draft.x, y: draft.y, yaw: draft.yaw };
+  if (tool === 'goal' || tool === 'pose') {
+    draft.finger = null;
+    mapView.pending = Object.assign({}, draft);
+    showConfirm(tool);
+    mapView.dirty();
+    return;
+  }
   mapView.setTool(null);
-  if (tool === 'goal') {
-    mapView.goal = args;
-    call('goal', args);
-  } else if (tool === 'pose') {
-    call('initialpose', args);
-  } else if (tool === 'place') {
+  if (tool === 'place') {
     mapView.draft = Object.assign({}, args);
     mapView.tool = 'place';
     mapView.dirty();
@@ -1182,6 +1193,29 @@ function finishTool(tool, draft) {
       box.append(save, button('Cancel', closeSheet));
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); });
     }, () => { mapView.draft = null; mapView.tool = null; mapView.dirty(); });
+  }
+}
+
+function showConfirm(tool) {
+  const box = $('#confirm');
+  box.classList.toggle('hidden', !tool);
+  box.classList.toggle('goal', tool === 'goal');
+  box.classList.toggle('pose', tool === 'pose');
+  $('#confirm-go').textContent = tool === 'pose' ? '📍 Set' : '🏁 Go';
+  if (tool) $('#hint').classList.add('hidden');
+}
+
+function sendPending() {
+  const tool = mapView.tool;
+  const p = mapView.pending;
+  if (!p || (tool !== 'goal' && tool !== 'pose')) return;
+  const args = { x: p.x, y: p.y, yaw: p.yaw };
+  mapView.setTool(null);
+  if (tool === 'goal') {
+    mapView.goal = args;
+    call('goal', args);
+  } else {
+    call('initialpose', args);
   }
 }
 
@@ -1986,6 +2020,8 @@ function setup() {
   $('#btn-full').addEventListener('click', toggleFullscreen);
   $('#btn-listen').addEventListener('click', () => listen.toggle());
   $('#nav-cancel').addEventListener('click', () => call('stop'));
+  $('#confirm-go').addEventListener('click', sendPending);
+  $('#confirm-cancel').addEventListener('click', () => mapView.setTool(null));
 
   $$('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 

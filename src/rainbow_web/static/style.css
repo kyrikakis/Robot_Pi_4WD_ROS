@@ -244,6 +244,20 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
   font-size: 13px; white-space: nowrap;
 }
 .nav-banner button { padding: 4px 10px; border-radius: 999px; }
+/* Go / Set for a marked goal or pose: top middle, under the goal banner if shown */
+.confirm {
+  position: fixed; top: 54px; left: calc((100vw - var(--dw)) / 2); transform: translateX(-50%);
+  z-index: 9; transition: left var(--slide); display: flex; gap: 8px; align-items: center;
+}
+.nav-banner:not(.hidden) + .confirm { top: 100px; }
+.confirm button {
+  height: 44px; padding: 0 16px; border-radius: 14px; font-size: 17px; font-weight: 700;
+  background: var(--panel); border: 2px solid var(--line);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+}
+.confirm button.go { min-width: 110px; color: #fff; }
+.confirm.goal button.go { background: #2e7d32; border-color: #3ddc84; }
+.confirm.pose button.go { background: #1565c0; border-color: #4aa3ff; }
 
 /* ---- drawer ---- */
 .drawer {
