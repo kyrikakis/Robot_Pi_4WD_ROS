@@ -9,8 +9,10 @@
     margin: 0; padding: 20px; max-width: 640px; }
   h1 { font-size: 22px; margin: 0 0 8px; }
   h2 { font-size: 17px; margin: 22px 0 6px; }
-  a.button { display: inline-block; margin: 12px 0; padding: 12px 18px; border-radius: 12px;
+  a.button { display: inline-block; margin: 12px 8px 12px 0; padding: 12px 18px; border-radius: 12px;
     background: #4aa3ff; color: #fff; text-decoration: none; font-weight: 700; }
+  a.button.alt { background: #2a2e38; border: 1px solid #3a3f4b; }
+  ul { padding-left: 22px; } ul li { margin: 4px 0; }
   ol { padding-left: 22px; } li { margin: 4px 0; }
   .muted { color: #9aa0ae; font-size: 14px; }
   code { background: #23262e; padding: 1px 5px; border-radius: 5px; }
@@ -18,9 +20,18 @@
 </head>
 <body>
 <h1>Trust Rainbow, once per phone</h1>
-<p>Rainbow's page runs on HTTPS with the robot's own certificate. Install the robot's
-certificate once, and <code>https://rainbow.local</code> opens without warnings.</p>
+<p>Rainbow's page can run on HTTPS with the robot's own certificate. Install it once on
+this phone or computer, and <code>https://rainbow.local</code> opens without warnings.</p>
+<h2>Why HTTPS</h2>
+<ul>
+  <li><b>Talk through the robot</b>: hold 🎙️, speak, and Rainbow says it (browsers allow the
+    microphone only on HTTPS).</li>
+  <li><b>Keep the screen on</b> the proper way while driving (no workaround).</li>
+  <li><b>Smoother camera</b>: the faster video player (WebCodecs) works only on HTTPS.</li>
+  <li>The remote control is <b>encrypted</b> on your Wi-Fi.</li>
+</ul>
 <a class="button" href="/ca.crt">Download the certificate</a>
+<a class="button alt" href="/" id="stay-http">Continue on plain http</a>
 
 <h2>iPhone / iPad (use Safari)</h2>
 <ol>
@@ -45,8 +56,15 @@ certificate once, and <code>https://rainbow.local</code> opens without warnings.
 </ol>
 
 <p><a class="button" href="https://rainbow.local/">Open Rainbow (HTTPS)</a></p>
-<p class="muted">Not trusted yet? <a href="/">The page works on plain http</a> meanwhile (it moves to HTTPS by itself once the certificate is trusted).
+<p class="muted">On plain http everything else works. The page moves to HTTPS by itself once
+the certificate is trusted; the System tab's <b>Use HTTPS</b> brings you back here.
 The certificate is the robot's own: its key never leaves the robot, and it only vouches
 for the robot.</p>
+<script>
+  // "Continue on plain http": remembered in this browser, so the page opens directly
+  document.getElementById('stay-http').addEventListener('click', () => {
+    try { localStorage.setItem('stayHttp', '1'); } catch (e) { /* private mode */ }
+  });
+</script>
 </body>
 </html>

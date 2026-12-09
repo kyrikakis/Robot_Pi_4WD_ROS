@@ -279,9 +279,11 @@ const talk = {
     btn.title = ok ? 'Hold to talk: Whisper writes it out and Rainbow says it'
       : !this.supported() ? 'Talking needs the page on https://rainbow.local'
         : 'Talking needs Whisper: the agent on the Mac is not connected';
-    chip('#chip-talk', '🎙️', ok ? 'ok' : '');
-    $('#chip-talk').title = ok ? 'Whisper ready: hold 🎙️ to talk through the robot'
-      : btn.title;
+    // the agent on the Mac: the AI, Whisper and talking through the robot
+    const agent = state.connected && !!state.status && state.status.mode === 'remote';
+    chip('#chip-ai', '✨', agent ? 'ok' : 'bad');
+    $('#chip-ai').title = agent ? 'The agent (AI, Whisper) is connected'
+      : 'The agent on the Mac (AI, Whisper) is not connected';
   },
   async start() {
     if (!this.available() || this.busy) return;
@@ -1932,21 +1934,33 @@ document.addEventListener('visibilitychange', () => {
 /* On plain http: move to HTTPS when this browser trusts the robot's certificate (the
    probe of https://.../ping loads only then), else stay here and say once how to get
    the HTTPS features. ?http stays on http. */
+// Whether this browser trusts the robot's certificate: https://.../ping loads only then
+function httpsTrusted() {
+  const timer = new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 2500));
+  return Promise.race([fetch(`https://${location.hostname}/ping`, { mode: 'no-cors', cache: 'no-store' }), timer])
+    .then(() => true, () => false);
+}
 function preferHttps() {
   if (location.protocol !== 'http:' || new URLSearchParams(location.search).has('http')) return;
-  const target = `https://${location.hostname}${location.pathname}`;
-  const timer = new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 2500));
-  Promise.race([fetch(`https://${location.hostname}/ping`, { mode: 'no-cors', cache: 'no-store' }), timer])
-    .then(() => location.replace(target))
-    .catch(() => {
-      if (sessionStorage.getItem('httpNoted')) return;
-      sessionStorage.setItem('httpNoted', '1');
-      toast('Plain http: talking and keeping the screen on need the robot\'s certificate (rainbow.local/ca)');
-    });
+  httpsTrusted().then((ok) => {
+    if (ok) location.replace(`https://${location.hostname}${location.pathname}`);
+    // the first time without the certificate: the screen that explains it (its
+    // "Continue on plain http" saves the choice, the System tab's "Use HTTPS" clears it)
+    else if (!localStorage.getItem('stayHttp')) location.replace('/ca');
+  });
+}
+async function useHttps() {
+  localStorage.removeItem('stayHttp');
+  if (await httpsTrusted()) location.replace(`https://${location.hostname}/`);
+  else location.href = '/ca';
 }
 
 function setup() {
   preferHttps();
+  const onHttps = location.protocol === 'https:';
+  $('#btn-https').disabled = onHttps;
+  $('#https-state').textContent = onHttps ? 'on HTTPS' : 'plain http (no talking, no proper keep-awake)';
+  $('#btn-https').addEventListener('click', useHttps);
   const tb = $('#btn-talk');
   tb.addEventListener('pointerdown', (e) => { e.preventDefault(); talk.released = false; talk.start(); });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => tb.addEventListener(ev, () => talk.stop()));

@@ -134,7 +134,15 @@ button.icon {
   background: var(--panel);
 }
 button.icon:disabled { opacity: 0.35; }
-button.icon.rec { background: #d32f2f; border-color: #ff6b6b; }   /* talking */
+/* hold to talk: beside the head stick, on its inner side, thumb-sized */
+.head-buttons {
+  position: absolute; bottom: var(--sy); left: calc(var(--sx-l) + var(--stick) + 14px);
+  display: flex; flex-direction: column; gap: 8px;
+}
+button.talk { width: 64px; height: 64px; padding: 0; border-radius: 50%; font-size: 28px;
+  background: var(--panel); }
+button.talk:disabled { opacity: 0.35; }
+button.talk.rec { background: #d32f2f; border-color: #ff6b6b; }   /* talking */
 /* STOP: a rounded rectangle in the drive column, above the speed button */
 button.stop {
   height: 58px; padding: 0; border-radius: 16px;

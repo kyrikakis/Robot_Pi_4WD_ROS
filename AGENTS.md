@@ -622,7 +622,9 @@ when new work comes up, add it here.
   or when the address changes). The page is on https://rainbow.local (443); plain http
   (80) serves /ca (install the authority once per phone) and the page too: on http it
   probes https://.../ping and moves to HTTPS only if the browser trusts the certificate
-  (else it stays on http, /?http never moves). Measured: AES-GCM 2.3 GB/s a core.
+  (else, the first time, it opens /ca, whose "Continue on plain http" is remembered in
+  that browser; the System tab's "Use HTTPS" clears it; /?http never moves). Measured:
+  AES-GCM 2.3 GB/s a core.
   Speedometer in the top bar's middle (the EKF's `/odom` speed, m/s, 5 times a second to
   visible pages only); beside the drive stick a column of STOP, speed, strafe (2026-12-08).
   The System tab (Pi CPU per core, clock, throttling, memory, disk, Wi-Fi, every
@@ -640,11 +642,11 @@ when new work comes up, add it here.
   Listen (🔊 in the top bar, 2026-11-28): the robot's mic from the voice node's
   audio tap, sent as G.711 mu-law (16 kHz, 128 kbit/s, no encoder process; ~0.01 ms
   per 80 ms chunk on the Pi), played with Web Audio ~0.25 s behind. Not yet heard on
-  a phone. Talk through the robot (2026-12-09, needs HTTPS and the agent): hold 🎙️ in the
-  top bar; the phone's recording (16 kHz, up to 15 s) goes to the brain on `/web/talk`,
+  a phone. Talk through the robot (2026-12-09, needs HTTPS and the agent): hold 🎙️ beside the
+  head stick; the phone's recording (16 kHz, up to 15 s) goes to the brain on `/web/talk`,
   then to the agent as an utterance with `relay` true: Whisper only (no model), and the
-  robot says the text (`say` with answer true, so even in quiet mode). The 🎙️ chip is
-  green while the agent is connected. Not yet heard on a phone.
+  robot says the text (`say` with answer true, so even in quiet mode). The ✨ chip is
+  green while the agent (AI, Whisper) is connected. Not yet heard on a phone.
   Sticks checked on domain 77 with synthetic touches (20 Hz, zeros on release).
   The ESP was unplugged then (no `/dev/ttyUSB*`), so no drive yet. Still to do with
   the owner: a drive on the phone, the head stick's feel, the page on an iPhone.

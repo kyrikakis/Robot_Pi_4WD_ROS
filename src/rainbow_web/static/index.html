@@ -33,7 +33,7 @@
     <span id="chip-power" class="chip" title="Power: active (sensors on), idle (sensors off) or asleep (navigation and the camera off)">--</span>
     <span id="chip-nav" class="chip" title="Nav2">Nav</span>
     <span id="chip-esp" class="chip" title="ESP board">ESP</span>
-    <span id="chip-talk" class="chip" title="Whisper (the agent on the Mac): needed to talk through the robot">🎙️</span>
+    <span id="chip-ai" class="chip" title="The agent on the Mac (AI, Whisper, talking through the robot)">✨</span>
     <span id="chip-pi" class="chip tap" title="Pi CPU load and temperature: tap for the System tab">Pi --</span>
     <span id="chip-lifted" class="chip warn hidden">Lifted</span>
   </div>
@@ -42,7 +42,6 @@
     <span id="activity" class="activity"></span>
     <button id="btn-sleep" class="icon" aria-label="Sleep" title="Sleep: navigation and the camera off until the robot is used again (turns this page's camera view off)">💤</button>
     <button id="btn-quiet" class="icon" aria-label="Quiet" title="Quiet: the robot speaks only when someone talks to it (the Say box still speaks)">🗣️</button>
-    <button id="btn-talk" class="icon" aria-label="Talk through the robot" title="Hold to talk: Whisper writes it out and Rainbow says it" disabled>🎙️</button>
     <button id="btn-listen" class="icon" aria-label="Listen" title="Listen to the robot's microphone">🔇</button>
     <button id="btn-swap" class="icon" aria-label="Camera or map" title="Camera / map">⇄</button>
     <button id="btn-full" class="icon" aria-label="Full screen" title="Full screen">⛶</button>
@@ -72,6 +71,9 @@
 <div class="stick-zone left" id="zone-head">
   <div class="stick"><div class="knob"></div></div>
   <div class="stick-label">HEAD <small>double-tap: centre</small></div>
+  <div class="head-buttons">
+    <button id="btn-talk" class="talk" aria-label="Talk through the robot" title="Hold to talk: Whisper writes it out and Rainbow says it" disabled>🎙️</button>
+  </div>
 </div>
 <div class="stick-zone right" id="zone-drive">
   <div class="stick"><div class="knob"></div></div>
@@ -163,6 +165,7 @@
     <dl id="sys-hailo" class="kv"></dl>
     <h3>Network</h3>
     <dl id="sys-net" class="kv"></dl>
+    <div class="row"><button id="btn-https">Use HTTPS</button><span id="https-state" class="muted"></span></div>
     <h3>Programs</h3>
     <table id="sys-programs" class="programs"></table>
     <p class="muted">CPU % per program is of one core (the Pi has 4: 400 % in all); the indented rows are each program's processes (nodes, and helpers like arecord or ffmpeg), each also counted in its program. Updated every 2 s while this tab is open.</p>
