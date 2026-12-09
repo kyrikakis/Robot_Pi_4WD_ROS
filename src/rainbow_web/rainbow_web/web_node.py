@@ -678,6 +678,13 @@ class Server:
     async def http(self, path, headers):
         if path.split('?')[0] == '/ws':
             return None          # go on with the WebSocket handshake
+        if path.split('?')[0] == '/ping':
+            # the page on http probes https://.../ping: it loads only if the browser
+            # trusts the robot's certificate, and then the page moves to HTTPS
+            return http.HTTPStatus.NO_CONTENT, [('Access-Control-Allow-Origin', '*'),
+                                                ('Cache-Control', 'no-store'),
+                                                ('Content-Length', '0'),
+                                                ('Connection', 'close')], b''
         name = path.split('?')[0].lstrip('/') or 'index.html'
         # normpath, not realpath: with colcon's --symlink-install the files are
         # symlinks into build/
@@ -711,7 +718,7 @@ class Server:
                                  process_request=self.http_plain, **common):
             self.node.get_logger().info(
                 f'web UI on https://rainbow.local/ (port {self.node.https_port}); '
-                f'http port {self.node.port}: /ca and a redirect')
+                f'http port {self.node.port}: /ca, and the page without the certificate')
             asyncio.ensure_future(self.tls_renew_loop(ctx))
             await self.nav_speed_loop()
 
@@ -745,13 +752,13 @@ class Server:
                 self.node.get_logger().warning(f'certificate renewal failed: {e}')
 
     async def http_plain(self, path, headers):
-        """Serve plain http: the authority to install, and a redirect to HTTPS.
+        """Serve plain http: the authority to install, and the page as before.
 
-        /ca (instructions) and /ca.crt (the authority); the page itself goes to HTTPS
-        unless asked for with ?http (a phone that does not trust the robot yet); the
-        rest (its files, the WebSocket) is served as before.
+        /ca (instructions) and /ca.crt (the authority). The page itself is served too:
+        it moves to HTTPS by itself when the browser trusts the robot's certificate
+        (it probes https://.../ping), and stays on http when not.
         """
-        name, _, query = path.partition('?')
+        name = path.partition('?')[0]
         if name == '/ca.crt':
             with open(self.ca_path, 'rb') as f:
                 body = f.read()
@@ -761,11 +768,6 @@ class Server:
                 ('Content-Length', str(len(body))), ('Connection', 'close')], body
         if name == '/ca':
             return await self.http('/ca.html', headers)
-        if name in ('/', '/index.html') and 'http' not in query.split('&'):
-            host = (headers.get('Host') or 'rainbow.local').split(':')[0]
-            port = '' if self.node.https_port == 443 else f':{self.node.https_port}'
-            return http.HTTPStatus.FOUND, [('Location', f'https://{host}{port}{path}'),
-                                           ('Content-Length', '0'), ('Connection', 'close')], b''
         return await self.http(path, headers)
 
     # ---- speeds ------------------------------------------------------------------

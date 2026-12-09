@@ -1929,7 +1929,24 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') keepAwake.start();
 });
 
+/* On plain http: move to HTTPS when this browser trusts the robot's certificate (the
+   probe of https://.../ping loads only then), else stay here and say once how to get
+   the HTTPS features. ?http stays on http. */
+function preferHttps() {
+  if (location.protocol !== 'http:' || new URLSearchParams(location.search).has('http')) return;
+  const target = `https://${location.hostname}${location.pathname}`;
+  const timer = new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 2500));
+  Promise.race([fetch(`https://${location.hostname}/ping`, { mode: 'no-cors', cache: 'no-store' }), timer])
+    .then(() => location.replace(target))
+    .catch(() => {
+      if (sessionStorage.getItem('httpNoted')) return;
+      sessionStorage.setItem('httpNoted', '1');
+      toast('Plain http: talking and keeping the screen on need the robot\'s certificate (rainbow.local/ca)');
+    });
+}
+
 function setup() {
+  preferHttps();
   const tb = $('#btn-talk');
   tb.addEventListener('pointerdown', (e) => { e.preventDefault(); talk.released = false; talk.start(); });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => tb.addEventListener(ev, () => talk.stop()));
