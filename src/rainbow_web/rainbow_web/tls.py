@@ -26,7 +26,7 @@ def _openssl(*args, cwd):
 
 
 def alt_names(hosts, ips):
-    """The subjectAltName value: DNS names, then IP addresses, in a stable order."""
+    """Return the subjectAltName value: DNS names, then IP addresses, in a stable order."""
     names = [f'DNS:{h}' for h in sorted(set(hosts))]
     names += [f'IP:{ip}' for ip in sorted(set(ips))]
     return ','.join(names)
@@ -94,7 +94,7 @@ def ensure(tls_dir, hosts, ips):
 
 
 def home_ipv4():
-    """This machine's IPv4 addresses that phones can reach (not loopback or Docker's)."""
+    """Return this machine's IPv4 addresses phones can reach (not loopback or Docker's)."""
     try:
         out = subprocess.run(['hostname', '-I'], capture_output=True, text=True,
                              timeout=5).stdout

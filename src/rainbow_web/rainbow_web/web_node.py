@@ -696,7 +696,7 @@ class Server:
 
     async def run(self):
         # 1 MiB: a "talk" recording (up to 15 s of 16 kHz PCM, base64) fits
-        common = dict(max_size=2 ** 20, ping_interval=5, ping_timeout=10)
+        common = {'max_size': 2 ** 20, 'ping_interval': 5, 'ping_timeout': 10}
         ctx = self.tls_context()
         if ctx is None:
             async with websockets.serve(self.serve, None, self.node.port,  # IPv4 and IPv6
@@ -722,7 +722,7 @@ class Server:
         return tls.ensure(n.tls_dir, n.tls_hosts, ['127.0.0.1'] + tls.home_ipv4())
 
     def tls_context(self):
-        """The server's SSL context, or None (no tls_dir, or the certificates failed)."""
+        """Return the server's SSL context, or None (no tls_dir, or no certificates)."""
         if not self.node.tls_dir:
             return None
         try:
@@ -745,9 +745,12 @@ class Server:
                 self.node.get_logger().warning(f'certificate renewal failed: {e}')
 
     async def http_plain(self, path, headers):
-        """Plain http: /ca (instructions) and /ca.crt (the authority to install), the
-        page itself redirected to HTTPS unless asked for with ?http (a phone that does
-        not trust the robot yet); the rest (its files, the WebSocket) served as before."""
+        """Serve plain http: the authority to install, and a redirect to HTTPS.
+
+        /ca (instructions) and /ca.crt (the authority); the page itself goes to HTTPS
+        unless asked for with ?http (a phone that does not trust the robot yet); the
+        rest (its files, the WebSocket) is served as before.
+        """
         name, _, query = path.partition('?')
         if name == '/ca.crt':
             with open(self.ca_path, 'rb') as f:
