@@ -58,6 +58,16 @@ asks whom to meet first; switch_face turns to the other one); their face is save
 by its track id, someone coming into view meanwhile is one face_joined event, and
 once the face is saved the next stranger in view is a face_unknown (after: name).
 set_pose_estimate publishes /initialpose for AMCL (startup localization).
+Photos on the move (rainbow_brain.keyframes, docs/brain.md "Relocalization from
+photos"): while AMCL is sure (keyframe_max_pos_std / keyframe_max_yaw_std, at least
+keyframe_min_updates AMCL updates since the last /initialpose and one within
+keyframe_amcl_fresh_s), the robot turns slower than keyframe_max_turn_rate, the head
+is still and level and the robot is awake, a camera frame is kept with the camera's
+pose in the map at the moment it was taken (AMCL's latest map -> odom, which lags
+while driving, times odom -> camera_link at the frame's stamp minus
+keyframe_latency_s), in <data_dir>/keyframes/<map_name>/, one per slot (0.5 m cell,
+one of 8 directions) and refresh. The camera is subscribed only while a photo is
+wanted, and keyframe_hold_s after.
 Quiet (off unless switched on; saved in <data_dir>/settings.json): the robot says
 nothing on its own, not even the low-battery warning or a call for help; it still
 answers for answer_window_s (30 s) after a command or a request (an utterance the
@@ -106,8 +116,8 @@ lidar_wait_s for the first scan before Nav2 gets the goal.
 Sleep (power_manager in rainbow_drivers pauses Nav2 and stops the Hailo after
 5 min without interaction): a move, a photo or tracking first wakes the robot
 and waits up to power_wait_s for /power/state "awake".
-Reads: TF map -> base_footprint, /amcl_pose, /battery, /bno055/imu, /cmd_vel (to
-know whether the robot is commanded to move); /scan and /odom_raw only for their
+Reads: TF map -> base_footprint, /amcl_pose, /initialpose, /battery, /bno055/imu,
+/cmd_vel (to know whether the robot is commanded to move); /scan and /odom_raw only for their
 arrival times (not deserialized)
 Link: WebSocket on link_port (8766); token in <data_dir>/link_token.
 
@@ -134,6 +144,7 @@ from rainbow_brain.commands import parse, phrases
 from rainbow_brain.faces import detection_count, framed, Roster, save_outcome
 from rainbow_brain.goal_client import GoalClient
 from rainbow_brain.greeting import Attention
+from rainbow_brain.keyframes import KeyframeStore, measure
 from rainbow_brain.lift import LIFT_PHRASES, LiftDetector, pick_phrase, PUT_DOWN_PHRASES
 from rainbow_brain.link import LinkServer, load_token
 from rainbow_brain.people import People
@@ -147,6 +158,7 @@ from rcl_interfaces.msg import Log
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
@@ -435,6 +447,46 @@ class BrainNode(Node):
         # The head node's state: no photos while it moves or settles
         self.head_moving = False
         self.create_subscription(Bool, '/head/moving', self.on_head_moving, LATCHED)
+        # Photos on the move for relocalization (see the module docstring)
+        self.amcl_updates = 0           # /amcl_pose messages since the last /initialpose
+        self.amcl_at = None             # when the last one arrived (monotonic s)
+        self.create_subscription(PoseWithCovarianceStamped, '/initialpose',
+                                 self.on_initialpose, 10, callback_group=self.group)
+        self.keyframes = None
+        if param('keyframes_enabled', True).value:
+            self.keyframes = KeyframeStore(
+                os.path.join(self.data_dir, 'keyframes'), self.map_name,
+                cell_m=param('keyframe_cell_m', 0.5).value,
+                headings=param('keyframe_headings', 8).value,
+                per_slot=param('keyframe_per_slot', 2).value,
+                refresh_s=param('keyframe_refresh_s', 600.0).value,
+                warn=self.get_logger().warning)
+            self.get_logger().info(f'{len(self.keyframes.photos)} photos for relocalization '
+                                   f'in {self.keyframes.dir}')
+        # Stricter than 'sure' (0.25 m, 0.2 rad): a photo tagged with a wrong pose would
+        # send the robot to the wrong place later
+        self.kf_max_pos_std = param('keyframe_max_pos_std', 0.15).value
+        self.kf_max_yaw_std = param('keyframe_max_yaw_std', 0.1).value
+        self.kf_min_updates = param('keyframe_min_updates', 10).value
+        self.kf_amcl_fresh = param('keyframe_amcl_fresh_s', 2.0).value
+        # Turning blurs the frame and smears its heading (rad/s)
+        self.kf_max_turn_rate = param('keyframe_max_turn_rate', 0.3).value
+        self.kf_max_tilt = math.radians(param('keyframe_max_tilt_deg', 10.0).value)
+        # The Hailo stamps a frame on publishing: it was taken about this much earlier
+        # (estimated, like the tracker's frame_latency_s)
+        self.kf_latency = param('keyframe_latency_s', 0.15).value
+        self.kf_hold = param('keyframe_hold_s', 30.0).value
+        self.camera_frame = param('camera_frame', 'camera_link').value
+        self.odom_frame = param('odom_frame', 'odom').value
+        self.kf_lock = threading.Lock()
+        self.kf_want = False            # the next camera frame is wanted
+        self.kf_frame = None            # a wanted frame (serialized), kept at the next tick
+        self.kf_sub = None
+        self.kf_wanted_at = -1e9
+        self.kf_new = 0                 # photos kept since start
+        if self.keyframes is not None:
+            self.create_timer(param('keyframe_period_s', 1.0).value, self.keyframe_tick,
+                              callback_group=self.group)
         self.tracking_lost = False
         self.tracking = ''          # what the head follows ('' = nothing)
         self.create_subscription(TrackerStatus, '/tracker/status', self.on_tracker_status,
@@ -563,6 +615,13 @@ class BrainNode(Node):
 
     def on_amcl(self, msg):
         self.amcl = msg
+        self.amcl_updates += 1
+        self.amcl_at = time.monotonic()
+
+    def on_initialpose(self, _msg):
+        # A pose from anyone (pose_keeper's saved one, the phone, a photo): AMCL takes
+        # it as given; only its own updates from the lidar afterwards count
+        self.amcl_updates = 0
 
     def on_battery(self, msg):
         self.battery = msg.data / 10.0
@@ -1488,6 +1547,125 @@ class BrainNode(Node):
         if msg is None:
             return None
         return self.shrink(bytes(msg.data))
+
+    # Photos on the move for relocalization
+
+    def keyframe_blocked(self):
+        """Why no photo can be kept now, or None."""
+        if self.lifted or self.low_battery or self.localizing:
+            return 'busy'
+        if self.power_state not in (None, 'awake'):
+            return 'asleep'
+        if self.head_moving:
+            return 'head moving'
+        if (self.amcl is None or self.amcl_updates < self.kf_min_updates
+                or self.amcl_at is None or time.monotonic() - self.amcl_at > self.kf_amcl_fresh):
+            return 'AMCL not updating'
+        _, pos_std, yaw_std = self.certainty()
+        if pos_std >= self.kf_max_pos_std or yaw_std >= self.kf_max_yaw_std:
+            return 'not sure'
+        return None
+
+    def camera_pose(self, t):
+        """(x, y, yaw) of the camera in the map at time t, and its pitch on the robot.
+
+        AMCL's latest map -> odom (it lags while driving and changes slowly) times the
+        odometry's odom -> camera at t (smooth, follows the head); None without TF.
+        """
+        try:
+            m = self.tf_buffer.lookup_transform(self.map_frame, self.odom_frame, Time())
+            o = self.tf_buffer.lookup_transform(self.odom_frame, self.camera_frame, t)
+            b = self.tf_buffer.lookup_transform(self.base_frame, self.camera_frame, t)
+        except TransformException:
+            return None
+        mt, ot = m.transform, o.transform
+        theta = yaw_of(mt.rotation)
+        ox, oy = ot.translation.x, ot.translation.y
+        x = mt.translation.x + math.cos(theta) * ox - math.sin(theta) * oy
+        y = mt.translation.y + math.sin(theta) * ox + math.cos(theta) * oy
+        yaw = math.atan2(math.sin(theta + yaw_of(ot.rotation)),
+                         math.cos(theta + yaw_of(ot.rotation)))
+        q = b.transform.rotation
+        pitch = math.asin(max(-1.0, min(1.0, 2.0 * (q.w * q.y - q.z * q.x))))
+        return x, y, yaw, pitch
+
+    def motion_at(self, t, span=0.2):
+        """(turn rate rad/s, speed m/s) of the robot over the span s before t, or None."""
+        try:
+            a = self.tf_buffer.lookup_transform(self.odom_frame, self.base_frame,
+                                                t - Duration(seconds=span))
+            b = self.tf_buffer.lookup_transform(self.odom_frame, self.base_frame, t)
+        except TransformException:
+            return None
+        turn = yaw_of(b.transform.rotation) - yaw_of(a.transform.rotation)
+        turn = math.atan2(math.sin(turn), math.cos(turn))
+        dx = b.transform.translation.x - a.transform.translation.x
+        dy = b.transform.translation.y - a.transform.translation.y
+        return turn / span, math.hypot(dx, dy) / span
+
+    def keyframe_tick(self):
+        """Keep the frame wanted at the last tick; want the next one if a photo would help."""
+        with self.kf_lock:
+            raw, self.kf_frame = self.kf_frame, None
+        if raw is not None:
+            try:
+                self.keep_keyframe(raw)
+            except Exception as e:  # a photo is never worth stopping the brain
+                self.get_logger().warning(f'keyframe: {type(e).__name__}: {e}')
+        now = time.monotonic()
+        want = False
+        if self.keyframe_blocked() is None:
+            pose = self.camera_pose(Time())
+            want = (pose is not None and abs(pose[3]) <= self.kf_max_tilt
+                    and self.keyframes.wants(*pose[:3]))
+        if want:
+            self.kf_wanted_at = now
+            if self.kf_sub is None:
+                # Raw: only the frame kept is deserialized (720p JPEGs at 15 Hz)
+                self.kf_sub = self.create_subscription(
+                    CompressedImage, self.photo_topic, self.on_keyframe_image,
+                    qos_profile_sensor_data, callback_group=self.group, raw=True)
+        elif self.kf_sub is not None and now - self.kf_wanted_at > self.kf_hold:
+            self.destroy_subscription(self.kf_sub)
+            self.kf_sub = None
+        self.kf_want = want
+
+    def on_keyframe_image(self, raw):
+        if self.kf_want:
+            self.kf_want = False
+            with self.kf_lock:
+                self.kf_frame = raw
+
+    def keep_keyframe(self, raw):
+        """Keep a camera frame with the camera's pose when it was taken, if all is still well."""
+        msg = deserialize_message(raw, CompressedImage)
+        stamp = Time.from_msg(msg.header.stamp)
+        if stamp.nanoseconds == 0 or self.keyframe_blocked() is not None:
+            return
+        t = stamp - Duration(seconds=self.kf_latency)
+        pose, motion = self.camera_pose(t), self.motion_at(t)
+        if pose is None or motion is None:
+            return
+        x, y, yaw, pitch = pose
+        if (abs(motion[0]) > self.kf_max_turn_rate or abs(pitch) > self.kf_max_tilt
+                or not self.keyframes.wants(x, y, yaw)):
+            return
+        jpeg = self.shrink(bytes(msg.data))
+        try:
+            measured = measure(jpeg)
+        except ImportError:
+            measured = None
+        _, pos_std, yaw_std = self.certainty()
+        meta = {'x': round(x, 3), 'y': round(y, 3), 'yaw': round(yaw, 4),
+                'pos_std': round(pos_std, 3), 'yaw_std': round(yaw_std, 4),
+                'turn_rate': round(motion[0], 3), 'speed': round(motion[1], 3)}
+        if measured is not None:
+            meta['brightness'], meta['sharpness'] = round(measured[0], 1), round(measured[1], 1)
+        if self.keyframes.add(jpeg, meta) is not None:
+            self.kf_new += 1
+            self.get_logger().info(
+                f'photos for relocalization: {self.kf_new} new since start, '
+                f'{len(self.keyframes.photos)} on this map', throttle_duration_sec=60.0)
 
     def shrink(self, jpeg):
         try:

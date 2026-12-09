@@ -521,8 +521,7 @@ when new work comes up, add it here.
   default is 60 deg/s (2026-11-26). Still to
   measure: the settle time (estimated 0.2 s + 5 ms/deg;
   measure with the ToF image going still, robot at rest) and `servo_latency_s`
-  (0.05 s, estimated). Then photos in several directions for startup
-  localization. Tracking (`track` skill, tracker node in `rainbow_brain`,
+  (0.05 s, estimated). Tracking (`track` skill, tracker node in `rainbow_brain`,
   docs/brain.md "Tracking") tracked the owner on the robot (2026-11-25): face,
   then the body box when no face is visible, still in the quiet zone, back to
   the centre when lost. Standing in front of the robot the face is above the
@@ -693,6 +692,15 @@ when new work comes up, add it here.
   Hailo's GStreamer pipeline (a leaky branch after the box overlay, on only while a
   page watches, per quality) would cost ~8-9% / ~15-16% there and spare rainbow_web
   the 225 KB frames. Needs a change in `hailo_tappas_ros2` and its image rebuilt.
+- Relocalization from photos (`docs/brain.md`, 2026-12-09; replaces the place photos):
+  the brain keeps camera frames taken while AMCL is clearly sure, each with the
+  camera's pose in the map, in `/data/rainbow/keyframes/<map>/` (one per 0.5 m cell
+  and 45 deg direction, two lightings, no expiry). Built and unit-tested; still to see
+  on the robot: photos collected on a drive (`index.json` growing, poses right on the
+  map, not blurred), the brain's CPU while collecting. Then an offline test of
+  matching (DINOv2 embeddings, leave-one-out: best match within 1 m / 30 deg), and
+  only if it is good: matching on the Mac, the defensive initial pose with a lidar
+  check, and trips resuming by themselves once sure again.
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo container (2026-12-06): image `ghcr.io/kyrikakis/hailo_tappas_ros2:gallery-volume`,

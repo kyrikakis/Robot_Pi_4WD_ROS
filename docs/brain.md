@@ -595,30 +595,50 @@ load with it on).
 Tested on the Pi on domain 77 with fake Hailo topics: photo in 0.1-0.5 s,
 no subscription left behind, one face event per person, the pose estimate.
 
-## Startup localization from a photo
+## Relocalization from photos
 
-AMCL starts from the last pose it was sure of (`pose_keeper`, unless the robot
-was picked up since), otherwise with global localization, which usually settles
-once the robot drives a little. A photo only gives it a hint; it is never treated as a precise pose.
+Replaces the place photos (2026-12-09, the owner): one photo per place, facing one
+way, rarely matched where the robot actually was. Instead the robot takes photos on
+the move, each with the pose it was taken at, and nothing to do with places. AMCL's
+"roughly" is treated as lost (it is often in another room): only "sure" is trusted.
 
-1. **Place photos**: whenever a place is saved through the agent, the robot
-   also takes a photo there, kept on the Mac
-   (`~/.rainbow-agent/data/place_photos/<map>/`), following renames and
-   deletes. Places saved from Foxglove have no photo.
-2. **At startup** (once the link is up): the agent calls `get_state()`; if
-   AMCL is `sure`, it stops there (`roughly` can be a metre off, so it is not
-   taken as localized anywhere).
-3. Otherwise it takes a photo and asks the vision model which place photo
-   shows the same spot (current photo first, then up to 6 labelled
-   references, each label right before its photo; with the label after the
-   photo the model matched the wrong one with 0.98 confidence).
-4. A match with confidence 0.6 or more becomes `set_pose_estimate(place)`:
-   the brain publishes `/initialpose` (0.5 m, 0.5 rad standard deviation) and
-   AMCL refines it from the lidar.
+**Collecting** (in the brain, `rainbow_brain/keyframes.py`; built 2026-12-09):
 
-Code: `agent/rainbow_agent/localize.py`. Checked with stand-in photos (three
-different images, each found correctly, ~2.5 s); not yet with real rooms.
-With the head controller (see [Head](#head)) this can use several head directions (next).
+- A camera frame is kept when AMCL is clearly sure (< 0.15 m, < 0.1 rad; at least
+  10 AMCL updates since the last `/initialpose`, so a saved or hand-set pose the
+  lidar has not confirmed yet does not count, and one within 2 s), the robot turns
+  slower than 0.3 rad/s (blur, smeared heading), the head is still and within 10 deg
+  of level, and the robot is awake.
+- Its pose is the camera's (`camera_link`, so the head's pan counts) in the map when
+  the frame was taken: the frame's stamp minus 0.15 s (the Hailo stamps on
+  publishing; estimated), AMCL's latest map -> odom (it lags ~0.7 s while driving)
+  times the odometry's odom -> camera at that time.
+- Photos are kept per slot: a 0.5 m cell and one of 8 camera directions (a -> b and
+  b -> a are different views). Two per slot; a new one replaces the one closest in
+  brightness (the daylight and lamp-light photos stay). Nothing expires: a room
+  visited rarely keeps its photos. A slot takes one photo per 10 min (a pass, or
+  standing in it). A whole house is ~1-2 thousand photos of ~16 kB.
+- Stored on the Pi in `/data/rainbow/keyframes/<map>/` (`<id>.jpg` and `index.json`:
+  x, y, yaw, time, brightness, sharpness, AMCL spread, turn rate, speed), so they are
+  collected whether or not the agent runs. A new map starts empty.
+- The camera (720p JPEG, 15 Hz) is subscribed raw only while a photo is wanted, and
+  30 s after; only kept frames are decoded (~1 a second at most).
+
+**Next** (after an offline test on the collected photos):
+
+1. Matching on the Mac: an image embedding of every photo (DINOv2), the current photo
+   compared with all of them (no narrowing by AMCL's guess); the best photo of each
+   pose group (within ~1 m and 45 deg) so the candidates are different places; a
+   score floor from the test; the vision model confirms among the top 5. The test:
+   how often the best match is within 1 m and 30 deg, leave-one-out on the photos.
+2. Defensive initial pose: only when AMCL is not sure and the robot stopped; the
+   photo's pose (robot yaw = the photo's camera yaw minus the head's pan now) with a
+   wide spread (~0.7 m, ~0.5 rad); accepted only if AMCL becomes sure and the scan
+   agrees with the map, else the next candidate; then global localization, a turn in
+   place and "I'm lost". A trip interrupted by losing the position resumes by itself
+   once sure again.
+3. A scan agreement score (scan points on the map's walls) also catches AMCL sure
+   but wrong.
 
 ## Head
 
@@ -697,8 +717,8 @@ measured on the robot with the owner watching.
    router.
 4. The agent: Whisper, model with tools, text replies; model selection test.
 5. Memory and rolling sessions.
-6. Hailo stills and faces (other repo), place photo database, startup
-   localization.
+6. Hailo stills and faces (other repo); relocalization from photos taken on
+   the move (collecting built, matching next).
 7. Head movement controller, then photos in several directions.
 8. Recognising voices (later): a pre-trained speaker-embedding model (a few MB,
    e.g. WeSpeaker or 3D-Speaker through sherpa-onnx, pinned) in `rainbow_voice`

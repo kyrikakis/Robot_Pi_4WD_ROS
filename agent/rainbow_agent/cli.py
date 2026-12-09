@@ -81,40 +81,11 @@ class Notes:
         return lambda text: self(tag, text)
 
 
-def tool_display(robot, cfg, note):
-    """Show tool calls; on the real robot, also keep place photos for localization."""
+def tool_display(note):
+    """Show tool calls."""
     def show_tool(name, args, result):
         note('robot', skill_line(name, args, result))
-
-    if not hasattr(robot, 'welcome'):
-        return show_tool, None
-    from rainbow_agent.localize import place_photo_hook, PlacePhotos
-    photos = PlacePhotos(cfg.data / 'place_photos')
-    hook = place_photo_hook(robot, photos, note.tagged('photos'))
-
-    def on_tool(name, args, result):
-        show_tool(name, args, result)
-        hook(name, args, result)
-    return on_tool, photos
-
-
-async def localize_from_photo(robot, cfg, photos, status, note):
-    """The emergency option: the robot turned around and is still lost (brain event)."""
-    from rainbow_agent.localize import localize
-    status.set(phase='localizing')
-    try:
-        message = await localize(robot, llm_client(cfg), cfg.chat_alias, photos)
-    except Exception as e:  # never stop the agent for this
-        message = f'failed: {type(e).__name__}: {e}'
-    finally:
-        status.set(phase='idle')
-    note('photos', f'photo localization: {message}')
-
-
-def on_lost(robot, cfg, photos, event, status, note):
-    """Start photo localization when the brain says it is lost after looking around."""
-    if photos is not None and event.get('kind') == 'lost':
-        asyncio.ensure_future(localize_from_photo(robot, cfg, photos, status, note))
+    return show_tool
 
 
 async def idle_sessions(conversation):
@@ -139,15 +110,15 @@ def start_agent(cfg, real):
     robot = make_robot(cfg, real, note)
     status = note.status = Status(robot, cfg.chat_alias)
     memory = open_memory(cfg)
-    on_tool, photos = tool_display(robot, cfg, note)
+    on_tool = tool_display(note)
     conversation = Conversation(llm_client(cfg), cfg.chat_alias, robot, cfg, on_tool,
                                 memory=memory, log=note.tagged('memory'), status=status,
                                 web=Web(cfg))
-    return robot, status, note, memory, conversation, photos
+    return robot, status, note, memory, conversation
 
 
 async def chat(cfg, real=False):
-    robot, status, note, memory, conversation, photos = start_agent(cfg, real)
+    robot, status, note, memory, conversation = start_agent(cfg, real)
     if real:
         await robot.start()
         if not await robot.wait_connected(10.0):
@@ -164,7 +135,6 @@ async def chat(cfg, real=False):
     async def events():
         while True:
             event = await robot.events.get()
-            on_lost(robot, cfg, photos, event, status, note)
             print()
             note('robot event', event)
             reply = await conversation.robot_event(event)
@@ -220,7 +190,7 @@ async def run_agent(cfg):
     from rainbow_agent.stt import answer_text, is_speech, known_names, pcm16_to_float, Whisper
     whisper = Whisper(cfg.whisper_model)
     await asyncio.to_thread(whisper.transcribe, pcm16_to_float(bytes(32000)))  # load it
-    robot, status, note, memory, conversation, photos = start_agent(cfg, real=True)
+    robot, status, note, memory, conversation = start_agent(cfg, real=True)
     await robot.start()
     print('agent running; Ctrl-C to stop')
 
@@ -234,7 +204,6 @@ async def run_agent(cfg):
     async def events():
         while True:
             event = await robot.events.get()
-            on_lost(robot, cfg, photos, event, status, note)
             note('robot event', event)
             reply = await conversation.robot_event(event)
             if reply:
