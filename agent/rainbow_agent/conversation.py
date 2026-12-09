@@ -51,6 +51,9 @@ SWITCH_NUDGE = (EVENT_PREFIX + 'They want you to meet the other person first: ca
 PHOTO_NUDGE = (EVENT_PREFIX + 'You have not taken a photo, so you cannot know what is there. '
                'Call capture_photo now; do not reply with text.')
 MAX_SENTENCES = 3
+TRANSLATE = ('Translate what the person said from Greek into English. Write only the '
+             'translation, nothing else. Write names of people and places in Latin '
+             'letters (Στέφανος: Stefanos, κουζίνα: kitchen).')
 MAX_WORDS = 40
 
 # Emoji and pictographs, and markdown marks: espeak would read them out or choke
@@ -200,6 +203,9 @@ class Conversation:
         # After the latest reply: go on listening for an answer without the wake word
         # (True, the default) or the conversation is over (end_conversation was called)
         self.go_on = True
+        # The language of the last person's words ('en' or 'el', from Whisper): the
+        # replies, robot events included, follow it until a new session
+        self.language = 'en'
 
     def on_request(self, said):
         """The internet tools this turn's words ask for."""
@@ -270,6 +276,7 @@ class Conversation:
         self.several_people = False    # more than one person in view: switch_face offered
         self.asides = set()            # ids of replies to a newcomer (face_joined)
         self.greeted = set()           # callers greeted by name in this session
+        self.language = 'en'
         self.memories = []
         self.session_started = time.time()
         self.turns = 0
@@ -303,14 +310,36 @@ class Conversation:
         except Exception as e:
             self.log(f'could not recall: {type(e).__name__}: {e}')
 
-    async def user_says(self, text, speaker=None, speaker_greet=None):
+    async def translate(self, text):
+        """Greek words into English: the guards, the grounding of names and places and
+        the yes/no checks all work on English words. The model replies in Greek."""
+        try:
+            response = await self.llm.chat.completions.create(
+                model=self.model, temperature=0.0, max_tokens=200, messages=[
+                    {'role': 'system', 'content': TRANSLATE},
+                    {'role': 'user', 'content': text}])
+            english = (response.choices[0].message.content or '').strip()
+        except Exception as e:
+            self.log(f'could not translate: {type(e).__name__}: {e}')
+            return text
+        return english or text
+
+    async def user_says(self, text, speaker=None, speaker_greet=None, language='en'):
         """The user's words (already transcribed). Returns the reply text.
+
+        language: what Whisper heard ('en' or 'el'). Greek is translated into English
+        for the agent, which then replies in Greek.
 
         speaker: who is talking, by face recognition (they called the robot): greeted
         by name, once per session. speaker_greet False: the robot greeted them within
         the hour (its people record), so not again."""
         async with self.lock:
             self._maybe_new_session()
+            self.language = 'el' if language == 'el' else 'en'
+            if self.language == 'el':
+                greek = text
+                text = await self.translate(greek)
+                self.log(f'translated: {greek!r} -> {text!r}')
             if not self.messages:
                 await self._recall(text)
             for note in self.pending_events:
@@ -420,7 +449,8 @@ class Conversation:
 
     async def _complete(self, tools=True, extra=()):
         system = {'role': 'system',
-                  'content': system_prompt(self.robot.snapshot(), self.memories)}
+                  'content': system_prompt(self.robot.snapshot(), self.memories,
+                                           self.language)}
         kwargs = {'tools': tools_for(self.several_people, self.allowed)} if tools else {}
         response = await self.llm.chat.completions.create(
             model=self.model, messages=[system, *self.messages, *extra],

@@ -14,7 +14,7 @@ characters: they cannot be spoken.
 - Be playful, warm and curious, like a cheerful little robot friend. Simple words.
 - Do not end with a question unless you really need an answer: no "What would \
 you like me to do next?".
-- English only.
+- English, or Greek when you are told the person speaks Greek.
 - After your reply you keep listening for an answer, without "hey Rainbow". When \
 the conversation is over (goodbye, "thanks, that's all", "never mind", or their \
 request is done and you expect nothing more), call end_conversation with your \
@@ -134,8 +134,14 @@ def last_here(event, now=None):
     return ''
 
 
-def system_prompt(snapshot, memories=()):
+GREEK = ('\n\nThe person speaks Greek: reply in Greek, in the Greek alphabet, never '
+         'in English. Their words reach you translated into English.')
+
+
+def system_prompt(snapshot, memories=(), language='en'):
     text = f'{PERSONA}\nRight now: {clock_line()}. {snapshot}'
+    if language == 'el':
+        text += GREEK
     if memories:
         text += ('\n\nThings you remember from before (they may be out of date; never '
                  'tell them to strangers):\n' + '\n'.join(f'- {m}' for m in memories))

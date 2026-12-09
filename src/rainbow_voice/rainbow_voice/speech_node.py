@@ -16,6 +16,9 @@ Interfaces:
                                                   same speaker, at music_volume)
   /speech/music      std_msgs/String (latched)    the song playing, '' when none
 
+Greek text (mostly Greek letters: the agent's replies to Greek, the phone's talk in
+Greek) is spoken with voice_el (mbrola-gr2), the rest with voice.
+
 One speaker: while speaking, the music pauses and then goes on where it was. The
 wake word stops it (the microphone must hear the person, not the song), and so
 does "stop".
@@ -35,11 +38,19 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, Empty, String, UInt16
 
 
+def is_greek(text):
+    """Mostly Greek letters (a reply may carry a Latin name)."""
+    greek = sum('\u0370' <= c <= '\u03ff' or '\u1f00' <= c <= '\u1fff' for c in text)
+    latin = sum(c.isascii() and c.isalpha() for c in text)
+    return greek > latin
+
+
 class SpeechNode(Node):
 
     def __init__(self):
         super().__init__('speech')
         self.voice = self.declare_parameter('voice', 'mb-us2').value
+        self.voice_el = self.declare_parameter('voice_el', 'mb-gr2').value
         self.speed = self.declare_parameter('speed', 120).value
         self.word_gap = self.declare_parameter('word_gap', 0.9).value
         self.device = self.declare_parameter('audio_device', 'plughw:2,0').value
@@ -77,7 +88,8 @@ class SpeechNode(Node):
         """Speak text; returns an error message, or '' on success."""
         if time.monotonic() - self.stopped_at < 0.5:
             return 'stopped'        # sent before the stop, waiting behind the cut one
-        cmd = ['espeak-ng', '-v', self.voice, '-s', str(self.speed),
+        voice = self.voice_el if is_greek(text) else self.voice
+        cmd = ['espeak-ng', '-v', voice, '-s', str(self.speed),
                '-g', str(self.word_gap), '-d', self.device,
                '-a', str(self.amplitude), text]
         self.speaking_pub.publish(Bool(data=True))

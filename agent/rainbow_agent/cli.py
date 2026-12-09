@@ -268,7 +268,8 @@ async def run_agent(cfg):
                 await robot.say(text, answer=True, listen=False)
                 continue
             asked = conversation.asked_question()
-            text, seconds = await asyncio.to_thread(whisper.transcribe, audio, names, asked)
+            text, seconds = await asyncio.to_thread(whisper.transcribe, audio, names, asked,
+                                                    conversation.language)
             status.set(phase='idle', stt_seconds=round(seconds, 2))
             for dropped, why in whisper.dropped:
                 note('unsure', f'{dropped!r} ({why})', level='info')
@@ -285,7 +286,8 @@ async def run_agent(cfg):
             status.log('info', f'you> {text} (heard in {seconds:.2f} s)')
             start = time.monotonic()
             reply = await conversation.user_says(text, speaker=u.get('speaker'),
-                                                 speaker_greet=u.get('speaker_greet'))
+                                                 speaker_greet=u.get('speaker_greet'),
+                                                 language=whisper.language)
             await reply_with(reply, time.monotonic() - start, answer=True,
                              listen=conversation.go_on)
 

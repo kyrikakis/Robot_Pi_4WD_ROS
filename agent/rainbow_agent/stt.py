@@ -1,4 +1,8 @@
-"""Speech to text: Whisper large-v3-turbo with mlx-whisper (Metal), English only.
+"""Speech to text: Whisper large-v3-turbo with mlx-whisper (Metal), English or Greek.
+
+The language is detected per utterance and kept to these two (LANGUAGES): on short
+clips Whisper's detection sometimes picks another language (a Greek "Ναι" came out
+as German "Nö"), then the conversation's language is forced (English by default).
 
 Audio is passed as samples, never as a file: mlx-whisper decodes files with
 ffmpeg, which we do not install. The robot sends 16 kHz mono PCM anyway;
@@ -12,10 +16,20 @@ import wave
 import numpy as np
 
 RATE = 16000
+LANGUAGES = ('en', 'el')       # what Whisper may hear; the first is the fallback
 
 # What Whisper says on silence or noise (it was trained on subtitles)
 HALLUCINATIONS = {'', 'you', 'thank you', 'thank you.', 'thanks for watching!',
-                  'thanks for watching.', 'bye.', 'bye', '.', 'okay.', 'so', 'uh'}
+                  'thanks for watching.', 'bye.', 'bye', '.', 'okay.', 'so', 'uh',
+                  'ευχαριστώ.', 'ευχαριστώ πολύ.'}
+# Greek subtitle credits Whisper writes on silence ("Υπότιτλοι AUTHORWAVE")
+_SUBTITLES = re.compile(r'^(υπότιτλοι|υποτιτλισμός|μετάφραση)\b')
+
+
+def _letter(c):
+    """A Latin a-z or Greek letter (what real speech comes out as)."""
+    return c.isalpha() and (c.isascii() or '\u0370' <= c <= '\u03ff'
+                            or '\u1f00' <= c <= '\u1fff')
 
 
 def answer_text(text):
@@ -38,10 +52,11 @@ def is_speech(text):
     You can make it very special. ..."): a sentence three times means noise.
     """
     t = ' '.join(text.lower().split())
-    if len(t) <= 1 or t in HALLUCINATIONS:
+    if len(t) <= 1 or t in HALLUCINATIONS or _SUBTITLES.match(t):
         return False
-    # Noise also comes out as symbols ("¢$!", "a ʤ0'-%$!"): need mostly a-z letters
-    letters = sum(c.isascii() and c.isalpha() for c in t)
+    # Noise also comes out as symbols ("¢$!", "a ʤ0'-%$!"): need mostly letters
+    # (a-z or Greek)
+    letters = sum(_letter(c) for c in t)
     if letters < 2 or letters < 0.6 * len(t.replace(' ', '')):
         return False
     sentences = [x.strip() for x in re.split(r'[.!?]+', t) if x.strip()]
@@ -129,21 +144,30 @@ class Whisper:
         self._transcribe = mlx_whisper.transcribe
         self.model_dir = str(model_dir)
         self.dropped = []
+        self.language = LANGUAGES[0]    # of the last transcription
 
-    def transcribe(self, audio, names=(), lenient=False):
+    def transcribe(self, audio, names=(), lenient=False, prefer=None):
         """audio: a WAV path or 16 kHz float32 samples. Returns (text, seconds); the
         segments dropped as unlikely speech (confident_text) are in self.dropped.
 
         names: people's names to expect. Whisper writes uncommon names its own way
         ("Stefanos" came out as "Stefano" and "Stephalos"); a prompt that lists them
         makes it spell them like that.
+
+        prefer: the language to force when another one is detected (the conversation's,
+        so a one-word Greek answer stays Greek); the language heard is in self.language.
         """
         if not isinstance(audio, np.ndarray):
             audio = read_wav(audio)
         start = time.monotonic()
         prompt = ('Names: ' + ', '.join(names) + '.') if names else None
-        result = self._transcribe(audio, path_or_hf_repo=self.model_dir, language='en',
-                                  condition_on_previous_text=False, initial_prompt=prompt)
+        options = dict(path_or_hf_repo=self.model_dir, condition_on_previous_text=False,
+                       initial_prompt=prompt)
+        result = self._transcribe(audio, language=None, **options)
+        self.language = result.get('language') or LANGUAGES[0]
+        if self.language not in LANGUAGES:      # misdetected
+            self.language = prefer if prefer in LANGUAGES else LANGUAGES[0]
+            result = self._transcribe(audio, language=self.language, **options)
         segments = result.get('segments')
         if segments is None:
             self.dropped = []

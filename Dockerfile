@@ -158,7 +158,7 @@ RUN apt-get update && apt-get install -y \
     supervisor
 
 # Text to speech (rainbow_voice)
-RUN apt-get update && apt-get install -y espeak-ng mbrola-us2
+RUN apt-get update && apt-get install -y espeak-ng mbrola-us2 mbrola-gr2
 
 # The phone remote's H.264 camera (rainbow_web runs ffmpeg/libx264 while a page watches)
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg

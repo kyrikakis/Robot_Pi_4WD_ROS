@@ -661,3 +661,57 @@ def test_welcome_back_after_a_long_time():
     note = describe_event({'kind': 'face_seen', 'name': 'Mia', 'greet': True,
                            'previous': _t.time() - 3 * 86400, 'visits': 4})
     assert 'last here 3 days ago' in note and 'welcome them back' in note
+
+
+def test_greek_is_speech():
+    from rainbow_agent.stt import is_speech
+    assert is_speech('Πήγαινε στην κουζίνα.')
+    assert is_speech('Γεια σου Rainbow, τι κάνεις;')
+    assert not is_speech('Υπότιτλοι AUTHORWAVE') and not is_speech('Ευχαριστώ.')
+
+
+def test_whisper_keeps_to_english_and_greek():
+    from rainbow_agent.stt import Whisper
+    w = Whisper.__new__(Whisper)
+    w.model_dir, w.dropped, w.language = 'm', [], 'en'
+    calls = []
+
+    def fake(audio, language=None, **kw):
+        calls.append(language)
+        detected = {'el.wav': 'el', 'cy.wav': 'cy'}[audio] if language is None else language
+        return {'text': f' {detected} ', 'language': detected}
+    w._transcribe = fake
+    import rainbow_agent.stt as stt
+    real = stt.read_wav
+    stt.read_wav = lambda path: path        # the fake takes the name as the audio
+    try:
+        assert w.transcribe('el.wav')[0] == 'el' and w.language == 'el'
+        assert calls == [None]
+        calls.clear()
+        # another language on a short clip: English is forced
+        assert w.transcribe('cy.wav')[0] == 'en' and w.language == 'en'
+        assert calls == [None, 'en']
+        calls.clear()
+        # in a Greek conversation: Greek
+        assert w.transcribe('cy.wav', prefer='el')[0] == 'el' and calls == [None, 'el']
+    finally:
+        stt.read_wav = real
+
+
+def test_greek_is_translated_and_answered_in_greek():
+    conv, llm, robot = make(
+        message('Go to the kitchen.'),                  # the translation
+        message(calls=[tool_call('go_to_place', place='Kitchen')]),
+        message('Πάω στην κουζίνα!'))
+    reply = run(conv.user_says('Πήγαινε στην κουζίνα.', language='el'))
+    assert reply == 'Πάω στην κουζίνα!'
+    assert robot.calls == [('go_to_place', {'place': 'Kitchen'})]
+    assert 'tools' not in llm.requests[0]               # translating: no tools
+    assert llm.requests[0]['messages'][-1]['content'] == 'Πήγαινε στην κουζίνα.'
+    # the agent works on the English words, and is told to reply in Greek
+    assert conv.messages[0]['content'] == 'Go to the kitchen.'
+    assert 'reply in Greek' in llm.requests[1]['messages'][0]['content']
+    # English again: English replies
+    llm.script.append(message('Hi!'))
+    run(conv.user_says('hello'))
+    assert 'reply in Greek' not in llm.requests[-1]['messages'][0]['content']
