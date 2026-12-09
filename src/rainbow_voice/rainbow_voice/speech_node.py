@@ -51,6 +51,7 @@ class SpeechNode(Node):
         super().__init__('speech')
         self.voice = self.declare_parameter('voice', 'mb-us2').value
         self.voice_el = self.declare_parameter('voice_el', 'mb-gr2').value
+        self.speed_el = self.declare_parameter('speed_el', 110).value   # a bit slower
         self.speed = self.declare_parameter('speed', 120).value
         self.word_gap = self.declare_parameter('word_gap', 0.9).value
         self.device = self.declare_parameter('audio_device', 'plughw:2,0').value
@@ -88,8 +89,9 @@ class SpeechNode(Node):
         """Speak text; returns an error message, or '' on success."""
         if time.monotonic() - self.stopped_at < 0.5:
             return 'stopped'        # sent before the stop, waiting behind the cut one
-        voice = self.voice_el if is_greek(text) else self.voice
-        cmd = ['espeak-ng', '-v', voice, '-s', str(self.speed),
+        greek = is_greek(text)
+        voice, speed = (self.voice_el, self.speed_el) if greek else (self.voice, self.speed)
+        cmd = ['espeak-ng', '-v', voice, '-s', str(speed),
                '-g', str(self.word_gap), '-d', self.device,
                '-a', str(self.amplitude), text]
         self.speaking_pub.publish(Bool(data=True))

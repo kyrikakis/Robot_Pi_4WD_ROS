@@ -128,7 +128,7 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
   detected: the conversation's, so a one-word "Ναι" stays Greek); Greek is translated into
   English by the chat model for the agent (its guards, name/place grounding and yes/no checks
   are English), which is told to reply in Greek. The speech node speaks text with mostly
-  Greek letters with `voice_el` (`mb-gr2`, apt `mbrola-gr2`). Wake words and Vosk commands
+  Greek letters with `voice_el` (`mb-gr2`, apt `mbrola-gr2`) at `speed_el` 110 (English 120). Wake words and Vosk commands
   stay English. The phone's talk speaks Greek as Whisper wrote it.
 - The brain's link to the Mac agent (`agent/`) is a WebSocket on port 8766;
   its token is `/data/rainbow/link_token` (`rainbow-agent pair` copies it).
