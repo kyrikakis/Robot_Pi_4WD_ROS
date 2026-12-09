@@ -124,6 +124,12 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
   noise suppression has no settings. 2.0.6/2.0.7 add nothing for us (2.0.7: reports
   of USB drops). Background voices and the TV reach Whisper as confident speech;
   only a beamforming mic (e.g. the 4-mic XVF3800) would cut them.
+- Greek (2026-12-09): Whisper detects English or Greek per utterance (another language
+  detected: the conversation's, so a one-word "Ναι" stays Greek); Greek is translated into
+  English by the chat model for the agent (its guards, name/place grounding and yes/no checks
+  are English), which is told to reply in Greek. The speech node speaks text with mostly
+  Greek letters with `voice_el` (`mb-gr2`, apt `mbrola-gr2`). Wake words and Vosk commands
+  stay English. The phone's talk speaks Greek as Whisper wrote it.
 - The brain's link to the Mac agent (`agent/`) is a WebSocket on port 8766;
   its token is `/data/rainbow/link_token` (`rainbow-agent pair` copies it).
   `agent/tests/test_link.py` runs both ends against each other on the Mac.
