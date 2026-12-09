@@ -14,6 +14,12 @@
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
+  /* sticks' gap to the screen edges: only part of the safe area (in landscape an
+     iPhone's notch inset is ~47 px at both sides, but the notch is mid-height, clear
+     of the bottom corners) */
+  --sx-l: calc(8px + var(--safe-l) / 4);
+  --sx-r: calc(8px + var(--safe-r) / 4);
+  --sy: calc(8px + var(--safe-b) / 2);
   /* the drawer: its width (dragged by its grip, see app.js) and the space it takes
      from the page while open (--dw); the page shrinks to its left */
   --drawer-w: min(380px, 50vw);
@@ -137,8 +143,8 @@ button.stop:active { background: #ff1744; transform: scale(0.95); }
   /* only the stick itself (and a small margin) takes touches: the big zones caught
      touches far from the sticks and covered the map */
   position: fixed; bottom: 0; z-index: 6;
-  width: calc(var(--stick) + 40px + var(--safe-l) + var(--safe-r));
-  height: calc(var(--stick) + 36px + var(--safe-b));
+  width: calc(var(--stick) + 20px + var(--sx-l) + var(--sx-r));
+  height: calc(var(--stick) + 30px + var(--sy));
   touch-action: none; transition: right var(--slide), width var(--slide);
 }
 .stick-zone.left { left: 0; }
@@ -152,8 +158,8 @@ button.stop:active { background: #ff1744; transform: scale(0.95); }
   transition: opacity 0.2s;
   opacity: 0.75; pointer-events: none;
 }
-.stick-zone.left .stick { left: calc(28px + var(--safe-l) + var(--stick) / 2); bottom: auto; top: calc(100% - 24px - var(--safe-b) - var(--stick) / 2); }
-.stick-zone.right .stick { left: calc(100% - 28px - var(--safe-r) - var(--stick) / 2); top: calc(100% - 24px - var(--safe-b) - var(--stick) / 2); }
+.stick-zone.left .stick { left: calc(var(--sx-l) + var(--stick) / 2); bottom: auto; top: calc(100% - var(--sy) - var(--stick) / 2); }
+.stick-zone.right .stick { left: calc(100% - var(--sx-r) - var(--stick) / 2); top: calc(100% - var(--sy) - var(--stick) / 2); }
 .stick.active { opacity: 1; transition: none; }
 .knob {
   position: absolute; left: 50%; top: 50%; width: var(--knob); height: var(--knob);
@@ -163,18 +169,18 @@ button.stop:active { background: #ff1744; transform: scale(0.95); }
 .stick-zone.right .knob { background: rgba(74, 163, 255, 0.95); }
 .stick-zone.left .knob { background: rgba(255, 200, 80, 0.95); }
 .stick-label {
-  position: absolute; bottom: calc(6px + var(--safe-b)); font-size: 11px;
+  position: absolute; bottom: calc(var(--sy) + var(--stick) + 4px); font-size: 11px;
   color: rgba(255, 255, 255, 0.7); letter-spacing: 1px; white-space: nowrap;
   text-shadow: 0 1px 3px #000;
 }
 .stick-label small { letter-spacing: 0; opacity: 0.7; margin-left: 4px; }
-.stick-zone.left .stick-label { left: calc(30px + var(--safe-l)); }
-.stick-zone.right .stick-label { right: calc(30px + var(--safe-r)); }
+.stick-zone.left .stick-label { left: calc(var(--sx-l) + 6px); }
+.stick-zone.right .stick-label { right: calc(var(--sx-r) + 6px); }
 /* the drive column on the stick's inner side, top to bottom: STOP, speed, strafe;
    thumb-sized, all one width */
 .drive-buttons {
-  position: absolute; bottom: calc(24px + var(--safe-b));
-  right: calc(28px + var(--safe-r) + var(--stick) + 14px);
+  position: absolute; bottom: var(--sy);
+  right: calc(var(--sx-r) + var(--stick) + 14px);
   display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 86px;
 }
 /* speedometer: in the middle of the top bar, one line, bigger than the chips; its own
