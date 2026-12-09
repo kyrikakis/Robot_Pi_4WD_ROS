@@ -99,8 +99,12 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
   pointer-events: none;
 }
 #bar > * { pointer-events: auto; }
-.chips, .actions { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
-.chips { overflow: hidden; }
+/* each side takes the width it needs and they share what is left, so the speedometer
+   sits near the middle and the chips are not cut short */
+.chips, .actions { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+/* chips scroll sideways rather than being cut off at the right on a phone */
+.chips { overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
 .actions { justify-content: flex-end; }
 .chip {
   padding: 3px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap;
@@ -113,7 +117,7 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
 .dot.ok { background: var(--ok); }
 .activity {
   font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; min-width: 0;
+  text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; max-width: 160px;
 }
 button.icon {
   width: 38px; height: 34px; padding: 0; font-size: 18px; flex: none;
@@ -166,20 +170,22 @@ button.stop:active { background: #ff1744; transform: scale(0.95); }
 .stick-label small { letter-spacing: 0; opacity: 0.7; margin-left: 4px; }
 .stick-zone.left .stick-label { left: calc(30px + var(--safe-l)); }
 .stick-zone.right .stick-label { right: calc(30px + var(--safe-r)); }
-/* the drive column on the stick's inner side, top to bottom: speedometer, STOP,
-   speed, strafe; thumb-sized, all one width */
+/* the drive column on the stick's inner side, top to bottom: STOP, speed, strafe;
+   thumb-sized, all one width */
 .drive-buttons {
   position: absolute; bottom: calc(24px + var(--safe-b));
   right: calc(28px + var(--safe-r) + var(--stick) + 14px);
   display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 86px;
 }
+/* speedometer: in the middle of the top bar, one line, bigger than the chips; its own
+   fixed-size slot, so the chips never run under it */
 .speedo {
-  padding: 4px 6px; border-radius: 16px; text-align: center; line-height: 1.1;
+  flex: none; padding: 1px 12px; border-radius: 999px; white-space: nowrap;
   background: var(--panel); border: 2px solid var(--line);
   font-variant-numeric: tabular-nums; pointer-events: none;
 }
-.speedo b { display: block; font-size: 26px; }
-.speedo small { display: block; font-size: 11px; opacity: 0.75; }
+.speedo b { font-size: 21px; }
+.speedo small { font-size: 12px; opacity: 0.75; margin-left: 4px; }
 button.speed {
   min-width: 64px; height: 46px; padding: 0 12px; font-size: 17px; font-weight: 700;
   border-radius: 14px; background: var(--panel);
@@ -318,6 +324,14 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
 @media (max-height: 360px) {
   :root { --stick: 136px; --knob: 60px; }
   .chip { font-size: 11px; padding: 2px 6px; }
-  .drive-buttons { gap: 6px; } .speedo b { font-size: 21px; }
+  .drive-buttons { gap: 6px; } .speedo b { font-size: 18px; }
   button.stop { height: 48px; } button.speed { height: 40px; }
+}
+
+/* phones in landscape: tighter chips and top buttons so all the chips fit */
+@media (max-width: 950px) {
+  #bar { gap: 6px; }
+  .chips, .actions { gap: 4px; }
+  .chip { font-size: 11px; padding: 2px 6px; }
+  button.icon { width: 32px; height: 32px; font-size: 16px; }
 }
