@@ -1348,14 +1348,35 @@ const sticks = [driveStick, headStick];
 
 /* ---------------------------------------------------------------- status */
 
+// Fix each chip at the width of the longest text it can show, measured in this
+// browser's font (emoji and fonts differ between devices), so values never move them
+const CHIP_LONGEST = {
+  '#chip-battery': ['🔋 100% 8.0V', '🔋 --'],
+  '#chip-loc': ['📍 rough', '📍 sure', '📍 ?'],
+  '#chip-power': ['💤 Asleep', 'Sleeping…', '● Active', '○ Idle', 'Waking…'],
+  '#chip-pi': ['Pi 100% 85°'],
+};
+function fitChips() {
+  for (const [id, texts] of Object.entries(CHIP_LONGEST)) {
+    const el = $(id);
+    if (!el) continue;
+    const keep = el.textContent;
+    el.style.minWidth = '';
+    let w = 0;
+    for (const t of texts) {
+      el.textContent = t;
+      w = Math.max(w, el.getBoundingClientRect().width);
+    }
+    el.textContent = keep;
+    if (w > 0) el.style.minWidth = `${Math.ceil(w)}px`;
+  }
+}
+
 function chip(id, text, cls) {
   const el = $(id);
   el.textContent = text;
   el.classList.remove('ok', 'warn', 'bad');
   if (cls) el.classList.add(cls);
-  // grow only: a chip keeps the widest width it needed, so it never jumps back and forth
-  const w = el.getBoundingClientRect().width;
-  if (w > (parseFloat(el.style.minWidth) || 0)) el.style.minWidth = `${Math.ceil(w)}px`;
 }
 
 function setCameraOn(on, persist = true) {
@@ -1959,6 +1980,9 @@ function setup() {
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  fitChips();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitChips);
+  window.addEventListener('resize', fitChips);   // a phone's media rules change the font size
   layoutViews();
   connect();
 }
