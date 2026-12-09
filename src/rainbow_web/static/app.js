@@ -1718,13 +1718,12 @@ function paintSpeed(el, v) {
   else { el.style.background = speedColour(v); el.style.color = '#fff'; }
 }
 
-// Speedometer: the robot's real speed (m/s, km/h below), coloured like the speed button
+// Speedometer: the robot's real speed (m/s), coloured like the speed button
 function showSpeed(v) {
   const el = $('#speedo');
   if (!el || typeof v !== 'number') return;
   const a = Math.abs(v) < 0.01 ? 0 : v;
   el.querySelector('b').textContent = (a < 0 ? '−' : '') + Math.abs(a).toFixed(2);
-  el.querySelector('small').textContent = `${(Math.abs(a) * 3.6).toFixed(1)} km/h`;
   el.style.borderColor = a === 0 ? '' : speedColour(Math.abs(a));
 }
 
