@@ -1752,7 +1752,60 @@ function setSpeeds(m) {
   }
 }
 
+/* Keep the phone's screen on while the page is open (on by default, the Robot tab).
+   The Screen Wake Lock API needs HTTPS or localhost, and the page is plain
+   http://rainbow.local, so the usual fallback: a tiny silent video (keepawake.mp4)
+   playing in a loop, invisible. Both start on a tap (browsers allow playback only
+   after one) and again when the page comes back into view. */
+const keepAwake = {
+  on: store.get('keepAwake', true),
+  lock: null,
+  video: null,
+  async start() {
+    if (!this.on || document.visibilityState !== 'visible') return;
+    if ('wakeLock' in navigator && window.isSecureContext) {
+      try {
+        if (!this.lock) {
+          this.lock = await navigator.wakeLock.request('screen');
+          this.lock.addEventListener('release', () => { this.lock = null; });
+        }
+        return;
+      } catch (e) { /* fall back to the video */ }
+    }
+    if (!this.video) {
+      const v = document.createElement('video');
+      v.src = 'keepawake.mp4';
+      v.muted = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.setAttribute('playsinline', '');
+      v.setAttribute('muted', '');
+      Object.assign(v.style, { position: 'fixed', width: '1px', height: '1px', opacity: '0.01',
+        left: '0', top: '0', pointerEvents: 'none' });
+      document.body.appendChild(v);
+      this.video = v;
+    }
+    if (this.video.paused) this.video.play().catch(() => {});
+  },
+  stop() {
+    if (this.lock) { this.lock.release().catch(() => {}); this.lock = null; }
+    if (this.video) this.video.pause();
+  },
+  set(on) {
+    this.on = on;
+    store.set('keepAwake', on);
+    if (on) this.start(); else this.stop();
+  },
+};
+['pointerdown', 'touchend', 'click'].forEach((ev) =>
+  document.addEventListener(ev, () => keepAwake.start(), { capture: true, passive: true }));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') keepAwake.start();
+});
+
 function setup() {
+  $('#keep-awake').checked = keepAwake.on;
+  $('#keep-awake').addEventListener('change', (e) => keepAwake.set(e.target.checked));
   $('#stop').addEventListener('click', () => {
     sticks.forEach((s) => s.release());
     send({ t: 'drive', x: 0, z: 0, speed: 0 });
