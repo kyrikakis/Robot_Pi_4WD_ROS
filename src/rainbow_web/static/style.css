@@ -118,13 +118,12 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
 }
 /* fixed widths (for the longest text each can show), so the chips do not shift each
    time a value changes */
-.chip { text-align: center; font-variant-numeric: tabular-nums; flex: none;
-  overflow: hidden; text-overflow: clip; }
-#chip-battery { width: 11ch; }    /* 🔋 100% 8.0V */
-#chip-loc { width: 7.5ch; }       /* 📍 rough */
-#chip-power { width: 9ch; }       /* 💤 Asleep, Sleeping… */
-#chip-nav, #chip-esp { width: 3.5ch; }
-#chip-pi { width: 10ch; }         /* Pi 100% 85° */
+.chip { text-align: center; font-variant-numeric: tabular-nums; flex: none; box-sizing: border-box; }
+#chip-battery { min-width: 15ch; }    /* 🔋 100% 8.0V */
+#chip-loc { min-width: 10ch; }        /* 📍 rough */
+#chip-power { min-width: 11.5ch; }    /* 💤 Asleep, Sleeping… */
+#chip-nav, #chip-esp { min-width: 5.5ch; }
+#chip-pi { min-width: 13ch; }         /* Pi 100% 85° */
 .chip.ok { border-color: var(--ok); color: var(--ok); }
 .chip.warn { border-color: var(--warn); color: var(--warn); }
 .chip.bad { border-color: var(--bad); color: var(--bad); }

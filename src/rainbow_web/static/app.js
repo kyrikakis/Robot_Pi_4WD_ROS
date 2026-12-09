@@ -1353,6 +1353,9 @@ function chip(id, text, cls) {
   el.textContent = text;
   el.classList.remove('ok', 'warn', 'bad');
   if (cls) el.classList.add(cls);
+  // grow only: a chip keeps the widest width it needed, so it never jumps back and forth
+  const w = el.getBoundingClientRect().width;
+  if (w > (parseFloat(el.style.minWidth) || 0)) el.style.minWidth = `${Math.ceil(w)}px`;
 }
 
 function setCameraOn(on, persist = true) {
