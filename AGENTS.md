@@ -616,6 +616,12 @@ when new work comes up, add it here.
   taken raw (`jpeg_from_cdr`) and frames no page can take are dropped first.
   Keep screen on (Robot tab, on by default, 2026-12-09): the Screen Wake Lock needs HTTPS,
   so on http://rainbow.local a tiny looping silent video (`static/keepawake.mp4`) instead.
+  HTTPS (2026-12-09, `rainbow_web/tls.py`): the robot's own certificate authority in
+  `/data/rainbow/tls` (10 years; keys root-only); a server certificate for rainbow.local,
+  localhost and the Pi's home IPv4 (800 days, renewed by itself within 30 days of the end
+  or when the address changes). The page is on https://rainbow.local (443); plain http
+  (80) serves /ca (install the authority once per phone) and redirects the page, except
+  /?http (a phone that does not trust it yet). Measured: AES-GCM 2.3 GB/s a core.
   Speedometer in the top bar's middle (the EKF's `/odom` speed, m/s, 5 times a second to
   visible pages only); beside the drive stick a column of STOP, speed, strafe (2026-12-08).
   The System tab (Pi CPU per core, clock, throttling, memory, disk, Wi-Fi, every

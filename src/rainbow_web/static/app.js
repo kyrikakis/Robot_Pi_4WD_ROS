@@ -48,7 +48,7 @@ const state = {
 /* ---------------------------------------------------------------- connection */
 
 function connect() {
-  const ws = new WebSocket(`ws://${location.host}/ws`);
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.binaryType = 'arraybuffer';
   state.ws = ws;
   ws.onopen = () => {
@@ -1411,10 +1411,10 @@ function powerSymbol(f) {
 }
 function powerText(f) {
   if (f.power === undefined) return ['--', ''];
-  if (f.power === 'asleep') return ['💤 Asleep', 'warn'];
+  if (f.power === 'asleep') return ['💤 Asleep', 'bad'];
   if (f.power === 'sleeping') return ['Sleeping…', 'warn'];
   if (f.power === 'waking') return ['Waking…', 'warn'];
-  return f.sensors ? ['● Active', 'ok'] : ['○ Idle', 'ok'];
+  return f.sensors ? ['● Active', 'ok'] : ['○ Idle', 'warn'];
 }
 
 function renderStatus() {

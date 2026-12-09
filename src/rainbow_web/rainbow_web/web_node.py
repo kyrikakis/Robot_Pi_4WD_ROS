@@ -82,6 +82,8 @@ import mimetypes
 import os
 import signal
 import socket
+import subprocess
+import ssl
 import threading
 import time
 
@@ -95,7 +97,7 @@ from rainbow_interfaces.action import GoToPlace
 from rainbow_interfaces.msg import BrainStatus, TrackerStatus
 from rainbow_interfaces.srv import (DeletePlace, ListPlaces, SavePlace, Say,
                                     SetExpression, SetHeadPose, Track)
-from rainbow_web import grids, system
+from rainbow_web import grids, system, tls
 from rcl_interfaces.msg import Log, Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import GetParameters, SetParameters
 import rclpy
@@ -163,6 +165,12 @@ class WebNode(Node):
         super().__init__('web')
         param = self.declare_parameter
         self.port = param('port', 80).value
+        # HTTPS with the robot's own certificate authority (rainbow_web.tls): the page
+        # on https_port, plain http on port only for /ca (install the authority, once
+        # per phone) and a redirect; empty tls_dir: plain http only, as before
+        self.https_port = param('https_port', 443).value
+        self.tls_dir = param('tls_dir', '/data/rainbow/tls').value
+        self.tls_hosts = list(param('tls_hosts', ['rainbow.local', 'localhost']).value)
         self.camera_topic = param(
             'camera_topic', '/hailo_face_recognition/image_bbx/compressed').value
         self.max_linear = param('max_linear', 0.45).value
@@ -648,6 +656,7 @@ class Server:
         self.encoder_retry = {}     # quality -> when to try again after a failure
         self.audio = None           # task reading the microphone, while a page listens
         self.nav = None          # the running go-to-place goal, as {'place', 'remaining'}
+        self.ca_path = None         # the robot's certificate authority (HTTPS on)
         self.nav_speed_path = os.path.join(node.data_dir, 'web_settings.json')
         self.nav_speed = self.load_settings().get('nav_speed')   # None: Nav2's own
         self.nav_speed_now = None   # what Nav2 runs with (read back)
@@ -679,11 +688,74 @@ class Server:
         return http.HTTPStatus.OK, headers, body
 
     async def run(self):
-        async with websockets.serve(self.serve, None, self.node.port,  # IPv4 and IPv6
-                                    process_request=self.http, max_size=2 ** 16,
-                                    ping_interval=5, ping_timeout=10):
-            self.node.get_logger().info(f'web UI on port {self.node.port} (http://rainbow.local/)')
+        common = dict(max_size=2 ** 16, ping_interval=5, ping_timeout=10)
+        ctx = self.tls_context()
+        if ctx is None:
+            async with websockets.serve(self.serve, None, self.node.port,  # IPv4 and IPv6
+                                        process_request=self.http, **common):
+                self.node.get_logger().info(
+                    f'web UI on port {self.node.port} (http://rainbow.local/)')
+                await self.nav_speed_loop()
+            return
+        async with websockets.serve(self.serve, None, self.node.https_port, ssl=ctx,
+                                    process_request=self.http, **common), \
+                websockets.serve(self.serve, None, self.node.port,
+                                 process_request=self.http_plain, **common):
+            self.node.get_logger().info(
+                f'web UI on https://rainbow.local/ (port {self.node.https_port}); '
+                f'http port {self.node.port}: /ca and a redirect')
+            asyncio.ensure_future(self.tls_renew_loop(ctx))
             await self.nav_speed_loop()
+
+    # ---- HTTPS -------------------------------------------------------------------
+
+    def tls_certs(self):
+        n = self.node
+        return tls.ensure(n.tls_dir, n.tls_hosts, ['127.0.0.1'] + tls.home_ipv4())
+
+    def tls_context(self):
+        """The server's SSL context, or None (no tls_dir, or the certificates failed)."""
+        if not self.node.tls_dir:
+            return None
+        try:
+            crt, key, self.ca_path = self.tls_certs()
+            ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+            ctx.load_cert_chain(crt, key)
+            return ctx
+        except (OSError, subprocess.SubprocessError, ssl.SSLError) as e:
+            self.node.get_logger().error(f'no HTTPS ({e}); plain http only')
+            return None
+
+    async def tls_renew_loop(self, ctx):
+        """Once a day: renew the server certificate when due (new connections use it)."""
+        while True:
+            await asyncio.sleep(86400)
+            try:
+                crt, key, _ = await asyncio.to_thread(self.tls_certs)
+                ctx.load_cert_chain(crt, key)
+            except (OSError, subprocess.SubprocessError, ssl.SSLError) as e:
+                self.node.get_logger().warning(f'certificate renewal failed: {e}')
+
+    async def http_plain(self, path, headers):
+        """Plain http: /ca (instructions) and /ca.crt (the authority to install), the
+        page itself redirected to HTTPS unless asked for with ?http (a phone that does
+        not trust the robot yet); the rest (its files, the WebSocket) served as before."""
+        name, _, query = path.partition('?')
+        if name == '/ca.crt':
+            with open(self.ca_path, 'rb') as f:
+                body = f.read()
+            return http.HTTPStatus.OK, [
+                ('Content-Type', 'application/x-x509-ca-cert'),
+                ('Content-Disposition', 'attachment; filename="rainbow-robot-ca.crt"'),
+                ('Content-Length', str(len(body))), ('Connection', 'close')], body
+        if name == '/ca':
+            return await self.http('/ca.html', headers)
+        if name in ('/', '/index.html') and 'http' not in query.split('&'):
+            host = (headers.get('Host') or 'rainbow.local').split(':')[0]
+            port = '' if self.node.https_port == 443 else f':{self.node.https_port}'
+            return http.HTTPStatus.FOUND, [('Location', f'https://{host}{port}{path}'),
+                                           ('Content-Length', '0'), ('Connection', 'close')], b''
+        return await self.http(path, headers)
 
     # ---- speeds ------------------------------------------------------------------
 

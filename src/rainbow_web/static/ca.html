@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trust Rainbow (once per phone)</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; background: #111318; color: #e8eaf0;
+    margin: 0; padding: 20px; max-width: 640px; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  h2 { font-size: 17px; margin: 22px 0 6px; }
+  a.button { display: inline-block; margin: 12px 0; padding: 12px 18px; border-radius: 12px;
+    background: #4aa3ff; color: #fff; text-decoration: none; font-weight: 700; }
+  ol { padding-left: 22px; } li { margin: 4px 0; }
+  .muted { color: #9aa0ae; font-size: 14px; }
+  code { background: #23262e; padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<h1>Trust Rainbow, once per phone</h1>
+<p>Rainbow's page runs on HTTPS with the robot's own certificate. Install the robot's
+certificate once, and <code>https://rainbow.local</code> opens without warnings.</p>
+<a class="button" href="/ca.crt">Download the certificate</a>
+
+<h2>iPhone / iPad (use Safari)</h2>
+<ol>
+  <li>Tap <b>Download the certificate</b> above, then <b>Allow</b>.</li>
+  <li>Settings → <b>Profile Downloaded</b> (near the top) → <b>Install</b> → passcode → <b>Install</b>.</li>
+  <li>Settings → General → About → <b>Certificate Trust Settings</b> (at the bottom) → turn on
+    <b>Rainbow robot CA</b> → <b>Continue</b>. Without this step it is installed but not trusted.</li>
+</ol>
+
+<h2>Android</h2>
+<ol>
+  <li>Tap <b>Download the certificate</b> above.</li>
+  <li>Settings → Security (or Security &amp; privacy) → More → <b>Install a certificate</b> →
+    <b>CA certificate</b> → <b>Install anyway</b> → pick the downloaded file.
+    (Search "certificate" in Settings if the menu differs.)</li>
+</ol>
+
+<h2>Mac</h2>
+<ol>
+  <li>Download it, double-click to add it to Keychain Access.</li>
+  <li>Open it there → Trust → <b>When using this certificate: Always Trust</b>.</li>
+</ol>
+
+<p><a class="button" href="https://rainbow.local/">Open Rainbow (HTTPS)</a></p>
+<p class="muted">Not trusted yet? <a href="/?http">Open the page on plain http</a> meanwhile.
+The certificate is the robot's own: its key never leaves the robot, and it only vouches
+for the robot.</p>
+</body>
+</html>
