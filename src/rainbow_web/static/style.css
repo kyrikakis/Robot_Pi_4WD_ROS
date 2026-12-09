@@ -342,6 +342,6 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
 @media (max-width: 950px) {
   #bar { gap: 6px; }
   .chips, .actions { gap: 4px; }
-  .chip { font-size: 11px; padding: 2px 6px; }
+  .chip { font-size: 11px; padding: 2px 5px; }
   button.icon { width: 32px; height: 32px; font-size: 16px; }
 }

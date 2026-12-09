@@ -1350,14 +1350,23 @@ const sticks = [driveStick, headStick];
 
 // Fix each chip at the width of the longest text it can show, measured in this
 // browser's font (emoji and fonts differ between devices), so values never move them
+// A phone (narrow screen): shorter chip texts, the top bar is tight
+const compactQuery = window.matchMedia('(max-width: 950px)');
+const compact = () => compactQuery.matches;
 const CHIP_LONGEST = {
   '#chip-battery': ['🔋 100% 8.0V', '🔋 --'],
   '#chip-loc': ['📍 rough', '📍 sure', '📍 ?'],
   '#chip-power': ['💤 Asleep', 'Sleeping…', '● Active', '○ Idle', 'Waking…'],
   '#chip-pi': ['Pi 100% 85°'],
 };
+const CHIP_LONGEST_COMPACT = {
+  '#chip-battery': ['100% 8.0V', '--'],
+  '#chip-loc': ['📍 rough', '📍 sure', '📍 ?'],
+  '#chip-power': ['💤', '…', '●', '○'],
+  '#chip-pi': ['Pi 100% 85°'],
+};
 function fitChips() {
-  for (const [id, texts] of Object.entries(CHIP_LONGEST)) {
+  for (const [id, texts] of Object.entries(compact() ? CHIP_LONGEST_COMPACT : CHIP_LONGEST)) {
     const el = $(id);
     if (!el) continue;
     const keep = el.textContent;
@@ -1394,6 +1403,12 @@ function setCameraOn(on, persist = true) {
 }
 
 // The power level: active (sensors on), idle (sensors off), asleep (power_manager)
+function powerSymbol(f) {
+  if (f.power === undefined) return '--';
+  if (f.power === 'asleep') return '💤';
+  if (f.power === 'sleeping' || f.power === 'waking') return '…';
+  return f.sensors ? '●' : '○';
+}
 function powerText(f) {
   if (f.power === undefined) return ['--', ''];
   if (f.power === 'asleep') return ['💤 Asleep', 'warn'];
@@ -1405,7 +1420,9 @@ function powerText(f) {
 function renderStatus() {
   const s = state.status;
   const f = state.flags;
-  chip('#chip-power', ...powerText(f));
+  const [ptext, pcls] = powerText(f);
+  chip('#chip-power', compact() ? powerSymbol(f) : ptext, pcls);
+  $('#chip-power').title = `Power: ${ptext}`;
   // The camera view the sleep button turned off comes back once the robot is awake
   if (state.cameraOffForSleep && f.power === 'awake' && state.sawSleep) {
     state.cameraOffForSleep = false;
@@ -1417,8 +1434,9 @@ function renderStatus() {
     const v = s.battery;
     if (v > 0) {
       const pct = Math.round(100 * Math.min(1, Math.max(0, (v - BATTERY.empty) / (BATTERY.full - BATTERY.empty))));
-      chip('#chip-battery', `🔋 ${pct}% ${v.toFixed(1)}V`, pct > 40 ? 'ok' : pct > 15 ? 'warn' : 'bad');
-    } else chip('#chip-battery', '🔋 --', 'bad');
+      chip('#chip-battery', `${compact() ? '' : '🔋 '}${pct}% ${v.toFixed(1)}V`,
+        pct > 40 ? 'ok' : pct > 15 ? 'warn' : 'bad');
+    } else chip('#chip-battery', compact() ? '--' : '🔋 --', 'bad');
     const loc = { sure: 'ok', roughly: 'warn' }[s.certainty] || 'bad';
     chip('#chip-loc', `📍 ${{ sure: 'sure', roughly: 'rough' }[s.certainty] || '?'}`, loc);
     chip('#chip-nav', 'Nav', s.nav2 ? 'ok' : f.power && f.power !== 'awake' ? 'warn' : 'bad');
@@ -1983,6 +2001,7 @@ function setup() {
   fitChips();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitChips);
   window.addEventListener('resize', fitChips);   // a phone's media rules change the font size
+  compactQuery.addEventListener('change', () => { renderStatus(); fitChips(); });
   layoutViews();
   connect();
 }
