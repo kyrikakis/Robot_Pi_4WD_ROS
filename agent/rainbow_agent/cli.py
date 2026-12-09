@@ -263,7 +263,9 @@ async def run_agent(cfg):
                     continue
                 print(f'relay> {text}  {DIM}(heard in {seconds:.2f} s){RESET}')
                 status.log('info', f'relay> {text}')
-                await robot.say(text, answer=True)
+                # listen False: no follow-up window after it (its mic took the room's
+                # next words, or the owner's own voice, as a request to the agent)
+                await robot.say(text, answer=True, listen=False)
                 continue
             asked = conversation.asked_question()
             text, seconds = await asyncio.to_thread(whisper.transcribe, audio, names, asked)
