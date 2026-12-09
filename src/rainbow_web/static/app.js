@@ -314,19 +314,22 @@ const talk = {
   async stop() {
     this.released = true;
     if (!this.stream) return;
-    clearTimeout(this.timer);
-    const rate = this.ctx.sampleRate;
-    this.proc.disconnect();
-    this.stream.getTracks().forEach((t) => t.stop());
-    await this.ctx.close();
+    // take everything before the first await: letting go fires pointerup and then
+    // pointerleave, and the second stop() must find nothing (it sent an empty clip)
+    const { ctx, stream, proc, chunks } = this;
     this.stream = this.ctx = this.proc = null;
-    this.busy = false;
+    this.chunks = [];
+    clearTimeout(this.timer);
+    const rate = ctx.sampleRate;
+    proc.disconnect();
+    stream.getTracks().forEach((t) => t.stop());
     $('#btn-talk').classList.remove('rec');
-    const total = this.chunks.reduce((n, c) => n + c.length, 0);
+    await ctx.close();
+    this.busy = false;
+    const total = chunks.reduce((n, c) => n + c.length, 0);
     const all = new Float32Array(total);
     let o = 0;
-    for (const c of this.chunks) { all.set(c, o); o += c.length; }
-    this.chunks = [];
+    for (const c of chunks) { all.set(c, o); o += c.length; }
     // to 16 kHz (linear) 16-bit, then base64
     const n = Math.floor(total * 16000 / rate);
     const pcm = new Int16Array(n);
