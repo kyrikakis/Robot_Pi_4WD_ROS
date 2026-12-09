@@ -1345,7 +1345,7 @@ class Stick {
     if (Math.hypot(e.clientX - c[0], e.clientY - c[1]) > r + 12) return;
     e.preventDefault();
     this.id = e.pointerId;
-    this.zone.setPointerCapture(e.pointerId);
+    this.base.setPointerCapture(e.pointerId);   // the zone itself takes no touches
     this.base.classList.add('active');
     this.origin = c;
     const now = performance.now();

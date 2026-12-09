@@ -164,7 +164,12 @@ button.stop:active { background: #ff1744; transform: scale(0.95); }
   width: calc(var(--stick) + 20px + var(--sx-l) + var(--sx-r));
   height: calc(var(--stick) + 30px + var(--sy));
   touch-action: none; transition: right var(--slide), width var(--slide);
+  /* the zone itself lets touches through to the map (goals next to the sticks); only
+     the stick (and a 12 px margin) and the buttons take them */
+  pointer-events: none;
 }
+.stick-zone .stick, .head-buttons, .drive-buttons { pointer-events: auto; }
+.stick::before { content: ''; position: absolute; inset: -14px; border-radius: 50%; }
 .stick-zone.left { left: 0; }
 .stick-zone.right { right: var(--dw); }
 .stick {
@@ -174,7 +179,7 @@ button.stop:active { background: #ff1744; transform: scale(0.95); }
   backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
   transform: translate(-50%, -50%);
   transition: opacity 0.2s;
-  opacity: 0.75; pointer-events: none;
+  opacity: 0.75;
 }
 .stick-zone.left .stick { left: calc(var(--sx-l) + var(--stick) / 2); bottom: auto; top: calc(100% - var(--sy) - var(--stick) / 2); }
 .stick-zone.right .stick { left: calc(100% - var(--sx-r) - var(--stick) / 2); top: calc(100% - var(--sy) - var(--stick) / 2); }
