@@ -235,7 +235,10 @@ The code you edit is the code the robot runs. Lessons learned:
   beside the carpet, which reads only ~2 cm above the carpet; 1.0 m since 2026-12-08:
   the desk leg's foot tip at 0.87 m read 1.3-2.8 cm and was missed, its top and the
   shiny chair mat give no return, the mat's few returns read below the floor), after
-  dropping flying pixels and the image edges. The floor test is levelled with the BNO055's roll/pitch (relative to a
+  dropping flying pixels and the image edges. The costmaps and the collision monitor take
+  its points from 0 cm (2026-12-09: their own 1-2 cm cut on the raw height dropped ~40 %
+  of a desk foot's points, raw 0.6-2.2 cm, and hid it from the collision monitor; the
+  foot's glossy chair mat mirrors it below the floor, which the node ignores). The floor test is levelled with the BNO055's roll/pitch (relative to a
   5 s average) and measured from a floor plane fitted in each frame (the robot
   resting tilted on a carpet edge made the floor read ~1.5 cm low, hiding a
   3-4 cm desk foot), and obstacle pixels need half their 5x5 neighbourhood to be

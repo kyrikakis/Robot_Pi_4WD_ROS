@@ -180,7 +180,10 @@ global_costmap:
           marking: true
           clearing: false
           obstacle_range: 1.0
-          min_obstacle_height: 0.01   # floor filtering is done in the ToF node
+          # 0 (was 0.01, 2026-12-09): floor filtering is done in the ToF node (height
+          # above the floor it fits in each frame); a cut on the raw height dropped ~40 %
+          # of a desk foot's points (0.6-2.2 cm raw, its top ~3 cm)
+          min_obstacle_height: 0.0
           max_obstacle_height: 0.16   # below the robot top; taller things pass overhead
           expected_update_rate: 0.0
           observation_persistence: 0.0
@@ -275,9 +278,10 @@ local_costmap:
           marking: true
           clearing: false
           obstacle_range: 1.0
-          # The ToF node already keeps only obstacle points (2 cm up within 0.7 m,
-          # 3.5 cm beyond); this only guards against points below the floor
-          min_obstacle_height: 0.01
+          # The ToF node already keeps only obstacle points (1.2 cm above the floor it
+          # fits within 1 m, 2.5 cm beyond): no second cut on the raw height (was 0.01,
+          # it dropped ~40 % of a desk foot's points; 2026-12-09)
+          min_obstacle_height: 0.0
           max_obstacle_height: 0.16   # below the robot top; taller things pass overhead
           expected_update_rate: 0.0
           observation_persistence: 0.0
@@ -473,6 +477,8 @@ collision_monitor:
     tof:
       type: "pointcloud"
       topic: "/tof/obstacles"
-      min_height: 0.02
+      # 0 (was 0.02, 2026-12-09): the ToF node filters the floor; at 0.02 a desk foot
+      # (raw 0.6-2.2 cm) was invisible to the collision monitor
+      min_height: 0.0
       max_height: 0.16
       enabled: True
