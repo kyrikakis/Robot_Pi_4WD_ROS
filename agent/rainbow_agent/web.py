@@ -175,7 +175,8 @@ class Web:
         if not query:
             return {'ok': False, 'message': 'no song given'}
         try:
-            found = await asyncio.to_thread(find_song, query, self.extract)
+            found = await asyncio.to_thread(find_song, query, self.extract,
+                                            self.cfg.deno)
         except Exception as e:  # yt-dlp raises its own errors (YouTube changes often)
             return {'ok': False, 'message': f'could not find the song ({type(e).__name__})'}
         if not found:
@@ -225,17 +226,17 @@ class Web:
         return out
 
 
-def find_song(query, extract=None):
+def find_song(query, extract=None, deno=None):
     """The best YouTube match for query: {'title', 'url' (audio stream), 'headers',
-    'duration'}; None if nothing fits. Blocking (yt-dlp); run it in a thread."""
+    'duration'}; None if nothing fits. Blocking (yt-dlp); run it in a thread. deno: the
+    agent's own Deno (install.sh), which YouTube's JavaScript challenges need."""
     if extract is None:
         import yt_dlp
 
         def extract(q):
-            # YouTube needs a JavaScript runtime (yt-dlp-ejs): deno, else this Mac's node
             opts = {'quiet': True, 'no_warnings': True, 'skip_download': True,
                     'noplaylist': True, 'format': 'bestaudio[ext=m4a]/bestaudio/best',
-                    'js_runtimes': {'deno': {}, 'node': {}}}
+                    'js_runtimes': {'deno': {'path': str(deno)} if deno else {}}}
             with yt_dlp.YoutubeDL(opts) as ydl:
                 return ydl.extract_info(f'ytsearch3:{q}', download=False)
     info = extract(query) or {}

@@ -15,6 +15,7 @@ ROOT = Path(os.environ.get('RAINBOW_AGENT_HOME', Path.home() / '.rainbow-agent')
 class Config:
     root: Path = ROOT
     llama_server: Path = ROOT / 'bin' / 'llama' / 'llama-server'
+    deno: Path = ROOT / 'bin' / 'deno'                     # yt-dlp's JavaScript runtime
     chat_model: Path = ROOT / 'models' / 'Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf'
     vision_projector: Path = ROOT / 'models' / 'mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf'
     embed_model: Path = ROOT / 'models' / 'Qwen3-Embedding-0.6B-Q8_0.gguf'

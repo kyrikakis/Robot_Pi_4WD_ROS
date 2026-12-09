@@ -677,9 +677,9 @@ when new work comes up, add it here.
   `web.py`, guards `wants_search`/`wants_weather`/`wants_music`, brain
   `play_music`, the speech node's music): unit tests with fakes; agent eval 81/87
   (all 9 new cases pass; main scored 70/78 the same day, its failures are face and
-  quiet-mode cases); live weather from the Mac works. Still to do: `uv lock` for
-  yt-dlp (needs the package index) and a real song lookup, the Brave key and a
-  real search, then on the robot (rainbow_brain and rainbow_voice rebuilt): ffmpeg
+  quiet-mode cases); live weather from the Mac works. yt-dlp locked and installed
+  2026-12-09 with the agent's own Deno (a real lookup found the song). Still to do:
+  the Brave key and a real search, then on the robot (rainbow_brain and rainbow_voice rebuilt): ffmpeg
   playing to the speaker, pausing for speech and resuming, the wake word stopping
   it, and whether the music sets off the wake word.
 - Camera encoding in the Hailo container (later, the owner's call 2026-12-06):

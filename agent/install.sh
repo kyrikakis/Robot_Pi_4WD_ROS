@@ -23,6 +23,8 @@ EMBED_REPO=Qwen/Qwen3-Embedding-0.6B-GGUF
 EMBED_REV=370f27d7550e0def9b39c1f16d3fbaa13aa67728
 WHISPER_REPO=mlx-community/whisper-large-v3-turbo
 WHISPER_REV=a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb
+DENO_TAG=v2.9.9     # the JavaScript runtime yt-dlp needs for YouTube
+DENO_SHA256=09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f
 
 # Keep uv's Python and cache inside ROOT too
 export UV_CACHE_DIR="$ROOT/uv-cache"
@@ -62,6 +64,16 @@ if [[ ! -x "$ROOT/bin/llama-$LLAMA_TAG/llama-server" ]]; then
     rm "$ROOT/bin/llama-$LLAMA_TAG.tar.gz"
 fi
 ln -sfn "llama-$LLAMA_TAG" "$ROOT/bin/llama"
+
+# Deno (prebuilt): yt-dlp solves YouTube's JavaScript challenges with it
+if [[ ! -x "$ROOT/bin/deno-$DENO_TAG/deno" ]]; then
+    fetch "https://github.com/denoland/deno/releases/download/$DENO_TAG/deno-aarch64-apple-darwin.zip" \
+        "$ROOT/bin/deno-$DENO_TAG.zip" "$DENO_SHA256"
+    mkdir -p "$ROOT/bin/deno-$DENO_TAG"
+    unzip -oq "$ROOT/bin/deno-$DENO_TAG.zip" -d "$ROOT/bin/deno-$DENO_TAG"
+    rm "$ROOT/bin/deno-$DENO_TAG.zip"
+fi
+ln -sfn "deno-$DENO_TAG/deno" "$ROOT/bin/deno"
 
 # Models
 fetch "$(hf $QWEN_VL_REPO $QWEN_VL_REV Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf)" \

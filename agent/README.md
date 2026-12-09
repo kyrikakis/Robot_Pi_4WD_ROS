@@ -49,7 +49,8 @@ robot's speaker until "stop" or the wake word).
   `$BRAVE_API_KEY`); safe search strict.
 - Weather: Open-Meteo, no key; for the place in `~/.rainbow-agent/data/weather.yaml`
   (`place: Athens`, or `latitude:`/`longitude:`), else this Mac's time-zone city.
-- Songs: yt-dlp, no key. YouTube changes often: when songs stop being found,
+- Songs: yt-dlp, no key, with the agent's own Deno (`bin/deno`, pinned in
+  `install.sh`) for YouTube's JavaScript challenges. YouTube changes often: when songs stop being found,
   update yt-dlp (`uv lock --upgrade-package yt-dlp`, then `install.sh`).
 
 ## Develop
