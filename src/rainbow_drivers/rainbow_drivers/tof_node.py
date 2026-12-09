@@ -80,9 +80,15 @@ class TofNode(Node):
         # A late stamp puts obstacles in the wrong place while turning
         self.latency = self.declare_parameter('latency', 0.04).value
         # Added to every measured range (m, along the ray); 0 = as the SDK reports.
-        # Not the fix for the ToF reading far against the lidar: that is a position
-        # offset (tof_dx in dimensions.xacro), since a range offset also lifts the floor
+        # Not the fix for the ToF reading far against the lidar: a range offset also
+        # lifts the floor (ghosts); obstacle_range_offset corrects the obstacles only
         self.range_offset = self.declare_parameter('range_offset', 0.0).value
+        # Added to the range of the obstacle points only (m, along the ray), after the
+        # floor test, which stays on the ranges as measured. The ToF reads obstacles
+        # ~5 cm farther than the lidar does (see tof.launch.py); the controller drives
+        # the footprint right up to marked cells, so it hit the real ones
+        self.obstacle_range_offset = self.declare_parameter(
+            'obstacle_range_offset', 0.0).value
         self.hfov_deg = self.declare_parameter('horizontal_fov_deg', 64.3).value
         self.vfov_deg = self.declare_parameter('vertical_fov_deg', 50.4).value
         # Flying pixels: at depth edges a ToF pixel mixes the near and far surface and
@@ -371,7 +377,13 @@ class TofNode(Node):
                     mask_img = np.zeros(valid.shape, dtype=bool)
                     mask_img[valid] = mask
                     mask = self.despeckle(mask_img)[valid]
-                    self.obstacle_pub.publish(self.make_cloud(header, points[mask]))
+                    obstacles = points[mask]
+                    if self.obstacle_range_offset and len(obstacles):
+                        # Along each point's ray: scale it by (range + offset) / range
+                        r = np.linalg.norm(obstacles, axis=1)
+                        obstacles *= (np.maximum(r + self.obstacle_range_offset, 0.0)
+                                      / r)[:, None]
+                    self.obstacle_pub.publish(self.make_cloud(header, obstacles))
 
     def stop(self):
         self.running = False

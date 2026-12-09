@@ -29,7 +29,12 @@ def generate_launch_description():
             # foot's top and the shiny chair mat give no return), missed at 2.5 cm.
             # Carpet at 0.8-1.0 m: p99.9 +1.1-1.2 cm, as at 0.4-0.6 m; no floor
             # pixels marked in 30 frames
+            # Obstacles 5 cm nearer (2026-12-09): against the lidar on the same objects
+            # the ToF read +5 cm at 0.7 m (bed corner), +5 cm at 1.04 m (desk upright),
+            # +3-9 cm at 1.3 m, angles alike; the robot hit the desk foot it had marked.
+            # Obstacle points only: the floor test keeps the measured ranges
             parameters=[{'frame_rate': 15,
+                         'obstacle_range_offset': -0.05,
                          'horizontal_fov_deg': 48.5,
                          'vertical_fov_deg': 39.3,
                          'near_distance': 1.0,

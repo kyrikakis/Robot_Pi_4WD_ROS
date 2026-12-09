@@ -377,7 +377,10 @@ The code you edit is the code the robot runs. Lessons learned:
   3.8 deg off). Without it the ToF reads a wall ~3 cm farther than the lidar; a
   range error belongs in the ToF data, not in the mount. Not with a range
   offset (`range_offset`, kept at 0) either: that also lifted the floor ~3-4 cm
-  and filled the costmaps with ghosts.
+  and filled the costmaps with ghosts. `obstacle_range_offset` (-0.05 m, 2026-12-09)
+  pulls only the published obstacle points nearer, after the floor test: against
+  the lidar the ToF read ~5 cm far at 0.7-1.3 m, and the robot hit the desk foot
+  it had marked.
 - With the ESP board off there is no odometry or lidar, so SLAM and Nav2 start
   but cannot do anything useful. Do not read that as a failure.
 - The Hailo container's supervisor socket is reachable from here at
