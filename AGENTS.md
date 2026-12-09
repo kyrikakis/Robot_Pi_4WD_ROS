@@ -681,7 +681,9 @@ when new work comes up, add it here.
   `play_music`, the speech node's music): unit tests with fakes; agent eval 81/87
   (all 9 new cases pass; main scored 70/78 the same day, its failures are face and
   quiet-mode cases); live weather from the Mac works. yt-dlp locked and installed
-  2026-12-09 with the agent's own Deno (a real lookup found the song). Still to do:
+  2026-12-09 with the agent's own Deno (a real lookup found the song); songs looked up over IPv4 (YouTube ties the stream to
+  the asking address: the Mac's IPv6 gave the robot 403s); one played on the robot and
+  "stop" stopped it. Still to do:
   the Brave key and a real search, then on the robot (rainbow_brain and rainbow_voice rebuilt): ffmpeg
   playing to the speaker, pausing for speech and resuming, the wake word stopping
   it, and whether the music sets off the wake word.

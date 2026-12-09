@@ -236,6 +236,9 @@ def find_song(query, extract=None, deno=None):
         def extract(q):
             opts = {'quiet': True, 'no_warnings': True, 'skip_download': True,
                     'noplaylist': True, 'format': 'bestaudio[ext=m4a]/bestaudio/best',
+                    # IPv4: the stream URL is tied to the address that asked; the robot
+                    # shares the Mac's public IPv4 (NAT), not its IPv6 address
+                    'source_address': '0.0.0.0',
                     'js_runtimes': {'deno': {'path': str(deno)} if deno else {}}}
             with yt_dlp.YoutubeDL(opts) as ydl:
                 return ydl.extract_info(f'ytsearch3:{q}', download=False)
