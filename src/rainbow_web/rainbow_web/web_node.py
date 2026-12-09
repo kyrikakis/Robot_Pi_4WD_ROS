@@ -710,7 +710,7 @@ class Server:
                                         process_request=self.http, **common):
                 self.node.get_logger().info(
                     f'web UI on port {self.node.port} (http://rainbow.local/)')
-                await self.nav_speed_loop()
+                await self.serve_forever()
             return
         async with websockets.serve(self.serve, None, self.node.https_port, ssl=ctx,
                                     process_request=self.http, **common), \
@@ -720,7 +720,7 @@ class Server:
                 f'web UI on https://rainbow.local/ (port {self.node.https_port}); '
                 f'http port {self.node.port}: /ca, and the page without the certificate')
             asyncio.ensure_future(self.tls_renew_loop(ctx))
-            await self.nav_speed_loop()
+            await self.serve_forever()
 
     # ---- HTTPS -------------------------------------------------------------------
 
@@ -795,21 +795,37 @@ class Server:
                         'nav': self.nav_speed_now, 'nav_min': n.nav_speed_min,
                         'nav_max': n.nav_speed_max})
 
+    async def serve_forever(self):
+        # The Nav2 speed upkeep runs beside the servers: nothing in it can stop them
+        # (2026-12-09: an empty answer from a starting Nav2 ended the whole web node)
+        asyncio.ensure_future(self.nav_speed_loop())
+        await asyncio.Future()
+
     async def nav_speed_loop(self):
         """Keep Nav2 at the chosen top speed: a Nav2 restart (sleep, wake) loads its own."""
+        last_error = None
         while True:
             try:
                 await self.apply_nav_speed()
+                last_error = None
             except (RuntimeError, asyncio.TimeoutError):
                 pass                # Nav2 not running (asleep, starting): next time
+            except Exception as e:  # noqa: B902 - never let the upkeep die
+                if repr(e) != last_error:
+                    self.node.get_logger().warning(f'Nav2 top speed upkeep: {e!r}')
+                last_error = repr(e)
             await asyncio.sleep(10.0)
 
     async def apply_nav_speed(self):
         """Read Nav2's top speed and set the chosen one where it differs."""
-        ctrl = (await self.ros_call('ctrl_get', GetParameters.Request(
-            names=['FollowPath.v_linear_max']), 5.0)).values[0].double_value
-        smooth = list((await self.ros_call('smooth_get', GetParameters.Request(
-            names=['max_velocity']), 5.0)).values[0].double_array_value)
+        ctrl_res = await self.ros_call('ctrl_get', GetParameters.Request(
+            names=['FollowPath.v_linear_max']), 5.0)
+        smooth_res = await self.ros_call('smooth_get', GetParameters.Request(
+            names=['max_velocity']), 5.0)
+        if not ctrl_res.values or not smooth_res.values:
+            raise RuntimeError('Nav2 is starting: its parameters are not declared yet')
+        ctrl = ctrl_res.values[0].double_value
+        smooth = list(smooth_res.values[0].double_array_value)
         want, changed = self.nav_speed, False
         if want is not None and abs(ctrl - want) > 1e-4:
             await self.set_param('ctrl_set', 'FollowPath.v_linear_max', ParameterValue(
