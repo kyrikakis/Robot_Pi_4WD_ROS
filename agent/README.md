@@ -51,7 +51,7 @@ robot's speaker until "stop" or the wake word).
   (`place: Athens`, or `latitude:`/`longitude:`), else this Mac's time-zone city.
 - Songs: yt-dlp, no key, with the agent's own Deno (`bin/deno`, pinned in
   `install.sh`) for YouTube's JavaScript challenges. YouTube changes often: when songs stop being found,
-  update yt-dlp (`uv lock --upgrade-package yt-dlp`, then `install.sh`).
+  update yt-dlp (the same `uv lock` with `--upgrade-package yt-dlp`, then `install.sh`).
 
 ## Develop
 
@@ -62,4 +62,7 @@ cd agent
 ```
 
 The code is installed editable: changes take effect without reinstalling. After
-changing dependencies: `uv lock`, then rerun `install.sh`.
+changing dependencies: lock against public PyPI only (a machine's own uv config or
+index mirror must not end up in `uv.lock`):
+`env -u UV_DEFAULT_INDEX -u PIP_INDEX_URL uv lock --no-config --default-index https://pypi.org/simple`,
+then rerun `install.sh`.
