@@ -680,13 +680,13 @@ when new work comes up, add it here.
   `web.py`, guards `wants_search`/`wants_weather`/`wants_music`, brain
   `play_music`, the speech node's music): unit tests with fakes; agent eval 81/87
   (all 9 new cases pass; main scored 70/78 the same day, its failures are face and
-  quiet-mode cases); live weather from the Mac works. yt-dlp locked and installed
-  2026-12-09 with the agent's own Deno (a real lookup found the song); songs looked up over IPv4 (YouTube ties the stream to
-  the asking address: the Mac's IPv6 gave the robot 403s); one played on the robot and
-  "stop" stopped it. Still to do:
-  the Brave key and a real search, then on the robot (rainbow_brain and rainbow_voice rebuilt): ffmpeg
-  playing to the speaker, pausing for speech and resuming, the wake word stopping
-  it, and whether the music sets off the wake word.
+  quiet-mode cases); live weather from the Mac works. 2026-12-09: yt-dlp locked and
+  installed with the agent's own Deno; songs looked up over IPv4 (YouTube ties the
+  stream to the asking address: the Mac's IPv6 gave the robot 403s); a song played on
+  the robot's speaker and "stop" stopped it; the Brave key is in
+  `~/.rainbow-agent/data/brave_key` and a real search returned results. Still to see on
+  the robot: a spoken search answered, music pausing for speech and resuming, and
+  whether the music sets off the wake word.
 - Camera encoding in the Hailo container (later, the owner's call 2026-12-06):
   rainbow_web's ffmpegs cost ~19% of a core on "Fast" and ~28% on "Sharp"; ~12% of
   each is decoding the Hailo's 720p JPEG. Encoding H.264 from the raw frames in the
