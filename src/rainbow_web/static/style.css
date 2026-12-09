@@ -65,7 +65,7 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
 .view-slot { position: absolute; }
 #main { inset: 0; }
 #pip, .view.in-pip, .view-note.in-pip {
-  top: 52px; right: calc(10px + var(--safe-r)); left: auto; bottom: auto;
+  top: 52px; right: var(--sx-r); left: auto; bottom: auto;
   width: var(--pip-w, 27vw); height: var(--pip-h, 27vh); min-width: 150px; min-height: 90px;
   max-width: 80%; max-height: 80%;   /* of the page left of the drawer */
   border-radius: 12px; overflow: hidden;
@@ -100,7 +100,7 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
   position: fixed; top: 0; left: 0; right: var(--dw); height: 46px; z-index: 10;
   transition: right var(--slide);
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 6px calc(10px + var(--safe-r)) 6px calc(10px + var(--safe-l));
+  padding: 6px var(--sx-r) 6px var(--sx-l);   /* near the edges, like the sticks */
   background: linear-gradient(rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0));
   pointer-events: none;
 }

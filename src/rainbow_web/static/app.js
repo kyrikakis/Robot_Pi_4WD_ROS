@@ -61,7 +61,6 @@ function connect() {
   ws.onclose = () => {
     state.connected = false;
     $('#conn').classList.remove('ok');
-    $('#chip-rtt').classList.add('hidden');
     $('#offline').classList.remove('hidden');
     sticks.forEach((s) => s.release());
     lastWant = '';
@@ -152,8 +151,7 @@ function onMessage(m) {
     case 'pong': {
       const rtt = Math.round(performance.now() - m.time);
       state.rtt = rtt;
-      chip('#chip-rtt', `${rtt} ms`, rtt < 150 ? 'ok' : rtt < 400 ? 'warn' : 'bad');
-      $('#chip-rtt').classList.remove('hidden');
+      renderStatusTab();     // shown there and in the System tab, no longer a chip
       break;
     }
     case 'result': {
@@ -1433,6 +1431,7 @@ function renderStatusTab() {
   const age = (a) => (a < 0 ? 'none yet' : `${a.toFixed(1)} s ago`);
   const rows = [
     ['Activity', s.activity],
+    ['Delay to the robot', state.rtt !== undefined ? `${state.rtt} ms (there and back)` : ''],
     ['Power', f.power === undefined ? '' : `${powerText(f)[0]} (${f.power}${f.sensors ? ', sensors on' : ', sensors off'})`],
     ['Mode', s.mode],
     ['Map', s.map],
