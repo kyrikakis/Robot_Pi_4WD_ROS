@@ -464,9 +464,11 @@ class BrainNode(Node):
             self.get_logger().info(f'{len(self.keyframes.photos)} photos for relocalization '
                                    f'in {self.keyframes.dir}')
         # Stricter than 'sure' (0.25 m, 0.2 rad): a photo tagged with a wrong pose would
-        # send the robot to the wrong place later
+        # send the robot to the wrong place later. A 221 s drive (2026-12-09), AMCL sure:
+        # spread median 0.15 m / 0.13 rad, best 0.08 / 0.08; 0.1 rad passed 7 % of its
+        # updates (no photos), 0.15 rad 45 %
         self.kf_max_pos_std = param('keyframe_max_pos_std', 0.15).value
-        self.kf_max_yaw_std = param('keyframe_max_yaw_std', 0.1).value
+        self.kf_max_yaw_std = param('keyframe_max_yaw_std', 0.15).value
         self.kf_min_updates = param('keyframe_min_updates', 10).value
         self.kf_amcl_fresh = param('keyframe_amcl_fresh_s', 2.0).value
         # Turning blurs the frame and smears its heading (rad/s)
@@ -1553,17 +1555,20 @@ class BrainNode(Node):
     def keyframe_blocked(self):
         """Why no photo can be kept now, or None."""
         if self.lifted or self.low_battery or self.localizing:
-            return 'busy'
+            return 'busy (lifted, low battery or looking around)'
         if self.power_state not in (None, 'awake'):
-            return 'asleep'
+            return f'power {self.power_state}'
         if self.head_moving:
             return 'head moving'
-        if (self.amcl is None or self.amcl_updates < self.kf_min_updates
-                or self.amcl_at is None or time.monotonic() - self.amcl_at > self.kf_amcl_fresh):
+        if self.amcl is None:
+            return 'no AMCL pose'
+        if self.amcl_updates < self.kf_min_updates:
+            return f'{self.amcl_updates} AMCL updates since the last pose estimate'
+        if self.amcl_at is None or time.monotonic() - self.amcl_at > self.kf_amcl_fresh:
             return 'AMCL not updating'
         _, pos_std, yaw_std = self.certainty()
         if pos_std >= self.kf_max_pos_std or yaw_std >= self.kf_max_yaw_std:
-            return 'not sure'
+            return f'not sure enough (+-{pos_std:.2f} m, +-{yaw_std:.2f} rad)'
         return None
 
     def camera_pose(self, t):
@@ -1613,11 +1618,19 @@ class BrainNode(Node):
             except Exception as e:  # a photo is never worth stopping the brain
                 self.get_logger().warning(f'keyframe: {type(e).__name__}: {e}')
         now = time.monotonic()
-        want = False
-        if self.keyframe_blocked() is None:
+        why = self.keyframe_blocked()
+        if why is None:
             pose = self.camera_pose(Time())
-            want = (pose is not None and abs(pose[3]) <= self.kf_max_tilt
-                    and self.keyframes.wants(*pose[:3]))
+            if pose is None:
+                why = 'no camera pose (TF)'
+            elif abs(pose[3]) > self.kf_max_tilt:
+                why = f'head tilted {math.degrees(pose[3]):.0f} deg'
+            elif not self.keyframes.wants(*pose[:3]):
+                why = 'this spot and direction has a recent photo'
+        want = why is None
+        if why is not None and self.driving():
+            self.get_logger().info(f'photos for relocalization: none while driving: {why}',
+                                   throttle_duration_sec=30.0)
         if want:
             self.kf_wanted_at = now
             if self.kf_sub is None:
@@ -1640,16 +1653,24 @@ class BrainNode(Node):
         """Keep a camera frame with the camera's pose when it was taken, if all is still well."""
         msg = deserialize_message(raw, CompressedImage)
         stamp = Time.from_msg(msg.header.stamp)
-        if stamp.nanoseconds == 0 or self.keyframe_blocked() is not None:
+        why = 'no stamp on the frame' if stamp.nanoseconds == 0 else self.keyframe_blocked()
+        pose = motion = None
+        if why is None:
+            t = stamp - Duration(seconds=self.kf_latency)
+            pose, motion = self.camera_pose(t), self.motion_at(t)
+            if pose is None or motion is None:
+                why = "no TF at the frame's time"
+            elif abs(motion[0]) > self.kf_max_turn_rate:
+                why = f'turning at {motion[0]:.2f} rad/s'
+            elif abs(pose[3]) > self.kf_max_tilt:
+                why = f'head tilted {math.degrees(pose[3]):.0f} deg'
+            elif not self.keyframes.wants(*pose[:3]):
+                why = 'this spot and direction has a recent photo'
+        if why is not None:
+            self.get_logger().info(f'photos for relocalization: frame not kept: {why}',
+                                   throttle_duration_sec=30.0)
             return
-        t = stamp - Duration(seconds=self.kf_latency)
-        pose, motion = self.camera_pose(t), self.motion_at(t)
-        if pose is None or motion is None:
-            return
-        x, y, yaw, pitch = pose
-        if (abs(motion[0]) > self.kf_max_turn_rate or abs(pitch) > self.kf_max_tilt
-                or not self.keyframes.wants(x, y, yaw)):
-            return
+        x, y, yaw, _ = pose
         jpeg = self.shrink(bytes(msg.data))
         try:
             measured = measure(jpeg)

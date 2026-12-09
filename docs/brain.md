@@ -604,9 +604,11 @@ the move, each with the pose it was taken at, and nothing to do with places. AMC
 
 **Collecting** (in the brain, `rainbow_brain/keyframes.py`; built 2026-12-09):
 
-- A camera frame is kept when AMCL is clearly sure (< 0.15 m, < 0.1 rad; at least
-  10 AMCL updates since the last `/initialpose`, so a saved or hand-set pose the
-  lidar has not confirmed yet does not count, and one within 2 s), the robot turns
+- A camera frame is kept when AMCL is clearly sure (< 0.15 m, < 0.15 rad: on a
+  recorded drive AMCL's sure spread had a median of 0.15 m / 0.13 rad, and 0.1 rad
+  let 7 % of its updates through, no photos; at least 10 AMCL updates since the last
+  `/initialpose`, so a saved or hand-set pose the lidar has not confirmed yet does
+  not count, and one within 2 s), the robot turns
   slower than 0.3 rad/s (blur, smeared heading), the head is still and within 10 deg
   of level, and the robot is awake.
 - Its pose is the camera's (`camera_link`, so the head's pan counts) in the map when
@@ -623,6 +625,8 @@ the move, each with the pose it was taken at, and nothing to do with places. AMC
   collected whether or not the agent runs. A new map starts empty.
 - The camera (720p JPEG, 15 Hz) is subscribed raw only while a photo is wanted, and
   30 s after; only kept frames are decoded (~1 a second at most).
+- Why no photo is taken is logged at most every 30 s while driving ("photos for
+  relocalization: none while driving: ..." / "frame not kept: ...").
 
 **Next** (after an offline test on the collected photos):
 
