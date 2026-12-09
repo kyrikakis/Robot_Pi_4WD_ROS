@@ -711,7 +711,18 @@ def test_greek_is_translated_and_answered_in_greek():
     # the agent works on the English words, and is told to reply in Greek
     assert conv.messages[0]['content'] == 'Go to the kitchen.'
     assert 'reply in Greek' in llm.requests[1]['messages'][0]['content']
+    # the Greek words right after the translation, with the rule
+    assert 'Πήγαινε στην κουζίνα.' in conv.messages[1]['content']
     # English again: English replies
     llm.script.append(message('Hi!'))
     run(conv.user_says('hello'))
     assert 'reply in Greek' not in llm.requests[-1]['messages'][0]['content']
+
+
+def test_english_reply_to_greek_is_made_greek():
+    conv, llm, _ = make(
+        message('You are kind.'),            # the translation into English
+        message('You are very kind.'),       # the model answered in English anyway
+        message('Είσαι πολύ ευγενικός.'))    # into Greek
+    assert run(conv.user_says('Είσαι καλός.', language='el')) == 'Είσαι πολύ ευγενικός.'
+    assert llm.requests[2]['messages'][0]['content'].startswith('Translate this into')

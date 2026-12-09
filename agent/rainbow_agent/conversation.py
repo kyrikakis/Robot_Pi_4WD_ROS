@@ -51,10 +51,21 @@ SWITCH_NUDGE = (EVENT_PREFIX + 'They want you to meet the other person first: ca
 PHOTO_NUDGE = (EVENT_PREFIX + 'You have not taken a photo, so you cannot know what is there. '
                'Call capture_photo now; do not reply with text.')
 MAX_SENTENCES = 3
+MAX_WORDS = 40
 TRANSLATE = ('Translate what the person said from Greek into English. Write only the '
              'translation, nothing else. Write names of people and places in Latin '
              'letters (Στέφανος: Stefanos, κουζίνα: kitchen).')
-MAX_WORDS = 40
+TO_GREEK = ('Translate this into simple, natural Greek, in the Greek alphabet. Write only '
+            'the translation, nothing else.')
+GREEK_NOTE = ('They spoke Greek: «{greek}». Reply in Greek, in the Greek alphabet, '
+              'never in English.')
+
+
+def has_greek(text):
+    """Mostly Greek letters (a reply may carry a Latin name)."""
+    greek = sum('\u0370' <= c <= '\u03ff' or '\u1f00' <= c <= '\u1fff' for c in text)
+    return greek > sum(c.isascii() and c.isalpha() for c in text)
+
 
 # Emoji and pictographs, and markdown marks: espeak would read them out or choke
 _UNSPEAKABLE = re.compile(r'[\U0001F000-\U0001FAFF☀-➿️‍]|[*_#`]+')
@@ -310,13 +321,14 @@ class Conversation:
         except Exception as e:
             self.log(f'could not recall: {type(e).__name__}: {e}')
 
-    async def translate(self, text):
-        """Greek words into English: the guards, the grounding of names and places and
-        the yes/no checks all work on English words. The model replies in Greek."""
+    async def translate(self, text, to='en'):
+        """Greek words into English (to 'en'): the guards, the grounding of names and
+        places and the yes/no checks all work on English words. The model replies in
+        Greek; to 'el' turns a reply it wrote in English anyway into Greek."""
         try:
             response = await self.llm.chat.completions.create(
                 model=self.model, temperature=0.0, max_tokens=200, messages=[
-                    {'role': 'system', 'content': TRANSLATE},
+                    {'role': 'system', 'content': TRANSLATE if to == 'en' else TO_GREEK},
                     {'role': 'user', 'content': text}])
             english = (response.choices[0].message.content or '').strip()
         except Exception as e:
@@ -336,6 +348,7 @@ class Conversation:
         async with self.lock:
             self._maybe_new_session()
             self.language = 'el' if language == 'el' else 'en'
+            greek = None
             if self.language == 'el':
                 greek = text
                 text = await self.translate(greek)
@@ -362,13 +375,23 @@ class Conversation:
                     'ask their name. If their words make no sense, ask them to say it '
                     'again.')})
             self.messages.append({'role': 'user', 'content': text})
+            if greek:
+                # Right after their words: the rule at the end of the system prompt alone
+                # was not enough (the model answered the English translation in English)
+                self.messages.append({'role': 'user', 'content': EVENT_PREFIX +
+                                      GREEK_NOTE.format(greek=greek)})
             if said_no(text) and NAME_CHECK.search(self._latest_reply()):
                 # Misheard a name (Whisper spells uncommon names its own way): asking
                 # again gets the same mistake; letters are heard right
                 self.messages.append({'role': 'user', 'content': EVENT_PREFIX +
                                       'I misheard their name: ask them to spell it, letter '
                                       'by letter.'})
-            return await self._reported_turn(text)
+            reply = await self._reported_turn(text)
+            if greek and reply and not has_greek(reply):
+                greek_reply = await self.translate(reply, 'el')
+                self.log(f'reply in Greek: {reply!r} -> {greek_reply!r}')
+                reply = greek_reply
+            return reply
 
     async def handled_locally(self, text, action):
         """The robot understood a simple command itself; keep the session in step."""
