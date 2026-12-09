@@ -1373,7 +1373,7 @@ function setCameraOn(on, persist = true) {
 function powerText(f) {
   if (f.power === undefined) return ['--', ''];
   if (f.power === 'asleep') return ['💤 Asleep', 'warn'];
-  if (f.power === 'sleeping') return ['Going to sleep…', 'warn'];
+  if (f.power === 'sleeping') return ['Sleeping…', 'warn'];
   if (f.power === 'waking') return ['Waking…', 'warn'];
   return f.sensors ? ['● Active', 'ok'] : ['○ Idle', 'ok'];
 }
