@@ -615,7 +615,7 @@ when new work comes up, add it here.
   pose estimate (goals and poses in two steps since 2026-12-09: mark the arrow, then Go / Set
   at the top middle), the brain's buttons. Teleop goes to `cmd_vel_stamped` like
   Foxglove's, past the collision monitor (limits `max_linear` 0.60 (Nav2 0.50), reverse a
-  third of forward (`reverse_ratio`), `max_angular` 1.8; the page's Drive top speed slider in m/s, 0.10-0.60). Its Nav2
+  third of forward (`reverse_ratio`), turns flipped while reversing like a car, `max_angular` 1.8; the page's Drive top speed slider in m/s, 0.10-0.60). Its Nav2
   top speed slider (0.10-0.60 m/s) sets the controller's `FollowPath.v_linear_max` and the
   velocity smoother's `max_velocity` live, kept in `/data/rainbow/web_settings.json` and
   set again every 10 s if Nav2 restarted with its own (nav2.yaml's 0.50). The map's view (rotation:
