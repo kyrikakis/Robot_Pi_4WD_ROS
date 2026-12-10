@@ -2049,16 +2049,19 @@ class BrainNode(Node):
             self.laser_offsets[frame] = (t.translation.x, t.translation.y, yaw_of(t.rotation))
         return self.laser_offsets[frame]
 
-    async def take_scan(self, skip=2, timeout=10.0):
+    async def take_scan(self, min_points=100, timeout=10.0):
         """One lidar scan (ranges, angles, laser pose on base), or None; the lidar is asked
-        for while localizing. The first scans after its standby are skipped."""
+        for while localizing. Scans with fewer than min_points returns (spinning up from
+        standby: a put-down's first search got none) are skipped."""
         self.publish_lidar_wanted()
         future = Future()
-        seen = []
 
         def on_scan(msg):
-            seen.append(msg)
-            if len(seen) > skip and not future.done():
+            if future.done():
+                return
+            r, _ = scan_points(list(msg.ranges), msg.angle_min, msg.angle_increment,
+                               msg.range_min, msg.range_max)
+            if len(r) >= min_points:
                 future.set_result(msg)
 
         sub = self.create_subscription(LaserScan, '/scan', on_scan, qos_profile_sensor_data,
@@ -2106,19 +2109,33 @@ class BrainNode(Node):
         return result
 
     async def confirm_pose(self):
-        """Turn there and back so AMCL takes in new scans; (ok, why not)."""
-        for angle in (self.reloc_confirm_turn, -self.reloc_confirm_turn):
+        """Turn there and back so AMCL takes in new scans; (ok, why not). A turn Nav2
+        refuses (its collision check: something close to the footprint, 2026-12-10 in the
+        passage) is tried the other way, then half as far; 'blocked' if none goes."""
+        turned = False
+        half = self.reloc_confirm_turn / 2.0
+        for angle in (self.reloc_confirm_turn, -self.reloc_confirm_turn, half, -half):
             ok, message = await self.turn(angle)
-            if not ok:
-                return False, f'turn failed: {message}'
+            if ok:
+                await self.turn(-angle)     # back; AMCL has its new scans either way
+                turned = True
+                break
+            if message in ('cancelled', 'replaced by a new goal'):
+                return False, message
+            self.get_logger().info(f'relocalization: a {math.degrees(angle):.0f} deg turn '
+                                   f'failed ({message})')
+        if not turned:
+            return False, 'blocked'
         await self.sleep(1.0)
         word, pos_std, yaw_std = self.certainty()
         if word != 'sure':
             return False, f'AMCL is not sure (+-{pos_std:.2f} m, +-{yaw_std:.2f} rad)'
-        pose, scan = self.pose(), await self.take_scan(skip=0)
+        pose, scan = self.pose(), await self.take_scan()
         if pose is None or scan is None:
             return False, 'no pose or no scan to check it'
-        check = await self.in_thread(self.matcher.check, scan[0], scan[1], pose, scan[2])
+        # Near AMCL's pose (it is never exactly the best fit: 0.68 at it on 2026-12-10)
+        check = await self.in_thread(self.matcher.check, scan[0], scan[1], pose, scan[2],
+                                     0.10, math.radians(3))
         if not check.passes(self.reloc_min_on_walls, self.reloc_max_through):
             return False, (f'the scan does not fit where AMCL says (on walls '
                            f'{check.on_walls:.2f}, through walls {check.through:.0%})')
@@ -2164,6 +2181,12 @@ class BrainNode(Node):
                         self.emit({'kind': 'relocalized', 'confirmed': True})
                         return True, 'found where I am'
                     self.get_logger().info(f'relocalization: not confirmed: {why}')
+                    if why in ('blocked', 'cancelled', 'replaced by a new goal'):
+                        # Something too close to turn (a 45 deg look again would be refused
+                        # too): the pose stays sent, unconfirmed, so trips stay refused
+                        return False, ('blocked: found where I probably am, but something is '
+                                       'too close for me to turn and check' if why == 'blocked'
+                                       else why)
                 if round_ + 1 < rounds:
                     ok, message = await self.turn(self.reloc_retry_turn)
                     if not ok:
@@ -2194,6 +2217,11 @@ class BrainNode(Node):
         if found:
             self.say('Got it, I know where I am now.')
             self.emit({'kind': 'localized'})
+        elif how.startswith('blocked'):
+            self.get_logger().info(f'look around: {how}')
+            self.say('I think I know where I am, but something is too close for me to turn '
+                     'and check. Can you move me a little?')
+            self.emit({'kind': 'lost'})
         else:
             self.get_logger().info(f'look around: {how}')
             self.say("I'm not sure where I am. Can you help me?")

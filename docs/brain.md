@@ -617,7 +617,10 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   furniture the map lacks scores nothing) and **through walls** (the share of rays
   passing at least 4 cm into a real wall before their end, impossible at the true
   pose; real walls are the map without blobs under 0.02 m^2, chair and table legs the
-  lidar sees between). ~0.8 s on the Mac; on the Pi a few seconds (to measure).
+  lidar sees between). 3-5 s on the Pi (up to 9 s while it is busy; 15-17 s before the
+  wall scores were worked out once per map and the scan's offsets once per heading);
+  only scans with >= 100 returns are used (the first ones after the lidar's standby
+  have none).
 - Accepted: on walls >= 0.7, through walls <= 20 %, and no other passing pose (another
   spot or heading) within 0.15. Otherwise "ambiguous" or "none". Measured 2026-12-10
   on 10 scans (`test/data/relocalize_scans.json`, the tests): right poses 0.72-0.95 on
@@ -631,8 +634,11 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   (they made full turns before) or the phone page's Relocalize button
   (`/brain/relocalize`; it called AMCL's global localization before): the pose is
   confirmed by a 30 deg turn there and back (AMCL sure, and the scan fitting at
-  AMCL's pose); nothing fits: a 45 deg turn and another look, 3 rounds, then AMCL's
-  global localization and "I'm not sure where I am". Nothing else turns to
+  AMCL's pose, best within 10 cm and 3 deg); a turn Nav2 refuses ("Collision Ahead":
+  something close, seen in the passage) is tried the other way and then half as far;
+  none goes: the pose stays sent, unconfirmed, and it asks to be moved a little.
+  Nothing fits: a 45 deg turn and another look, 3 rounds, then AMCL's global
+  localization and "I'm not sure where I am". Nothing else turns to
   relocalize, and trips while not sure stay refused: the robot may have been put on a
   desk or a bed, where the lidar sees the walls just as well and only a person can
   tell it is safe to move (the owner, 2026-12-10).

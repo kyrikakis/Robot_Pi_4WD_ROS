@@ -79,6 +79,8 @@ class MapMatcher:
         # Metres to the nearest occupied cell
         self.dist = cv2.distanceTransform((~self.occupied).astype(np.uint8), cv2.DIST_L2, 5)
         self.dist = self.dist * self.res
+        # The on-walls score of a point in each cell (likelihood field), worked out once
+        self.field = np.exp(-self.dist ** 2 / (2.0 * sigma ** 2)).astype(np.float32)
         n, labels, stats, _ = cv2.connectedComponentsWithStats(
             self.occupied.astype(np.uint8), connectivity=8)
         keep = stats[:, cv2.CC_STAT_AREA] >= min_wall_cells
@@ -105,8 +107,7 @@ class MapMatcher:
             px = lx + r[None] * np.cos(t + lt + a[None])
             py = ly + r[None] * np.sin(t + lt + a[None])
             rows, cols, inside = self.cells(px, py)
-            d = np.where(inside, self.dist[rows, cols], 1.0)
-            s = np.exp(-d ** 2 / (2.0 * self.sigma ** 2)).mean(1)
+            s = np.where(inside, self.field[rows, cols], 0.0).mean(1)
             br, bc, binside = self.cells(X[k:k + chunk], Y[k:k + chunk])
             s[~(binside & self.standable[br, bc])] = 0.0
             out[k:k + chunk] = s
@@ -126,11 +127,32 @@ class MapMatcher:
         hit = before_end & inside & self.walls[rows, cols]
         return float((hit.sum(1) * step >= depth).mean()) if len(r) else 1.0
 
-    def check(self, r, a, pose, laser=(0.0, 0.0, 0.0)):
-        """Candidate for one pose as it is (no search)."""
-        x, y, t = pose
-        s = self.fit(r, a, np.array([x]), np.array([y]), np.array([t]), laser)[0]
+    def check(self, r, a, pose, laser=(0.0, 0.0, 0.0), span=0.0, aspan=0.0):
+        """Candidate for one pose, or the best within span (m) and aspan (rad) of it."""
+        if span > 0.0 or aspan > 0.0:
+            s, pose = self.refine(r, a, pose, laser, span=span, step=0.02, aspan=aspan,
+                                  astep=math.radians(1))
+        else:
+            x, y, t = pose
+            s = float(self.fit(r, a, np.array([x]), np.array([y]), np.array([t]), laser)[0])
         return Candidate(float(s), self.through_walls(r, a, pose, laser), tuple(pose))
+
+    def coarse(self, r, a, xs, ys, headings, laser=(0.0, 0.0, 0.0)):
+        """On-walls scores [position, heading] for many positions: per heading the scan's
+        offsets are worked out once and shifted to every position (cell units)."""
+        lx0, ly0, lt = laser
+        cx = ((xs - self.ox) / self.res).astype(np.float32)[:, None]
+        cy = ((ys - self.oy) / self.res).astype(np.float32)[:, None]
+        out = np.zeros((len(xs), len(headings)), dtype=np.float32)
+        for h, t in enumerate(headings):
+            dx = (math.cos(t) * lx0 - math.sin(t) * ly0 + r * np.cos(t + lt + a)) / self.res
+            dy = (math.sin(t) * lx0 + math.cos(t) * ly0 + r * np.sin(t + lt + a)) / self.res
+            cols = np.floor(cx + dx.astype(np.float32)[None]).astype(np.int32)
+            rows = self.h - 1 - np.floor(cy + dy.astype(np.float32)[None]).astype(np.int32)
+            inside = (cols >= 0) & (cols < self.w) & (rows >= 0) & (rows < self.h)
+            v = self.field[np.clip(rows, 0, self.h - 1), np.clip(cols, 0, self.w - 1)]
+            out[:, h] = np.where(inside, v, 0.0).mean(1)
+        return out
 
     def refine(self, r, a, pose, laser=(0.0, 0.0, 0.0), span=0.15, step=0.03,
                aspan=math.radians(6), astep=math.radians(1)):
@@ -156,7 +178,7 @@ class MapMatcher:
         ys = self.oy + (self.h - 1 - rows * k + 0.5) * self.res
         ts = np.arange(0.0, 2.0 * math.pi, heading_step)
         X, Y, T = np.repeat(xs, len(ts)), np.repeat(ys, len(ts)), np.tile(ts, len(xs))
-        coarse = self.fit(r[::2], a[::2], X, Y, T, laser)
+        coarse = self.coarse(r[::2], a[::2], xs, ys, ts, laser).ravel()
         picked = []
         for i in np.argsort(-coarse):
             if coarse[i] <= 0.0 or len(picked) == keep:
