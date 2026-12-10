@@ -492,7 +492,13 @@ class BrainNode(Node):
         # Health: when the ESP's messages last arrived (monotonic s); raw, never decoded
         self.started = time.monotonic()
         self.arrived = {'battery': None, 'scan': None, 'odom': None}
-        self.inputs.create_subscription(LaserScan, '/scan', lambda _: self.mark('scan'),
+        # Also take_scan's: a subscription made and destroyed per scan raced the
+        # multi-threaded executor's wait set and killed the brain (2026-12-10, rclpy
+        # InvalidHandle "destruction was requested"); decoded only while one is wanted
+        self.scan_lock = threading.Lock()
+        self.scan_wanted = 0
+        self.scan_msg = None
+        self.inputs.create_subscription(LaserScan, '/scan', self.on_scan_raw,
                                         qos_profile_sensor_data, raw=True)
         self.inputs.create_subscription(Odometry, '/odom_raw', lambda _: self.mark('odom'),
                                         qos_profile_sensor_data, raw=True)
@@ -735,6 +741,13 @@ class BrainNode(Node):
         self.agent_log_pub.publish(msg)
 
     # Inputs
+
+    def on_scan_raw(self, raw):
+        self.mark('scan')
+        if self.scan_wanted:
+            msg = deserialize_message(raw, LaserScan)
+            with self.scan_lock:
+                self.scan_msg = msg
 
     def on_amcl(self, msg):
         self.amcl = msg
@@ -2323,30 +2336,24 @@ class BrainNode(Node):
         for while localizing. Scans with fewer than min_points returns (spinning up from
         standby: a put-down's first search got none) are skipped."""
         self.publish_lidar_wanted()
-        future = Future()
-
-        def on_scan(msg):
-            if future.done():
-                return
-            r, _ = scan_points(list(msg.ranges), msg.angle_min, msg.angle_increment,
-                               msg.range_min, msg.range_max)
-            if len(r) >= min_points:
-                future.set_result(msg)
-
-        sub = self.create_subscription(LaserScan, '/scan', on_scan, qos_profile_sensor_data,
-                                       callback_group=self.group)
-        timer = self.create_timer(timeout, lambda: future.done() or future.set_result(None),
-                                  callback_group=self.group)
+        with self.scan_lock:
+            self.scan_wanted += 1
+            self.scan_msg = None
         try:
-            msg = await future
-        finally:
-            self.destroy_subscription(sub)
-            self.destroy_timer(timer)
-        if msg is None:
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                with self.scan_lock:
+                    msg, self.scan_msg = self.scan_msg, None
+                if msg is not None:
+                    r, a = scan_points(list(msg.ranges), msg.angle_min, msg.angle_increment,
+                                       msg.range_min, msg.range_max)
+                    if len(r) >= min_points:
+                        return r, a, self.laser_in_base(msg.header.frame_id)
+                await self.sleep(0.1)
             return None
-        r, a = scan_points(list(msg.ranges), msg.angle_min, msg.angle_increment,
-                           msg.range_min, msg.range_max)
-        return r, a, self.laser_in_base(msg.header.frame_id)
+        finally:
+            with self.scan_lock:
+                self.scan_wanted -= 1
 
     async def send_pose_estimate(self, x, y, yaw, pos_std, yaw_std, repeat=3):
         """Tell AMCL the robot is at (x, y, yaw); sent a few times (one can be lost)."""

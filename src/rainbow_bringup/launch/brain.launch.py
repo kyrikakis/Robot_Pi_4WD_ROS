@@ -36,6 +36,9 @@ def generate_launch_description():
             executable='brain',
             parameters=[{'map_name': name, 'map_yaml': map_yaml, 'data_dir': DATA_DIR}],
             output='screen',
+            # back within seconds if it dies: the launch (the supervisor program) stays
+            # up with the tracker alone, so supervisor never restarted it (2026-12-10)
+            respawn=True, respawn_delay=3.0,
         ),
         # Head tracking (the brain's track skill starts and stops it)
         Node(package='rainbow_brain', executable='tracker', output='screen'),
