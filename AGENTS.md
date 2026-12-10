@@ -103,10 +103,28 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
   `map_start_pose` in `maps/slam_session.yaml`, so AMCL must be sure), save (image +
   pose graph, the old version in `maps/backup/`, the pose for `pose_keeper`), then
   localization on it and a restart of the brain (per-map places, photos,
-  relocalization); use, rename, delete; auto map (frontier goals for Nav2, only
-  through gaps of 26 cm or more, goals with room to turn, `rainbow_brain.frontiers`).
-  Mapping follows supervisor: rainbow_slam running means mapping. Its
-  localization mode was dropped: it adds its scans to the map and damaged it
+  relocalization; restarted beside localization, not after); use (forgets that map's
+  saved pose: global localization, and the brain, lost outright, relocalizes after 2 s
+  with the lidar woken first), rename, delete (the page asks first; not the map in use).
+  Mapping follows supervisor: rainbow_slam running means mapping; a restarted mapper
+  asks supervisor before its first `/maps/state` (it once said "not mapping" for 3 s
+  and the brain relocalized, turning, on the saved map mid-mapping). While mapping the
+  brain does not relocalize or take photos, map goals go without AMCL's "sure", and on
+  a new map place trips are refused (another frame). Saved yamls need `free_thresh`
+  0.196 (map_saver's): at 0.25 unknown's 205 grey loaded as free, so unexplored space
+  was free for the page, AMCL and Nav2 (the first saves, fixed 2026-12-10).
+  Auto map (`rainbow_brain.frontiers`, the mapper's explore loop; only it: page goals,
+  places and the brain's trips are Nav2's as before): goals at the edges of unknown
+  areas over 0.5 m2 (pockets round the robot and under furniture were picked first),
+  edges cut into 1.5 m pieces ranked size (up to 1.5 m) / (distance + 1 m) (one edge
+  round everything sent it across the house), only through gaps of 26 cm or more, with
+  room to turn (20 cm), not within 0.5 m, not at cost >= 50 on Nav2's global costmap
+  (the ToF's obstacles; read only while exploring), each planned first
+  (compute_path_to_pose: no path, skipped in seconds), given up when 15 cm no closer in
+  20 s (90 s at most). Right after New map it waits up to 15 s for SLAM, then drives
+  0.3 m ahead (drive_on_heading, costmap-checked) up to twice, then 0.5-1 m moves
+  towards the unknown; each goal is logged (`auto map: goal ...` in rainbow_web's log).
+  slam_toolbox's localization mode was dropped: it adds its scans to the map and damaged it
   whenever it lost track. AMCL starts from the last pose it was sure of
   (`pose_keeper`, rainbow_drivers, in `localization.launch.py`: saved to
   `/data/rainbow/last_pose/<map>.yaml`, deleted on a pick-up); without one, with
@@ -143,10 +161,12 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
 - The brain's link to the Mac agent (`agent/`) is a WebSocket on port 8766;
   its token is `/data/rainbow/link_token` (`rainbow-agent pair` copies it).
   `agent/tests/test_link.py` runs both ends against each other on the Mac.
-- Data the robot writes at runtime (places, the link token) lives on the
+- Data the robot writes at runtime (maps, places, the link token) lives on the
   `rainbow_data` Docker volume at `/data/rainbow`, never in the image or `maps/`.
-  Places are per map (`places/<map>.yaml`, map name taken from
-  `localization.yaml`): a new map needs new places.
+  Places, photos and the saved pose are per map (`places/<map>.yaml`,
+  `keyframes/<map>/`, `last_pose/<map>.yaml`; the map is the active one,
+  `maps/active`): a new map needs new places. The repo's `maps/home_live` only seeds an
+  empty volume.
 - All measurements live in `src/rainbow_description/urdf/dimensions.xacro`
   (measured values are marked). Nav2's footprint in `rainbow_bringup/config/nav2.yaml`
   must be kept in sync with it by hand.
@@ -197,6 +217,14 @@ The code you edit is the code the robot runs. Lessons learned:
   and `/odom_raw`. Frequent topics go on a second small node with its own
   `SingleThreadedExecutor` thread (the brain's `brain_inputs`); its main thread
   then idles at ~1%.
+  Never create and destroy subscriptions at runtime on a node spun by a
+  `MultiThreadedExecutor`: another of its threads may be putting it in a wait set, and
+  rclpy's InvalidHandle ("destruction was requested") kills the node. It killed the
+  brain on 2026-12-10 (a one-off `/scan` subscription while relocalizing), and the
+  launch stayed up with the tracker alone, so supervisor showed RUNNING. Scans now come
+  from `brain_inputs`' permanent raw `/scan` subscription, the camera through a `Tap`
+  (`rainbow_brain/tap.py`: its own node and single-threaded executor, subscribing only
+  while wanted, made and dropped on that thread), and the brain node respawns.
   Nav2's actions are called over their services only (`goal_client.py`):
   an rclpy ActionClient decodes every feedback message of every goal, and
   bt_navigator sends navigate_to_pose feedback each BT tick (10 ms, 100 Hz).
@@ -711,12 +739,18 @@ when new work comes up, add it here.
   page watches, per quality) would cost ~8-9% / ~15-16% there and spare rainbow_web
   the 225 KB frames. Needs a change in `hailo_tappas_ros2` and its image rebuilt.
 - Mapping on demand (the owner, 2026-12-10): the phone page's Map tab replaces the
-  Places tab (places at its bottom; the Status tab stays, the owner): New map / Continue, Auto map, Save
-  (name; the continued map's name updates it), Discard, the saved maps with pictures
-  (`/mapthumb/<name>.png`), use / rename / delete. The mapper and its unit tests
-  (`test_maps.py`, `test_frontiers.py`) are built; still to see on the robot: a new
-  map driven by hand and saved, continuing home_live, auto map with the owner
-  watching (it drives by itself), and Nav2 taking the new map after a switch.
+  Places tab (places at its bottom; the Status tab stays, the owner's wish): New map /
+  Continue, Auto map, Save (name; the continued map's name updates it), Discard, the
+  saved maps with pictures (`/mapthumb/<name>.png`, a style version in the address),
+  use / rename / delete. The map view is the unexplored grey to the screen's edges,
+  explored light, walls near black (the owner). Seen on the robot that night: new maps
+  started, saved (image + pose graph), used, discarded and deleted; auto map driving
+  with the owner (fixed through the night: see Localization above) and saving
+  `new_map`, now the map in use (`home_live` kept; its places are not on `new_map`).
+  Still to see: continuing a map (Continue, then Update), auto map end to end with the
+  latest fixes (first move, edge pieces, costmap, planner check), the time from Use to
+  "sure" (~35 s before the fixes, the first look should now come at ~15-20 s), and
+  `new_map` relocalizing reliably (patchy: ambiguous first looks).
 - Relocalization (`docs/brain.md` "Relocalization"; built 2026-12-10): the brain finds
   the pose that fits one lidar scan anywhere on the map (`rainbow_brain/relocalize.py`)
   and sends it to AMCL; at rest when AMCL is not sure for 10 s (no motion), and with a
