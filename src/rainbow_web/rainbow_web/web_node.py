@@ -1253,8 +1253,8 @@ class Server:
             return res.success, res.message
         if op == 'relocalize':
             res = await self.ros_call('relocalize', Trigger.Request())
-            return res.success, ('working out where I am from the lidar; I turn 30 deg there '
-                                 'and back' if res.success else res.message)
+            return res.success, ('forgot my position: working it out again from the lidar, '
+                                 'turning as needed' if res.success else res.message)
         if op == 'head_center':
             res = await self.ros_call('head_center', Trigger.Request())
             return res.success, res.message

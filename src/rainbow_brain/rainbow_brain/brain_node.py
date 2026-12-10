@@ -19,8 +19,8 @@ Actions (node name brain):
   /brain/drive        rainbow_interfaces/action/Drive      metres, forward only
 Services:
   /brain/stop         std_srvs/Trigger   cancel every Nav2 goal (not teleop)
-  /brain/relocalize   std_srvs/Trigger   work out where the robot is from the lidar
-                      (turns in place to confirm; the phone page's button); returns at once
+  /brain/relocalize   std_srvs/Trigger   the phone page's Relocalize button: forget the
+                      position, then work it out from the lidar (turning); returns at once
   /brain/where_am_i   rainbow_interfaces/srv/WhereAmI
   /brain/get_state    rainbow_interfaces/srv/GetState
   /places/save, /places/edit, /places/delete, /places/list
@@ -2571,6 +2571,17 @@ class BrainNode(Node):
         return False, ('the lidar fits more than one place' if result is not None
                        and result.status == 'ambiguous' else 'the lidar fits no place')
 
+    async def relocalize_fresh(self):
+        """The phone's Relocalize button: forget the position first (the owner), then work
+        it out again from the lidar, turning as needed."""
+        self.reloc_views, self.reloc_pool = [], []
+        self.set_amcl_stale(True)       # lost (trips refused) until AMCL has a new pose
+        if self.global_localization_client.service_is_ready():
+            self.global_localization_client.call_async(EmptySrv.Request())
+        self.state_changed()
+        self.get_logger().info('relocalize button: position forgotten')
+        await self.relocalize('the Relocalize button (position forgotten first)', move=True)
+
     async def look_around(self):
         """"Look around" / "find yourself": relocalize, turning as needed, and say how it went."""
         if self.certainty()[0] == 'sure':
@@ -2706,7 +2717,7 @@ class BrainNode(Node):
         if not self.can_relocalize():
             response.success, response.message = False, 'relocalization is not available now'
         else:
-            self.executor.create_task(self.relocalize, 'asked (service)', True)
+            self.executor.create_task(self.relocalize_fresh)
             response.success, response.message = True, 'started'
         return response
 

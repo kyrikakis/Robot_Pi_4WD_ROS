@@ -651,7 +651,8 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   (`/data/rainbow/carried`): on the desk it only woke the lidar (it found nothing there,
   the floor-level map does not fit a scan from desk height). Asked by a person, "look around" / "find yourself"
   (they made full turns before) or the phone page's Relocalize button
-  (`/brain/relocalize`; it called AMCL's global localization before): the pose is
+  (`/brain/relocalize`; since 2026-12-10 it first forgets the position: lost, AMCL's
+  global localization, earlier looks dropped; the owner): the pose is
   confirmed by a 30 deg turn there and back (AMCL sure, and the scan fitting at
   AMCL's pose, best within 10 cm and 3 deg); a turn Nav2 refuses ("Collision Ahead":
   something close, seen in the passage) is tried the other way and then half as far;
@@ -662,7 +663,7 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   needs only 0.6 on walls and 25 % through walls (a right pose in the passage scored
   0.70 and failed the search's 0.7, and the global localization that followed threw it
   away; global localization now only when nothing fit and AMCL is lost too). Asked
-  while already sure, the button only looks, never turns: a clearly better fit is sent,
+  while already sure, "look around" only looks, never turns: a clearly better fit is sent,
   else "I already know". Any relocalization that turned ends facing where it started
   (by the odometry's heading; the 45 deg looks again used to leave it turned). Its small
   turns use `free_spin` (no collision check: a person asked, and feet beside the robot
