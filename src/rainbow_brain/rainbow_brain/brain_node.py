@@ -65,7 +65,8 @@ is not sure, the brain searches the whole map (map_yaml) for the pose that fits 
 lidar scan and sends it to AMCL (/initialpose, relocalize_pose_std /
 relocalize_yaw_std). At rest (AMCL not sure for relocalize_after_s, not driving) it
 only sends the pose, no motion, then waits for the robot to move (backing off
-relocalize_retry_s, doubling, when nothing fits). Asked by a person ("look around" /
+relocalize_retry_s, doubling, when nothing fits); not after a pick-up until it is
+sure again (<data_dir>/carried): it may stand on a desk. Asked by a person ("look around" /
 "find yourself", or /brain/relocalize: the phone page's Relocalize button) it also
 confirms: a turn of relocalize_confirm_turn there and back, AMCL sure, and
 the scan fitting at AMCL's pose; if nothing fits it turns relocalize_retry_turn and
@@ -365,6 +366,11 @@ class BrainNode(Node):
         except (OSError, ValueError, IndexError):
             pass
         self.amcl_stale = self.stale_since is not None
+        # Carried (put down since the robot was last sure): no relocalization at rest, it may
+        # stand on a desk (the owner, 2026-12-10); a person asks ("look around", the button).
+        # Ends once AMCL is sure; a marker keeps it across restarts of the brain
+        self.carried_marker = os.path.join(self.data_dir, 'carried')
+        self.carried = os.path.exists(self.carried_marker)
         self.battery = None
         param = self.declare_parameter
         self.battery_monitor = BatteryMonitor(
@@ -724,6 +730,7 @@ class BrainNode(Node):
     def on_put_down(self, why=''):
         self.lifted = False
         self.set_amcl_stale(True)       # lost wherever it was put (a desk?) until AMCL says
+        self.set_carried(True)
         self.lifted_pub.publish(Bool(data=False))
         relocalizing = self.global_localization_client.service_is_ready()
         if relocalizing:
@@ -746,6 +753,19 @@ class BrainNode(Node):
                 os.remove(self.stale_marker)
         except OSError as e:
             self.get_logger().warning(f'cannot update {self.stale_marker}: {e}')
+
+    def set_carried(self, carried):
+        if carried == self.carried:
+            return
+        self.carried = carried
+        try:
+            if carried:
+                with open(self.carried_marker, 'w') as f:
+                    f.write('put down since the robot was last sure where it is\n')
+            elif os.path.exists(self.carried_marker):
+                os.remove(self.carried_marker)
+        except OSError as e:
+            self.get_logger().warning(f'cannot update {self.carried_marker}: {e}')
 
     def say_playful(self, phrases):
         phrase = pick_phrase(phrases, self.last_phrase)
@@ -2035,10 +2055,12 @@ class BrainNode(Node):
         if self.amcl is None or self.certainty()[0] == 'sure':
             self.unsure_since = None
             self.reloc_backoff = self.reloc_retry
+            if self.amcl is not None:
+                self.set_carried(False)
             return
         if self.unsure_since is None:
             self.unsure_since = now
-        if (not self.can_relocalize() or self.localizing or self.reloc_rest_pose
+        if (not self.can_relocalize() or self.localizing or self.reloc_rest_pose or self.carried
                 or self.power_state not in (None, 'awake') or self.driving()
                 or now - self.unsure_since < self.reloc_after
                 or now - self.reloc_last < self.reloc_backoff):

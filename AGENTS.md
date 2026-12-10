@@ -710,7 +710,9 @@ when new work comes up, add it here.
   in had not stopped it (fixed). Put on the desk, the brain still said "sure" at the
   floor spot (AMCL's global reset publishes no pose, the old one stayed): trips were
   allowed (fixed: lost after a put-down until AMCL publishes again, marker
-  `/data/rainbow/amcl_stale`). Still to see: the desk again, that the lidar is not woken
+  `/data/rainbow/amcl_stale`). On the desk again: lost, no motion, and the search at
+  rest found nothing (0.58 on walls); since then no search at rest after a pick-up until
+  sure again (`/data/rainbow/carried`). Still to see: that, that the lidar is not woken
   too often at rest, and the stop. Next: pick-up detection while the motors
   are off (then automatic relocalization never turns after a pick-up), later "not
   floor" zones on the map (desk, bed, sofa). Then the photo fallback
