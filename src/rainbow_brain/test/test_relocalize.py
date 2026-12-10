@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from rainbow_brain.relocalize import (angle_diff, Candidate, compose, decide, inverse,
-                                      is_strong, MapMatcher, scan_points, with_earlier_look)
+                                      is_strong, local_candidates, MapMatcher, scan_points,
+                                      with_earlier_look, with_views)
 
 HERE = Path(__file__).parent
 MAP = HERE.parents[2] / 'maps' / 'home_live.yaml'
@@ -110,3 +111,17 @@ def test_strong_finds():
     assert not is_strong(best, [best, rival])                # only 0.15 ahead
     assert not is_strong(Candidate(0.72, 0.18, (0, 0, 0)), [])   # the summer's room find
     assert not is_strong(None, [])
+
+
+def test_later_looks_check_the_earlier_candidates_only(matcher):
+    kitchen = next(s for s in SCANS if s['name'] == 'kitchen')
+    r, a = points(kitchen)
+    laser = tuple(kitchen['laser_in_base'])
+    x, y, yaw = kitchen['expected']
+    near = local_candidates(matcher, r, a, [(x + 0.1, y - 0.08, yaw + 0.1), (4.5, 0.2, 0.5)],
+                            laser)
+    assert math.hypot(near[0].pose[0] - x, near[0].pose[1] - y) < 0.1
+    assert near[0].passes(0.7, 0.2) and not near[1].passes(0.7, 0.2)
+    # every look counts, averaged: the same scan twice keeps the right pose's score
+    both = with_views(matcher, near, [((r, a, laser), (0.0, 0.0, 0.0))])
+    assert both[0].passes(0.7, 0.2) and both[0].pose == near[0].pose

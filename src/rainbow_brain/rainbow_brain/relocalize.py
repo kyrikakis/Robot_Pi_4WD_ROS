@@ -230,6 +230,35 @@ def with_earlier_look(matcher, candidates, earlier, motion, span=0.10,
     return out
 
 
+def local_candidates(matcher, r, a, poses, laser=(0.0, 0.0, 0.0)):
+    """Candidates near given poses only (the earlier looks' candidates, where they are now
+    after the turn): ~1 s on the Pi instead of a whole-map search's 5-6 s."""
+    out = []
+    for pose in poses:
+        s, fine = matcher.refine(r, a, pose, laser, span=0.15, step=0.03,
+                                 aspan=math.radians(8), astep=math.radians(1))
+        out.append(Candidate(s, matcher.through_walls(r, a, fine, laser), fine))
+    out.sort(key=lambda c: -(c.on_walls - 2.0 * c.through))
+    return out
+
+
+def with_views(matcher, candidates, views, span=0.10, aspan=math.radians(5)):
+    """The candidates scored on every earlier look as well, averaged: views is a list of
+    ((ranges, angles, laser), motion since that look, by the odometry). One look spoiled
+    (legs right in front) no longer decides alone; a spot that fits only one look loses
+    (summer's room from the corridor, 2026-12-10)."""
+    out = []
+    for c in candidates:
+        walls, through = [c.on_walls], [c.through]
+        for (r, a, laser), motion in views:
+            then = matcher.check(r, a, compose(c.pose, inverse(motion)), laser, span, aspan)
+            walls.append(then.on_walls)
+            through.append(then.through)
+        out.append(Candidate(sum(walls) / len(walls), sum(through) / len(through), c.pose))
+    out.sort(key=lambda c: -(c.on_walls - 2.0 * c.through))
+    return out
+
+
 def is_strong(best, candidates, min_on_walls=0.8, max_through=0.12, margin=0.2,
               rival_through=0.25):
     """A find clear enough to give AMCL as sure, with no confirming turn: it fits well, and

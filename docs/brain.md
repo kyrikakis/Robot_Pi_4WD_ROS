@@ -636,8 +636,8 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   have none).
 - Accepted: on walls >= 0.7, through walls <= 20 %, and no other passing pose (another
   spot or heading) within 0.15. With an earlier look (another heading, or the same spot
-  within 2 min, no pick-up since) each candidate is scored on both scans, where it would
-  have been then by the odometry, the worse score counting (0.65 / 25 %): a spot by
+  within 2 min, no pick-up since) each candidate is scored on the earlier looks too,
+  where it would have been then by the odometry, averaged (0.65 / 25 %): a spot by
   summer's room that fit only the second look (0.72, 18 %) was taken on 2026-12-10 while
   both looks fit the corridor. Otherwise "ambiguous" or "none". Measured 2026-12-10
   on 10 scans (`test/data/relocalize_scans.json`, the tests): right poses 0.72-0.95 on
@@ -675,7 +675,12 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   had found the spot before turning); 5 of the 9 recorded right finds are strong, the
   wrong find taken on 2026-12-10 (0.72, 18 %) is not. Only when a person asked (it may
   stand on a desk: a find at rest stays at 0.3 m).
-  Nothing fits: a 45 deg turn and another look, 3 rounds, then AMCL's global
+  Looks after the first re-check the earlier look's candidates where they are now (by
+  the odometry; ~1 s on the Pi, the whole map only when none fits: 5-6 s), and every
+  candidate is scored on up to 3 earlier looks too, averaged (a look spoiled by legs in
+  front no longer decides alone). A run took ~21 s, of which ~5 s turning.
+  Nothing fits: a 45 deg turn and another look, up to 8 (a full circle; 3 gave up too
+  easily), then AMCL's global
   localization and "I'm not sure where I am". "Stop" (any of them) ends it before its
   next turn or pose (2026-12-10: a stop 3 s into a look around did not, and it turned). Nothing else turns to
   relocalize, and trips while not sure stay refused: the robot may have been put on a

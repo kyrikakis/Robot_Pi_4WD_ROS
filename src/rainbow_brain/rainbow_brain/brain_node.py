@@ -183,7 +183,8 @@ from rainbow_brain.link import LinkServer, load_token
 from rainbow_brain.people import People
 from rainbow_brain.places import PlaceStore
 from rainbow_brain.relocalize import (angle_diff, compose, decide, inverse, is_strong,
-                                      MapMatcher, Result, scan_points, with_earlier_look)
+                                      local_candidates, MapMatcher, Result, scan_points,
+                                      with_views)
 from rainbow_interfaces.action import Drive, GoToPlace, MoveHead, Turn
 from rainbow_interfaces.msg import (AgentStatus, BrainStatus, Place as PlaceMsg, TrackerStatus,
                                     Utterance)
@@ -330,7 +331,8 @@ class BrainNode(Node):
         self.map_yaml = param_('map_yaml', '').value
         self.reloc_after = param_('relocalize_after_s', 10.0).value
         self.reloc_retry = param_('relocalize_retry_s', 60.0).value
-        self.reloc_rounds = param_('relocalize_rounds', 3).value
+        # Looks, 45 deg apart: a full circle (3 gave up too easily, 2026-12-10)
+        self.reloc_rounds = param_('relocalize_rounds', 8).value
         self.reloc_min_on_walls = param_('relocalize_min_on_walls', 0.7).value
         self.reloc_max_through = param_('relocalize_max_through', 0.2).value
         self.reloc_margin = param_('relocalize_margin', 0.15).value
@@ -348,9 +350,12 @@ class BrainNode(Node):
         self.reloc_stopped = False      # stop asked during a relocalization
         self.laser_offsets = {}         # scan frame: its pose (x, y, yaw) on base_frame
         self.reloc_found = None         # the pose the last search found (x, y, yaw)
-        # The last search's scan, for the next one to agree with: (ranges, angles, laser,
-        # odometry pose, monotonic s); forgotten on a pick-up and after relocalize_view_s
-        self.reloc_prev = None
+        # The last looks' scans, for the next to agree with: [(ranges, angles, laser,
+        # odometry pose, monotonic s)], up to 4; and the last look's candidates [(pose,
+        # odometry pose, monotonic s)], which the next look re-checks instead of the whole
+        # map; forgotten on a pick-up and after relocalize_view_s
+        self.reloc_views = []
+        self.reloc_pool = []
         self.reloc_view_s = param_('relocalize_view_s', 120.0).value
         # /brain/status every this many seconds (and on every change)
         status_period = self.declare_parameter('status_period', 1.0).value
@@ -757,7 +762,7 @@ class BrainNode(Node):
     def on_lifted(self, why):
         self.get_logger().info(f'picked up ({why}): stopping; the lidar goes to standby')
         self.lifted = True
-        self.reloc_prev = None          # an earlier look is from somewhere else now
+        self.reloc_views, self.reloc_pool = [], []    # earlier looks: somewhere else now
         self.lifted_pub.publish(Bool(data=True))
         self.stop()
         self.say_playful(self.lift_phrases)
@@ -2298,27 +2303,44 @@ class BrainNode(Node):
                                f'yaw {math.degrees(yaw):.0f} deg (+-{pos_std:.2f} m)')
 
     async def search_pose(self, scan):
+        """One look: the earlier look's candidates re-checked where they are now (~1 s), or
+        the whole map (5-6 s on the Pi) when there are none or none fits; every candidate
+        scored on the earlier looks too, averaged (relocalize.with_views)."""
         r, a, laser = scan
-        result = await self.in_thread(
-            self.matcher.search, r, a, laser, min_on_walls=self.reloc_min_on_walls,
-            max_through=self.reloc_max_through, margin=self.reloc_margin)
-        odom, prev = self.odom_pose(), self.reloc_prev
-        if (prev is not None and odom is not None and result.candidates
-                and time.monotonic() - prev[4] < self.reloc_view_s):
-            # Two views must agree (where each candidate was then, by the odometry): a spot
-            # that fit only the second look by summer's room was taken, 2026-12-10
-            both = await self.in_thread(with_earlier_look, self.matcher, result.candidates,
-                                        prev[:3], compose(inverse(prev[3]), odom))
-            both.sort(key=lambda c: -(c.on_walls - 2.0 * c.through))
-            status, best = decide(both, self.reloc_min_on_walls - 0.05,
-                                  self.reloc_max_through + 0.05, self.reloc_margin)
-            self.get_logger().info(f'relocalization: with the earlier look: {status} '
-                                   f'(alone: {result.status})')
-            result = Result(status, best, both, result.seconds)
-        self.reloc_prev = None if odom is None else (r, a, laser, odom, time.monotonic())
-        best = result.best
+        odom, now, started = self.odom_pose(), time.monotonic(), time.monotonic()
+        fresh = (lambda items, at: [i for i in items if now - i[at] < self.reloc_view_s])
+        views = fresh(self.reloc_views, 4) if odom is not None else []
+        pool = fresh(self.reloc_pool, 2) if odom is not None else []
+
+        async def scored(candidates):
+            if not views:
+                return (*decide(candidates, self.reloc_min_on_walls, self.reloc_max_through,
+                                self.reloc_margin), candidates)
+            seen = [((v[0], v[1], v[2]), compose(inverse(v[3]), odom)) for v in views[-3:]]
+            both = await self.in_thread(with_views, self.matcher, candidates, seen)
+            return (*decide(both, self.reloc_min_on_walls - 0.05,
+                            self.reloc_max_through + 0.05, self.reloc_margin), both)
+
+        how, status, best, candidates = 'whole map', 'none', None, []
+        if pool:
+            poses = [compose(p[0], compose(inverse(p[1]), odom)) for p in pool]
+            near = await self.in_thread(local_candidates, self.matcher, r, a, poses, laser)
+            status, best, candidates = await scored(near)
+            how = 'earlier candidates'
+        if status == 'none':
+            whole = await self.in_thread(self.matcher.search, r, a, laser,
+                                         min_on_walls=self.reloc_min_on_walls,
+                                         max_through=self.reloc_max_through,
+                                         margin=self.reloc_margin)
+            status, best, candidates = await scored(whole.candidates)
+            how = 'whole map'
+        if odom is not None:
+            self.reloc_pool = [(c.pose, odom, now) for c in candidates[:15]]
+            self.reloc_views = (views + [(r, a, laser, odom, now)])[-4:]
+        result = Result(status, best, candidates, time.monotonic() - started)
         self.get_logger().info(
-            f'relocalization: {result.status} in {result.seconds:.1f} s' + (
+            f'relocalization: {status} in {result.seconds:.1f} s ({how}, '
+            f'{len(views) + 1} look{"s" if views else ""})' + (
                 f': x {best.pose[0]:.2f} y {best.pose[1]:.2f} '
                 f'yaw {math.degrees(best.pose[2]):.0f} deg, on walls {best.on_walls:.2f}, '
                 f'through walls {best.through:.0%}' if best else ''))
