@@ -30,7 +30,10 @@ unsaved map is lost).
 Auto map (explore) drives Nav2 to frontier goals (rainbow_brain.frontiers: only
 through gaps the robot can turn round in, goals with room to turn, away from what the
 global costmap has, the ToF's low obstacles too) one after another, best first, until
-none is left; with none in reach, short moves to see more. Each goal is first planned
+none is left; with none in reach, short moves to see more. Started right after New
+map, it waits for SLAM's first map, and with nothing to go for yet (the robot off
+SLAM's first scrap of map) it drives kick_m straight ahead (Nav2's drive_on_heading,
+costmap-checked) and looks again. Each goal is first planned
 (compute_path_to_pose): one without a path is skipped in seconds instead of Nav2
 trying for minutes. A goal whose frontier gets mapped on the way is cut short, one the
 robot gets no closer to for explore_no_progress_s is given up. Reached goals whose
@@ -59,7 +62,7 @@ import time
 import uuid
 
 from action_msgs.msg import GoalStatus
-from nav2_msgs.action import ComputePathToPose, NavigateToPose
+from nav2_msgs.action import ComputePathToPose, DriveOnHeading, NavigateToPose
 from nav_msgs.msg import OccupancyGrid
 from rainbow_brain import frontiers
 from rainbow_brain.goal_client import GoalClient, GoalHandle
@@ -121,6 +124,11 @@ class Mapper(Node):
         # obstacle, the ToF's included) are not chosen
         self.max_cost = param('explore_max_cost', 50).value
         self.plan_tries = param('explore_plan_tries', 5).value
+        # right after New map: wait this long for SLAM's map and pose, then up to
+        # explore_kicks drives of explore_kick_m ahead when there is nothing to go for
+        self.map_wait = param('explore_map_wait_s', 15.0).value
+        self.kicks = param('explore_kicks', 2).value
+        self.kick_m = param('explore_kick_m', 0.3).value
         self.max_failures = param('explore_max_failures', 3).value
         # short moves in a row when no edge is in reach (a new map round a robot at rest)
         self.max_nudges = param('explore_max_nudges', 3).value
@@ -163,6 +171,7 @@ class Mapper(Node):
             SerializePoseGraph, '/slam_toolbox/serialize_map', **g)
         self.nav = GoalClient(self, NavigateToPose, 'navigate_to_pose', **g)
         self.planner = GoalClient(self, ComputePathToPose, 'compute_path_to_pose', **g)
+        self.drive = GoalClient(self, DriveOnHeading, 'drive_on_heading', **g)
         # Nav2's global costmap (the ToF's low obstacles), only while auto map runs; best
         # effort (a slow reliable reader of Nav2's big topics once stalled it, AGENTS.md)
         self.costmap = None
@@ -581,7 +590,8 @@ class Mapper(Node):
         self.get_logger().info('auto map: started')
         self.costmap = None
         self.costmap_tap.want('explore', True)
-        avoid, failures, reached, nudges = [], 0, 0, 0
+        avoid, failures, reached, nudges, kicks = [], 0, 0, 0, 0
+        waited = time.monotonic()
         state, text = 'failed', ''
         try:
             while True:
@@ -596,6 +606,11 @@ class Mapper(Node):
                 self.interaction('auto map')
                 grid, pose = self.grid, self.pose()
                 if grid is None or pose is None:
+                    if time.monotonic() - waited < self.map_wait:
+                        self.set_explore('running', "Waiting for SLAM's first map",
+                                         goals=reached)
+                        time.sleep(1.0)
+                        continue
                     state, text = 'failed', 'No map or no position from SLAM'
                     break
                 info = grid.info
@@ -634,6 +649,17 @@ class Mapper(Node):
                     if self.has_path(goal):
                         self.drive_to(goal, check_frontier=False)
                     avoid.append((goal['x'], goal['y']))    # not back and forth
+                    continue
+                if not goals and kicks < self.kicks and (
+                        summary['why'] or summary['nudge'] is None):
+                    # nothing to go for yet (a new map's first scrap): a little ahead
+                    kicks += 1
+                    self.set_explore('running', 'Moving a little to start the map',
+                                     goals=reached)
+                    ok, why = self.kick()
+                    self.get_logger().info(f'auto map: kick {kicks} '
+                                           f'({self.kick_m:.1f} m ahead): {why}')
+                    time.sleep(2.0)             # SLAM adds the new scan
                     continue
                 if not goals:
                     state = 'done'
@@ -683,6 +709,40 @@ class Mapper(Node):
             grid.data, i.width, i.height, i.resolution,
             (i.origin.position.x, i.origin.position.y), (goal['x'], goal['y']),
             self.reach + 0.2, self.min_frontier)
+
+    def kick(self):
+        """Drive kick_m straight ahead (Nav2, costmap-checked); (ok, why)."""
+        if not self.drive.server_is_ready():
+            return False, 'drive_on_heading is not running'
+        msg = DriveOnHeading.Goal(speed=0.1)
+        msg.target.x = float(self.kick_m)
+        msg.time_allowance.sec = int(self.kick_m / 0.1) + 8
+        request = DriveOnHeading.Impl.SendGoalService.Request()
+        request.goal_id = UUID(uuid=list(uuid.uuid4().bytes))
+        request.goal = msg
+        res = self.wait(self.drive.send.call_async(request), 5.0)
+        if res is None or not res.accepted:
+            return False, 'refused'
+        handle = GoalHandle(self.drive, request.goal_id, True)
+        result = handle.get_result_async()
+        deadline = time.monotonic() + msg.time_allowance.sec + 5
+        while not result.done():
+            if self.explore_stop.is_set() or self.lifted or time.monotonic() > deadline:
+                handle.cancel_goal_async()
+                self.wait(result, 3.0)
+                if self.explore_stop.is_set():
+                    raise StopExplore('Stopped')
+                if self.lifted:
+                    raise StopExplore('Stopped: I was picked up')
+                return False, 'too slow'
+            time.sleep(0.1)
+        response = result.result()
+        if response.status == GoalStatus.STATUS_SUCCEEDED:
+            return True, 'done'
+        if response.status == GoalStatus.STATUS_CANCELED:
+            raise StopExplore('Stopped: the move was cancelled (STOP)')
+        r = response.result
+        return False, describe_nav2_error(r.error_code, r.error_msg)
 
     def has_path(self, goal):
         """Whether Nav2's planner finds a path to the goal (True when it cannot be asked)."""
