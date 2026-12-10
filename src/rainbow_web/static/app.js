@@ -157,7 +157,8 @@ function onMessage(m) {
     case 'logs': m.entries.forEach(addLog); break;
     case 'pong': {
       const rtt = Math.round(performance.now() - m.time);
-      state.rtt = rtt;       // shown in the System tab
+      state.rtt = rtt;
+      renderStatusTab();     // shown there and in the System tab, no longer a chip
       break;
     }
     case 'result': {
@@ -1630,7 +1631,57 @@ function renderStatus() {
     chip('#chip-pi', `Pi ${text}`, rank[c] >= rank[t] ? c : t);
   }
   $('#chip-lifted').classList.toggle('hidden', !f.lifted);
+  renderStatusTab();
 }
+
+function renderStatusTab() {
+  if (!$('#tab-status').classList.contains('on') || !$('#drawer').classList.contains('open')) return;
+  const s = state.status || {};
+  const f = state.flags;
+  const t = state.tracker || {};
+  const deg = (r) => (r * 180 / Math.PI).toFixed(0) + '°';
+  const age = (a) => (a < 0 ? 'none yet' : `${a.toFixed(1)} s ago`);
+  const rows = [
+    ['Activity', s.activity],
+    ['Delay to the robot', state.rtt !== undefined ? `${state.rtt} ms (there and back)` : ''],
+    ['Power', f.power === undefined ? '' : `${powerText(f)[0]} (${f.power}${f.sensors ? ', sensors on' : ', sensors off'})`],
+    ['Mode', s.mode],
+    ['Map', s.map],
+    ['Localization', `${s.certainty || '?'}${s.position_std >= 0 ? ` (±${(s.position_std * 100).toFixed(0)} cm, ±${deg(s.yaw_std)})` : ''}`],
+    ['Pose', s.x !== undefined ? `${s.x.toFixed(2)}, ${s.y.toFixed(2)}, ${deg(s.yaw)}` : ''],
+    ['Battery', s.battery ? `${s.battery.toFixed(2)} V (${age(s.battery_age)})` : 'no reading'],
+    ['Lidar', s.scan_age !== undefined ? age(s.scan_age) + ' (off at rest)' : ''],
+    ['Wheel odometry', s.odom_age !== undefined ? age(s.odom_age) : ''],
+    ['Nav2', s.nav2 ? 'ready' : 'down'],
+    ['Speech', s.speech ? 'ready' : 'down'],
+    ['Faces', s.faces ? 'ready' : 'down'],
+    ['Places', s.places],
+    ['Head', f.head_moving ? 'moving' : 'still'],
+    ['Tracker', t.active ? `${t.target}${t.seen ? ' (seen)' : t.lost ? ' (lost)' : ''}` : 'off'],
+    ['Lifted', f.lifted ? 'yes' : 'no'],
+    ['Pi CPU load', f.cpu !== undefined ? `${f.cpu} % (all 4 cores)` : ''],
+    ['Pi temperature', f.temperature !== undefined ? `${f.temperature} °C` : ''],
+    ['ESP firmware', f.firmware],
+    ['Last event', s.last_event],
+    ['Last command', s.last_command],
+    ['Brain uptime', s.uptime !== undefined ? `${Math.floor(s.uptime / 60)} min` : ''],
+  ];
+  if (s.agent) {
+    for (const [k, v] of Object.entries(s.agent)) rows.push([`Agent ${k.replace(/_/g, ' ')}`, String(v)]);
+  }
+  const dl = $('#status');
+  dl.replaceChildren();
+  for (const [k, v] of rows) {
+    if (v === undefined || v === '') continue;
+    const dt = document.createElement('dt');
+    dt.textContent = k;
+    const dd = document.createElement('dd');
+    dd.textContent = v;
+    dl.append(dt, dd);
+  }
+}
+
+/* ---------------------------------------------------------------- system tab */
 
 const level = (v, warn, bad) => (v < warn ? 'ok' : v < bad ? 'warn' : 'bad');
 
@@ -2043,6 +2094,7 @@ function tabOpen(name) {
 function showTab(name) {
   $$('.tabs [data-tab]').forEach((x) => x.classList.toggle('on', x.dataset.tab === name));
   $$('.tab').forEach((t) => t.classList.toggle('on', t.id === `tab-${name}`));
+  if (name === 'status') renderStatusTab();
   if (name === 'system') renderSystemTab();
   if (name === 'maps') call('places', {}, true);
   sendWant();
@@ -2057,6 +2109,7 @@ function openDrawer(tab) {
   document.body.classList.add('drawer-open');
   drawerMoved();
   if (typeof tab === 'string') showTab(tab);
+  renderStatusTab();
   renderSystemTab();
   sendWant();
 }

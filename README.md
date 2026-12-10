@@ -194,7 +194,8 @@ shows the lidar, the planned path and the places; its tools follow the robot,
 turn the map heading-up, send a goal (🏁), set the pose estimate (📍) or save a
 place (⭐): tap, then drag the direction. The ☰ menu has the top speed, camera
 quality, costmap layers, head and eyes, speech and relocalize (Robot), the Pi and
-programs (System), mapping, the saved maps and the places (Map) and the log.
+programs (System), mapping, the saved maps and the places (Map), the full status
+and the log.
 STOP cancels everything.
 Anyone on the Wi-Fi can open it, as with Foxglove.
 

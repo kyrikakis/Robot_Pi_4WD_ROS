@@ -711,7 +711,7 @@ when new work comes up, add it here.
   page watches, per quality) would cost ~8-9% / ~15-16% there and spare rainbow_web
   the 225 KB frames. Needs a change in `hailo_tappas_ros2` and its image rebuilt.
 - Mapping on demand (the owner, 2026-12-10): the phone page's Map tab replaces the
-  Places and Status tabs (places at its bottom): New map / Continue, Auto map, Save
+  Places tab (places at its bottom; the Status tab stays, the owner): New map / Continue, Auto map, Save
   (name; the continued map's name updates it), Discard, the saved maps with pictures
   (`/mapthumb/<name>.png`), use / rename / delete. The mapper and its unit tests
   (`test_maps.py`, `test_frontiers.py`) are built; still to see on the robot: a new

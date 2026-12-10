@@ -107,6 +107,7 @@
     <button data-tab="robot" class="on">Robot</button>
     <button data-tab="system">System</button>
     <button data-tab="maps">Map</button>
+    <button data-tab="status">Status</button>
     <button data-tab="log">Log</button>
     <button id="drawer-close" class="close" aria-label="Close">✕</button>
   </nav>
@@ -203,6 +204,9 @@
     <h3>Programs</h3>
     <table id="sys-programs" class="programs"></table>
     <p class="muted">CPU % per program is of one core (the Pi has 4: 400 % in all); the indented rows are each program's processes (nodes, and helpers like arecord or ffmpeg), each also counted in its program. Updated every 2 s while this tab is open.</p>
+  </section>
+  <section id="tab-status" class="tab">
+    <dl id="status" class="kv"></dl>
   </section>
   <section id="tab-log" class="tab">
     <ul id="log" class="log"></ul>
