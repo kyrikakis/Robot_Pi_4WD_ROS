@@ -72,11 +72,27 @@ def test_robot_off_the_map():
     assert goals == [] and 'off the map' in summary['why']
 
 
-def test_tiny_frontier_specks_are_ignored():
+def test_unknown_pockets_are_ignored():
     g = room(0)
     g[100, 100] = -1                       # one unknown cell in the middle of the room
+    g[60:90, 60:90] = -1                   # a 0.6 x 0.6 m pocket (under a bed): 0.36 m2
+    g[97:104, 97:104] = -1                 # the lidar's shadow round the robot
     goals, summary = run(g)
     assert goals == [] and summary['frontiers'] == 0
+
+
+def test_long_edge_further_away_beats_a_short_one_nearby():
+    g = room(0)
+    g[95:110, 40] = 0                      # a 0.3 m opening in the west wall, near
+    g[160, 45:155] = 0                     # a 2.2 m opening in the north wall, further
+    goals, _ = run(g, robot=(1.3, 2.0))
+    assert len(goals) == 2
+    assert goals[0]['y'] > 2.5 and goals[0]['distance'] > goals[1]['distance']
+
+
+def test_no_goal_right_where_the_robot_is():
+    goals, _ = run(room(0.5), robot=(3.4, 2.0))   # in the doorway's corridor
+    assert all(g['distance'] >= 0.5 for g in goals)
 
 
 def test_frontier_near():

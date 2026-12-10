@@ -1933,7 +1933,11 @@ function renderMaps() {
     img.addEventListener('click', () => openMapSheet(x));
     const name = document.createElement('div');
     name.className = 'name';
-    name.textContent = x.name + (x.active ? ' · in use' : '');
+    // while mapping nothing localizes on a saved map: the active one is where Discard
+    // goes back to (or the one being continued)
+    let tag = x.active ? ' · in use' : '';
+    if (m.mapping) tag = x.name === m.base ? ' · mapping it now' : x.active ? ' · back to it on Discard' : '';
+    name.textContent = x.name + tag;
     const small = document.createElement('small');
     small.textContent = [x.width_m ? `${x.width_m} × ${x.height_m} m` : '', x.saved,
       `${x.places} place${x.places === 1 ? '' : 's'}`, x.can_continue ? '' : 'no pose graph',
@@ -1991,7 +1995,7 @@ function openMapSheet(x) {
   const idle = !m.mapping && !m.busy;
   const sub = [x.width_m ? `${x.width_m} × ${x.height_m} m` : '', `saved ${x.saved || '?'}`,
     `${x.places} places`, x.backup ? 'previous version kept' : ''].filter(Boolean).join(' · ');
-  openSheet(x.name + (x.active ? ' (in use)' : ''), sub, [], (box) => {
+  openSheet(x.name + (x.active && !m.mapping ? ' (in use)' : ''), sub, [], (box) => {
     const img = document.createElement('img');
     img.className = 'thumb-big sheet-extra';
     img.src = `mapthumb/${encodeURIComponent(x.name)}.png?v=${encodeURIComponent(x.saved || '')}`;

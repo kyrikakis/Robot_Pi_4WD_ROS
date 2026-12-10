@@ -14,9 +14,14 @@ reach_m) that
 - is not near a goal tried before (avoid, avoid_m: reached, the edge stayed;
   or Nav2 failed there).
 
+Only the edges of big unknown areas count (min_unknown_m2): small pockets inside
+the mapped space (the lidar's shadow round the robot itself, under furniture) are
+not worth a trip; the first runs (2026-12-10) chose goals 8-50 cm away, at such
+pockets, over edges of 20-30 m. Goals closer than min_goal_m are skipped.
+
 Only lidar walls count; low things only the ToF sees are Nav2's (costmaps, the
 collision monitor). The goal looks at its frontier (yaw towards its middle). Goals
-come nearest first.
+come best first: the longest frontier for the way there, size / (distance + 1 m).
 """
 
 import math
@@ -29,12 +34,12 @@ OCCUPIED, FREE = 65, 25
 
 def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn_m=0.20,
          seen_m=0.10, min_frontier_m=0.25, reach_m=0.8, avoid=(), avoid_m=0.4,
-         start_search_m=0.4):
+         start_search_m=0.4, min_unknown_m2=0.5, min_goal_m=0.5):
     """Return (goals, summary).
 
     data: the OccupancyGrid's cells (row 0 at the origin), origin: (x, y) of cell
     (0, 0)'s corner, robot: (x, y). goals: [{'x', 'y', 'yaw', 'size_m', 'distance'}],
-    nearest first. summary: {'frontiers': kept frontiers, 'blocked': of them, those
+    best first. summary: {'frontiers': kept frontiers, 'blocked': of them, those
     with no goal (behind narrow gaps, no room to turn, or tried), 'why': '' or why
     there can be none at all}.
     """
@@ -72,8 +77,13 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
     reach = labels == start
     goal_ok = reach & (dist_wall >= turn_m) & (dist_unknown >= seen_m)
 
+    # only the edges of big unknown areas: small pockets are not worth a trip
+    _, ulabels, ustats, _ = cv2.connectedComponentsWithStats(unknown.astype(np.uint8),
+                                                             connectivity=8)
+    big = ustats[:, cv2.CC_STAT_AREA] * res * res >= min_unknown_m2
+    big[0] = False                      # label 0: the known cells
     cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
-    frontier = free & (cv2.dilate(unknown.astype(np.uint8), cross) > 0)
+    frontier = free & (cv2.dilate(big[ulabels].astype(np.uint8), cross) > 0)
     n, flabels, stats, centroids = cv2.connectedComponentsWithStats(
         frontier.astype(np.uint8), connectivity=8)
 
@@ -96,7 +106,7 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
         if len(rows):
             gx = origin[0] + (cols + c0 + 0.5) * res
             gy = origin[1] + (rows + r0 + 0.5) * res
-            keep = np.ones(len(rows), dtype=bool)
+            keep = (gx - robot[0]) ** 2 + (gy - robot[1]) ** 2 >= min_goal_m ** 2
             for ax, ay in avoid:
                 keep &= (gx - ax) ** 2 + (gy - ay) ** 2 > avoid_m ** 2
             rows, cols, gx, gy = rows[keep], cols[keep], gx[keep], gy[keep]
@@ -112,7 +122,7 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
                       'yaw': math.atan2(cy - gy[best], cx - gx[best]),
                       'size_m': round(float(cells * res), 2),
                       'distance': round(float(d_robot[best]), 2)})
-    goals.sort(key=lambda g: g['distance'])
+    goals.sort(key=lambda g: -g['size_m'] / (g['distance'] + 1.0))
     return goals, summary
 
 

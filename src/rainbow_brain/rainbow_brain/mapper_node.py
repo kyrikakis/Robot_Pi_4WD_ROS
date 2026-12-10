@@ -575,6 +575,10 @@ class Mapper(Node):
                                  f'under {self.passage * 100:.0f} cm or tried already)')
                     break
                 goal = goals[0]
+                self.get_logger().info(
+                    f'auto map: goal x {goal["x"]:.2f} y {goal["y"]:.2f} ({goal["distance"]:.1f}'
+                    f' m away, edge {goal["size_m"]:.1f} m; {len(goals)} edges, '
+                    f'{summary["blocked"]} out of reach)')
                 self.set_explore('running', f'Driving to an unexplored edge {goal["distance"]:.1f}'
                                  f' m away ({len(goals)} to go)', goals=reached)
                 ok, why = self.drive_to(goal)
