@@ -777,6 +777,10 @@ class BrainNode(Node):
             self.get_logger().info(f'mapping: {session["kind"]} map' if session else
                                    'mapping: off')
             self.map_session = session
+            if session is not None and self.localizing:
+                # SLAM has the pose: a relocalization on the saved map turns no more
+                self.reloc_stopped = True
+                self.get_logger().info('mapping started: relocalization stopped')
             self.state_changed()
 
     def on_initialpose(self, _msg):

@@ -171,6 +171,14 @@ class Mapper(Node):
                                self.on_costmap)
         self.create_service(MapCommand, '/maps/command', self.on_command, **g)
         self.create_timer(10.0, self.publish_state, **g)    # the list's dates, AMCL "sure"
+        # Before the first state: a restart while mapping must not say "not mapping" for a
+        # moment (the brain relocalized on the saved map then, turning, 2026-12-10)
+        if self.slam_program in self.running(self.slam_program):
+            self.mapping = True
+            if not self.session:
+                self.save_session({'kind': 'new', 'base': '', 'started': time.time()})
+            self.get_logger().info(f'{self.slam_program} is running: mapping '
+                                   f'({self.session.get("kind")} map)')
         threading.Thread(target=self.watch, daemon=True).start()
         self.publish_state()
 
