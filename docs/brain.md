@@ -245,8 +245,17 @@ Each call is checked (known place, mode) and may be refused with a reason the
 agent can say aloud. A trip to a place (any sender: the agent, the action, a voice
 command; `go_to` checks it) is refused unless AMCL is sure where the robot is
 (under 0.25 m / 0.2 rad): from a rough position Nav2 drives into things (a hazard).
-Turning in place and short drives ahead stay allowed (no map; they help localize). If Nav2 cannot reach a place, the brain does not retry: it
-reports the failure to the agent (in LOCAL mode it says so itself).
+Turning in place and short drives ahead stay allowed (no map; they help localize). If
+Nav2 gives up (aborted; "cancelled" only ever comes from someone stopping it), the brain
+tries again, twice (`trip_retries`): with the costmaps cleared, 5 s later
+(`trip_retry_wait_s`; a trip from the kitchen failed on remembered obstacles, 2026-12-10),
+or, if the position was lost on the way, after relocalizing with turns (it was driving,
+so it is on the floor). Never after a stop, a new goal, a pick-up or with an empty
+battery. Then it reports the failure, in words (`nav_errors.py`: "my path kept looking
+blocked" for Nav2's 104), to the agent (in LOCAL mode it says so itself). Goals marked on
+the phone page's map go through the brain too (`/brain/goal`), with the same retries but
+no "sure" check, as before; each retry shows on the page (`/brain/trip`). Nav2 is still
+called over its services only, so the retries cost no CPU until a trip fails.
 
 The head has `look` (see [Head](#head)).
 

@@ -616,7 +616,9 @@ when new work comes up, add it here.
   of a core); benchmark 2026-11-28: the Pi is ~94% busy while Nav2 drives, so the
   encoder competes with it),
   map with lidar/plan/places/costmaps/local voxels (by height) and the goal status (any Nav2 goal), drive and head joysticks, places, goals,
-  pose estimate (goals and poses in two steps since 2026-12-09: mark the arrow, then Go / Set
+  pose estimate (map goals go through the brain since 2026-12-10, `/brain/goal`, for its
+  retries; to `/goal_pose` when the brain is not running) (goals and poses in two steps
+  since 2026-12-09: mark the arrow, then Go / Set
   at the top middle), the brain's buttons. Teleop goes to `cmd_vel_stamped` like
   Foxglove's, past the collision monitor (limits `max_linear` 0.60 (Nav2 0.50), reverse a
   third of forward (`reverse_ratio`), turns flipped while reversing like a car, `max_angular` 1.8; the page's Drive top speed slider in m/s, 0.10-0.60). Its Nav2

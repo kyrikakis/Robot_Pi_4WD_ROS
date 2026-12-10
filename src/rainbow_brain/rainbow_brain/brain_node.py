@@ -38,6 +38,10 @@ Topics:
                       it, pauses it while speaking, and stops it on stop or the wake word
   /lifted             std_msgs/Bool (latched) out: the robot is in someone's hands
   /lidar/wanted       std_msgs/Bool out: a move needs the lidar (lidar_power)
+  /brain/goal         geometry_msgs/PoseStamped in: a goal marked on the phone page's map
+                      (driven like a trip, with its retries; no "sure" check, as before)
+  /brain/trip         std_msgs/String out: JSON {state: retrying | failed, label, text,
+                      attempt, retries, map_goal}: a trip trying again, or given up
   /relocalize/status  std_msgs/String (latched) out: JSON {state: active | done | failed |
                       stopped, text, move, round, rounds}: each step of a relocalization,
                       for the phone page's banner
@@ -122,6 +126,11 @@ stopped with supervisorctl (no dock yet, so driving is pointless and Nav2's CPU
 is wasted), and every battery_repeat_s the robot says it is out of battery with
 sad eyes; a battery_low event goes to the agent. Once charged the stopped
 programs start again (battery_ok event).
+Trips (to a place, or a goal on the phone's map) are tried again up to trip_retries
+times when Nav2 gives up (the costmaps cleared first, trip_retry_wait_s later) or the
+position was lost on the way (then relocalized, turning: it was driving, so it is on
+the floor); never when someone stopped it, a new goal replaced it, or it was picked up.
+Nav2 is called over its services only, as before: no feedback is decoded.
 Picked up (lift_enabled; only while the motors are off: no motion on /cmd_vel and no
 move of ours for lift_rest_s; rainbow_brain.lift, from /bno055/imu: rises > lift_rise_m or
 tilts > lift_tilt_deg; put down when it lands, coming down and braking to a stop,
@@ -160,6 +169,7 @@ from action_msgs.srv import CancelGoal
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from hailo_msgs.srv import DeleteGalleryItem, SaveGalleryItem
 from nav2_msgs.action import DriveOnHeading, NavigateToPose, Spin
+from nav2_msgs.srv import ClearEntireCostmap
 from nav_msgs.msg import Odometry
 from rainbow_brain.battery import BatteryMonitor
 from rainbow_brain.commands import parse, phrases
@@ -476,6 +486,16 @@ class BrainNode(Node):
         self.was_driving = False
         self.create_timer(0.2, self.check_driving)
         self.create_subscription(PoseStamped, '/places/pick', self.on_pick, 10)
+        self.create_subscription(PoseStamped, '/brain/goal', self.on_map_goal, 10,
+                                 callback_group=self.group)
+        self.trip_pub = self.create_publisher(String, '/brain/trip', 10)
+        self.trip_retries = param('trip_retries', 2).value
+        self.trip_retry_wait = param('trip_retry_wait_s', 5.0).value
+        self.stop_count = 0             # stops so far: a trip stopped is not tried again
+        self.clear_clients = [
+            self.create_client(ClearEntireCostmap, name, callback_group=self.group)
+            for name in ('/global_costmap/clear_entirely_global_costmap',
+                         '/local_costmap/clear_entirely_local_costmap')]
         self.markers_pub = self.create_publisher(MarkerArray, '/places/markers', LATCHED)
         self.grammar_pub = self.create_publisher(String, '/voice/grammar', LATCHED)
         # The agent's decision after a reply: go on listening or end the conversation
@@ -1103,16 +1123,9 @@ class BrainNode(Node):
             if self.mode == 'local':
                 self.say("I'm not sure where I am yet, so I won't drive there.")
             return False, message
-        goal = NavigateToPose.Goal()
-        goal.pose.header.frame_id = self.map_frame
-        goal.pose.header.stamp = self.get_clock().now().to_msg()
-        goal.pose.pose.position.x = place.x
-        goal.pose.pose.position.y = place.y
-        goal.pose.pose.orientation.z = math.sin(place.yaw / 2.0)
-        goal.pose.pose.orientation.w = math.cos(place.yaw / 2.0)
         self.get_logger().info(f'going to {place.name}')
-        ok, reason = await self.run_nav2(
-            f'going to {place.name}', self.nav_client, goal, goal_handle, feedback)
+        ok, reason = await self.trip(place.name, place.x, place.y, place.yaw, goal_handle,
+                                     feedback)
         if ok:
             message = f'arrived at {place.name}'
             self.emit({'kind': 'arrived', 'place': place.name})
@@ -1126,6 +1139,77 @@ class BrainNode(Node):
                     self.say(f"I couldn't get to the {place.name}.")
         self.get_logger().info(message)
         return ok, message
+
+    def trip_status(self, state, label, text, **extra):
+        self.trip_pub.publish(String(data=json.dumps(
+            dict(state=state, label=label, text=text, **extra))))
+
+    async def clear_costmaps(self):
+        """Clear Nav2's costmaps (remembered obstacles, ToF ghosts) before trying again."""
+        futures = [c.call_async(ClearEntireCostmap.Request()) for c in self.clear_clients
+                   if c.service_is_ready()]
+        deadline = time.monotonic() + 2.0
+        while any(not f.done() for f in futures) and time.monotonic() < deadline:
+            await self.sleep(0.1)
+
+    async def trip(self, label, x, y, yaw, goal_handle=None, feedback=None, map_goal=False):
+        """Drive to (x, y, yaw) in the map with Nav2; (ok, reason). Tried again up to
+        trip_retries times when Nav2 gives up (costmaps cleared, trip_retry_wait_s later)
+        or the position was lost on the way (relocalized first); never after a stop, a
+        new goal, a pick-up or with an empty battery."""
+        goal = NavigateToPose.Goal()
+        goal.pose.header.frame_id = self.map_frame
+        goal.pose.pose.position.x, goal.pose.pose.position.y = float(x), float(y)
+        goal.pose.pose.orientation.z = math.sin(yaw / 2.0)
+        goal.pose.pose.orientation.w = math.cos(yaw / 2.0)
+        stops = self.stop_count
+        final = ('cancelled', 'replaced by a new goal', BATTERY_EMPTY, CARRIED,
+                 'navigation is not running', 'navigation refused the goal')
+        ok, reason = False, ''
+        for attempt in range(self.trip_retries + 1):
+            goal.pose.header.stamp = self.get_clock().now().to_msg()
+            ok, reason = await self.run_nav2(f'going to {label}', self.nav_client, goal,
+                                             goal_handle, feedback)
+            if (ok or reason in final or attempt == self.trip_retries
+                    or self.stop_count != stops or self.lifted or self.low_battery
+                    or (goal_handle is not None and goal_handle.is_cancel_requested)):
+                break
+            text = f'Trying again ({attempt + 1}/{self.trip_retries}): {reason}'
+            self.get_logger().info(f'{label}: {text}')
+            self.trip_status('retrying', label, text, attempt=attempt + 1,
+                             retries=self.trip_retries, map_goal=map_goal)
+            if self.certainty()[0] != 'sure' and self.can_relocalize():
+                # Lost on the way: it was driving, so it is on the floor; may turn
+                found, how = await self.relocalize(f'trip to {label} (lost)', move=True)
+                if not found:
+                    reason = f'{reason}; and I could not work out where I am ({how})'
+                    break
+            else:
+                await self.clear_costmaps()
+                await self.sleep(self.trip_retry_wait)
+            if self.stop_count != stops:
+                reason = 'cancelled'
+                break
+        return ok, reason
+
+    def on_map_goal(self, msg):
+        """A goal marked on the phone page's map (/brain/goal): a trip with its retries."""
+        p = msg.pose
+        if msg.header.frame_id not in ('', self.map_frame):
+            self.get_logger().warning(f'map goal in frame {msg.header.frame_id}: ignored')
+            return
+        self.executor.create_task(self.go_to_spot, p.position.x, p.position.y,
+                                  yaw_of(p.orientation))
+
+    async def go_to_spot(self, x, y, yaw):
+        self.busy()
+        self.get_logger().info(f'going to the spot on the map x {x:.2f} y {y:.2f}')
+        ok, reason = await self.trip('the spot on the map', x, y, yaw, map_goal=True)
+        if not ok and reason not in ('cancelled', 'replaced by a new goal'):
+            self.trip_status('failed', 'the spot on the map',
+                             f'Could not get there: {reason}', map_goal=True)
+        self.get_logger().info('arrived at the spot on the map' if ok else
+                               f'could not get to the spot on the map: {reason}')
 
     async def turn(self, angle, goal_handle=None, feedback=None):
         """Turn in place by angle (rad, positive left); returns (success, message)."""
@@ -1150,6 +1234,7 @@ class BrainNode(Node):
         return await self.run_nav2('driving', self.drive_client, goal, goal_handle, feedback)
 
     def stop(self):
+        self.stop_count += 1            # a trip stopped is not tried again
         self.reloc_stopped = True       # a relocalization running turns and sends no more
         self.attention.dismiss()        # "stop" also stops watching faces, and it stays so
         with self.roster_lock:

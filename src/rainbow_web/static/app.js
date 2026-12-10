@@ -136,6 +136,7 @@ function onMessage(m) {
     case 'voxels': mapView.setVoxels(m); break;
     case 'goal': onGoal(m); break;
     case 'relocalize': onRelocalize(m); break;
+    case 'trip': onTrip(m); break;
     case 'pose': {
       const first = !mapView.pose;
       mapView.pose = m;
@@ -1214,6 +1215,7 @@ function sendPending() {
   mapView.setTool(null);
   if (tool === 'goal') {
     mapView.goal = args;
+    state.mapGoal = args;
     call('goal', args);
   } else {
     call('initialpose', args);
@@ -1294,9 +1296,25 @@ function onGoal(m) {
   mapView.goal = null;
   mapView.dirty();
   if (!had) return;
-  if (m.state === 'succeeded') toast('Goal reached');
-  else if (m.state === 'aborted') toast('Could not reach the goal', true);
-  else if (m.state === 'canceled') toast('Goal cancelled');
+  // A moment later: the brain may be trying again, or say why it gave up (onTrip)
+  const ended = performance.now();
+  setTimeout(() => {
+    if (state.tripAt > ended - 500) return;
+    if (m.state === 'succeeded') toast('Goal reached');
+    else if (m.state === 'aborted') toast('Could not reach the goal', true);
+    else if (m.state === 'canceled') toast('Goal cancelled');
+  }, 1500);
+}
+
+/* The brain trying a trip again (Nav2 gave up, or the position was lost on the way),
+   or giving up on a map goal, with the reason in words. */
+function onTrip(m) {
+  state.tripAt = performance.now();
+  toast(m.text, m.state === 'failed');
+  if (m.state === 'retrying' && m.map_goal && state.mapGoal) {
+    mapView.goal = state.mapGoal;       // the arrow stays while it tries again
+    mapView.dirty();
+  }
 }
 
 /* Relocalization (the brain finding itself from the lidar): its steps in a banner,

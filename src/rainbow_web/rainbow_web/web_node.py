@@ -20,6 +20,8 @@ While the map is wanted, the page also gets the state of Nav2's current goal
   {"t": "goal", "state": "active", "remaining": m, "eta": s, "recoveries": n}
   {"t": "goal", "state": "succeeded" | "aborted" | "canceled"}   at the end
   {"t": "goal", "state": "idle"}   no longer followed (no page shows the map)
+A trip trying again or given up (the brain's /brain/trip, every page), "trip":
+  {"t": "trip", "state": "retrying" | "failed", "label", "text", "map_goal"}
 Relocalization (the brain's /relocalize/status, every page), "relocalize":
   {"t": "relocalize", "state": "active", "text", "move", "round", "rounds"}  each step
   {"t": "relocalize", "state": "done" | "failed" | "stopped", "text"}   at the end
@@ -224,6 +226,8 @@ class WebNode(Node):
         self.create_timer(1.0, self.renew_kinematics)
         self.jog_pub = self.create_publisher(Twist, '/head/jog', 10)
         self.goal_pub = self.create_publisher(PoseStamped, '/goal_pose', 10)
+        # Map goals go through the brain (its retries) while it runs, else to Nav2 directly
+        self.brain_goal_pub = self.create_publisher(PoseStamped, '/brain/goal', 10)
         self.pose_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
         self.pick_pub = self.create_publisher(PoseStamped, '/places/pick', 10)
         self.interaction_pub = self.create_publisher(String, '/power/interaction', 10)
@@ -324,6 +328,7 @@ class WebNode(Node):
                 sub(Bool, '/sensors/active', partial(self.on_flag, 'sensors'), LATCHED),
                 sub(MarkerArray, '/places/markers', self.on_markers, LATCHED),
                 sub(String, '/relocalize/status', self.on_relocalize, LATCHED),
+                sub(String, '/brain/trip', self.on_trip, 10),
                 sub(Log, '/agent/log', partial(self.on_log, 'agent'), 50),
                 sub(Log, '/rosout', partial(self.on_log, 'ros'), 50),
             ]
@@ -524,6 +529,14 @@ class WebNode(Node):
         self.broadcast({'t': 'voxels', 'cell': 2,
                         'data': base64.b64encode(cols.tobytes()).decode('ascii')},
                        'local_voxels')
+
+    def on_trip(self, msg):
+        try:
+            data = json.loads(msg.data)
+        except ValueError:
+            return
+        if isinstance(data, dict):
+            self.broadcast({**data, 't': 'trip'})
 
     def on_relocalize(self, msg):
         try:
@@ -1270,7 +1283,10 @@ class Server:
             res = await self.ros_call('track_stop', Trigger.Request())
             return res.success, res.message
         if op == 'goal':
-            node.goal_pub.publish(node.pose_stamped(args))
+            if node.go_client.server_is_ready():
+                node.brain_goal_pub.publish(node.pose_stamped(args))
+            else:
+                node.goal_pub.publish(node.pose_stamped(args))
             return True, 'going there'
         if op == 'initialpose':
             node.pose_pub.publish(node.initial_pose(args))
