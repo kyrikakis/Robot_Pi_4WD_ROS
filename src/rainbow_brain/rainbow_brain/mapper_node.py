@@ -28,12 +28,17 @@ The state follows supervisor: rainbow_slam running means mapping, whoever starte
 unsaved map is lost).
 
 Auto map (explore) drives Nav2 to frontier goals (rainbow_brain.frontiers: only
-through gaps the robot can turn round in, goals with room to turn) one after another,
-nearest first, until none is left. A goal whose frontier gets mapped on the way is
-cut short. Reached goals whose frontier stays (glass, black things) and failed goals
-are not tried again. It stops on explore_stop, a goal cancelled by anyone else (the
-page's STOP, the brain's stop), a pick-up, max_failures failed goals in a row, the end
-of mapping or explore_max_s. Nav2 does the driving: its costmaps (lidar and ToF),
+through gaps the robot can turn round in, goals with room to turn, away from what the
+global costmap has, the ToF's low obstacles too) one after another, best first, until
+none is left; with none in reach, short moves to see more. Each goal is first planned
+(compute_path_to_pose): one without a path is skipped in seconds instead of Nav2
+trying for minutes. A goal whose frontier gets mapped on the way is cut short, one the
+robot gets no closer to for explore_no_progress_s is given up. Reached goals whose
+frontier stays (glass, black things) and failed goals are not tried again. Only auto
+map does this: goals from the page, places and the brain are Nav2's as before.
+It stops on explore_stop, a goal cancelled by anyone else (the page's STOP, the
+brain's stop), a pick-up, max_failures failed goals in a row, the end of mapping or
+explore_max_s. Nav2 does the driving: its costmaps (lidar and ToF),
 the collision monitor and its recoveries.
 
 /maps/state (std_msgs/String, JSON, latched): {active, mapping, kind ('new' |
@@ -54,12 +59,13 @@ import time
 import uuid
 
 from action_msgs.msg import GoalStatus
-from nav2_msgs.action import NavigateToPose
+from nav2_msgs.action import ComputePathToPose, NavigateToPose
 from nav_msgs.msg import OccupancyGrid
 from rainbow_brain import frontiers
 from rainbow_brain.goal_client import GoalClient, GoalHandle
 from rainbow_brain.maps import clean_name, MapStore
 from rainbow_brain.nav_errors import describe as describe_nav2_error
+from rainbow_brain.tap import Tap
 from rainbow_interfaces.msg import BrainStatus
 from rainbow_interfaces.srv import MapCommand
 import rclpy
@@ -68,6 +74,7 @@ from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message
 from rclpy.time import Time
 from slam_toolbox.srv import SerializePoseGraph
 from std_msgs.msg import Bool, String
@@ -106,7 +113,14 @@ class Mapper(Node):
         self.min_frontier = param('explore_min_frontier_m', 0.25).value
         self.reach = param('explore_reach_m', 0.8).value
         self.explore_max = param('explore_max_s', 1200.0).value
-        self.goal_timeout = param('explore_goal_timeout_s', 120.0).value
+        self.goal_timeout = param('explore_goal_timeout_s', 90.0).value
+        # a goal the robot gets explore_progress_m no closer to in this long is given up
+        self.no_progress = param('explore_no_progress_s', 20.0).value
+        self.progress_m = param('explore_progress_m', 0.15).value
+        # goal spots this costly on the global costmap (0-100; ~50: ~20 cm from an
+        # obstacle, the ToF's included) are not chosen
+        self.max_cost = param('explore_max_cost', 50).value
+        self.plan_tries = param('explore_plan_tries', 5).value
         self.max_failures = param('explore_max_failures', 3).value
         # short moves in a row when no edge is in reach (a new map round a robot at rest)
         self.max_nudges = param('explore_max_nudges', 3).value
@@ -148,6 +162,13 @@ class Mapper(Node):
         self.serialize_client = self.create_client(
             SerializePoseGraph, '/slam_toolbox/serialize_map', **g)
         self.nav = GoalClient(self, NavigateToPose, 'navigate_to_pose', **g)
+        self.planner = GoalClient(self, ComputePathToPose, 'compute_path_to_pose', **g)
+        # Nav2's global costmap (the ToF's low obstacles), only while auto map runs; best
+        # effort (a slow reliable reader of Nav2's big topics once stalled it, AGENTS.md)
+        self.costmap = None
+        self.costmap_tap = Tap('mapper_costmap', OccupancyGrid, '/global_costmap/costmap',
+                               QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
+                               self.on_costmap)
         self.create_service(MapCommand, '/maps/command', self.on_command, **g)
         self.create_timer(10.0, self.publish_state, **g)    # the list's dates, AMCL "sure"
         threading.Thread(target=self.watch, daemon=True).start()
@@ -229,6 +250,10 @@ class Mapper(Node):
                 os.remove(self.slam_params)
             except OSError:
                 pass
+
+    def on_costmap(self, raw):
+        """Nav2's global costmap (on the tap's thread, while auto map runs)."""
+        self.costmap = deserialize_message(raw, OccupancyGrid)
 
     def on_brain(self, msg):
         if msg.certainty != self.certainty:
@@ -546,6 +571,8 @@ class Mapper(Node):
         self.set_explore('running', 'Looking for unexplored edges', goals=0,
                          started=time.time())
         self.get_logger().info('auto map: started')
+        self.costmap = None
+        self.costmap_tap.want('explore', True)
         avoid, failures, reached, nudges = [], 0, 0, 0
         state, text = 'failed', ''
         try:
@@ -564,11 +591,28 @@ class Mapper(Node):
                     state, text = 'failed', 'No map or no position from SLAM'
                     break
                 info = grid.info
+                cost = self.costmap
+                blocked = None if cost is None else frontiers.costmap_blocked(
+                    cost.data, cost.info.width, cost.info.height, cost.info.resolution,
+                    (cost.info.origin.position.x, cost.info.origin.position.y), self.max_cost)
                 goals, summary = frontiers.plan(
                     grid.data, info.width, info.height, info.resolution,
                     (info.origin.position.x, info.origin.position.y), pose[:2],
                     passage_m=self.passage, turn_m=self.turn_room,
-                    min_frontier_m=self.min_frontier, reach_m=self.reach, avoid=avoid)
+                    min_frontier_m=self.min_frontier, reach_m=self.reach, avoid=avoid,
+                    blocked=blocked)
+                # no path for Nav2 (the ToF's obstacles, a closed gap): skipped in seconds
+                planned = []
+                for g in goals[:self.plan_tries]:
+                    if self.has_path(g):
+                        planned = [g]
+                        break
+                    avoid.append((g['x'], g['y']))
+                    self.get_logger().info(f'auto map: no path to x {g["x"]:.2f} y '
+                                           f'{g["y"]:.2f}: skipped')
+                if goals and not planned:
+                    continue            # those are avoided now: look again
+                goals = planned or goals
                 if not goals and summary['nudge'] is not None and nudges < self.max_nudges:
                     # nothing in reach yet (a new map round a robot at rest): a short move
                     # to see more, then look again
@@ -579,7 +623,8 @@ class Mapper(Node):
                                            f'({goal["distance"]:.1f} m)')
                     self.set_explore('running', 'Nothing to explore in reach yet: moving a '
                                      'little to see more', goals=reached)
-                    self.drive_to(goal, check_frontier=False)
+                    if self.has_path(goal):
+                        self.drive_to(goal, check_frontier=False)
                     avoid.append((goal['x'], goal['y']))    # not back and forth
                     continue
                 if not goals:
@@ -616,6 +661,7 @@ class Mapper(Node):
         except Exception as e:  # noqa: B902 - reported on the page
             state, text = 'failed', f'Auto map failed: {e}'
             self.get_logger().error(text)
+        self.costmap_tap.want('explore', False)
         self.set_explore(state, text, goals=reached)
         self.get_logger().info(f'auto map: {state}: {text}')
         self.tell(f'Auto map: {text}', bad=state == 'failed')
@@ -629,6 +675,30 @@ class Mapper(Node):
             grid.data, i.width, i.height, i.resolution,
             (i.origin.position.x, i.origin.position.y), (goal['x'], goal['y']),
             self.reach + 0.2, self.min_frontier)
+
+    def has_path(self, goal):
+        """Whether Nav2's planner finds a path to the goal (True when it cannot be asked)."""
+        if not self.planner.server_is_ready():
+            return True
+        msg = ComputePathToPose.Goal(use_start=False)
+        msg.goal.header.frame_id = self.map_frame
+        msg.goal.header.stamp = self.get_clock().now().to_msg()
+        msg.goal.pose.position.x, msg.goal.pose.position.y = goal['x'], goal['y']
+        msg.goal.pose.orientation.z = math.sin(goal['yaw'] / 2.0)
+        msg.goal.pose.orientation.w = math.cos(goal['yaw'] / 2.0)
+        request = ComputePathToPose.Impl.SendGoalService.Request()
+        request.goal_id = UUID(uuid=list(uuid.uuid4().bytes))
+        request.goal = msg
+        res = self.wait(self.planner.send.call_async(request), 5.0)
+        if res is None or not res.accepted:
+            return True                 # no answer: let Nav2 itself try
+        handle = GoalHandle(self.planner, request.goal_id, True)
+        response = self.wait(handle.get_result_async(), 10.0)
+        if response is None:
+            handle.cancel_goal_async()
+            return True
+        return (response.status == GoalStatus.STATUS_SUCCEEDED
+                and len(response.result.path.poses) > 0)
 
     def wait(self, future, timeout):
         deadline = time.monotonic() + timeout
@@ -656,7 +726,8 @@ class Mapper(Node):
             return False, 'navigation refused the goal'
         handle = GoalHandle(self.nav, request.goal_id, True)
         result = handle.get_result_async()
-        started = last_check = time.monotonic()
+        started = last_check = best_at = time.monotonic()
+        best = goal['distance'] + 1.0   # the closest to the goal so far (m)
         ours = ''               # why we cancelled it ourselves
         while not result.done():
             time.sleep(0.2)
@@ -673,6 +744,13 @@ class Mapper(Node):
                     self.interaction('auto map')
                     if check_frontier and not self.frontier_left(goal):
                         ours = 'mapped'
+                    pose = self.pose(0.5)
+                    if pose is not None:
+                        d = math.hypot(goal['x'] - pose[0], goal['y'] - pose[1])
+                        if d < best - self.progress_m:
+                            best, best_at = d, now
+                        elif now - best_at > self.no_progress:
+                            ours = 'stuck'
                 if ours:
                     handle.cancel_goal_async()
             elif now - started > self.goal_timeout + 15.0:
@@ -687,6 +765,8 @@ class Mapper(Node):
             return True, 'mapped on the way'
         if ours == 'timeout':
             return False, f'not there after {self.goal_timeout:.0f} s'
+        if ours == 'stuck':
+            return False, f'no closer in {self.no_progress:.0f} s'
         if status == GoalStatus.STATUS_SUCCEEDED:
             return True, 'reached'
         if status == GoalStatus.STATUS_CANCELED:
@@ -707,6 +787,7 @@ def main(args=None):
         pass
     finally:
         node.explore_stop.set()
+        node.costmap_tap.destroy()
         node.destroy_node()
         rclpy.try_shutdown()
 

@@ -24,8 +24,9 @@ yet, its edges out of reach) summary['nudge'] is a short move instead: a spot
 nudge_m away (0.5-1 m) the robot can reach and turn on, nearest the unknown, facing
 the way there; None if there is none.
 
-Only lidar walls count; low things only the ToF sees are Nav2's (costmaps, the
-collision monitor). The goal looks at its frontier (yaw towards its middle). Goals
+Walls come from the lidar (SLAM's map); low things only the ToF sees are in Nav2's
+costmaps: blocked(xs, ys) -> bool array, if given, drops goal spots near them (the
+mapper asks the global costmap). The goal looks at its frontier (yaw towards its middle). Goals
 come best first: the longest frontier for the way there, size / (distance + 1 m).
 """
 
@@ -39,7 +40,8 @@ OCCUPIED, FREE = 65, 25
 
 def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn_m=0.20,
          seen_m=0.10, min_frontier_m=0.25, reach_m=0.8, avoid=(), avoid_m=0.4,
-         start_search_m=0.4, min_unknown_m2=0.5, min_goal_m=0.5, nudge_m=(0.5, 1.0)):
+         start_search_m=0.4, min_unknown_m2=0.5, min_goal_m=0.5, nudge_m=(0.5, 1.0),
+         blocked=None):
     """Return (goals, summary).
 
     data: the OccupancyGrid's cells (row 0 at the origin), origin: (x, y) of cell
@@ -114,6 +116,8 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
             keep = (gx - robot[0]) ** 2 + (gy - robot[1]) ** 2 >= min_goal_m ** 2
             for ax, ay in avoid:
                 keep &= (gx - ax) ** 2 + (gy - ay) ** 2 > avoid_m ** 2
+            if blocked is not None and keep.any():
+                keep &= ~blocked(gx, gy)
             rows, cols, gx, gy = rows[keep], cols[keep], gx[keep], gy[keep]
         if not len(rows):
             summary['blocked'] += 1
@@ -130,11 +134,11 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
     goals.sort(key=lambda g: -g['size_m'] / (g['distance'] + 1.0))
     if not goals:
         summary['nudge'] = nudge(goal_ok, dist_unknown, res, origin, robot, nudge_m, avoid,
-                                 avoid_m)
+                                 avoid_m, blocked)
     return goals, summary
 
 
-def nudge(goal_ok, dist_unknown, res, origin, robot, span, avoid, avoid_m):
+def nudge(goal_ok, dist_unknown, res, origin, robot, span, avoid, avoid_m, blocked=None):
     """Return a short move {'x', 'y', 'yaw', 'distance'} towards the unknown, or None."""
     rows, cols = np.nonzero(goal_ok)
     if not len(rows):
@@ -145,6 +149,8 @@ def nudge(goal_ok, dist_unknown, res, origin, robot, span, avoid, avoid_m):
     keep = (d >= span[0]) & (d <= span[1])
     for ax, ay in avoid:
         keep &= (gx - ax) ** 2 + (gy - ay) ** 2 > avoid_m ** 2
+    if blocked is not None and keep.any():
+        keep[keep] = ~blocked(gx[keep], gy[keep])
     if not keep.any():
         return None
     idx = np.flatnonzero(keep)
@@ -175,3 +181,21 @@ def frontier_near(data, width, height, resolution, origin, point, radius_m, min_
         return False
     close = (rows + r0 - row) ** 2 + (cols + c0 - col) ** 2 <= (radius_m / res) ** 2
     return close.sum() * res >= min_frontier_m
+
+
+def costmap_blocked(data, width, height, resolution, origin, max_cost=50):
+    """Return blocked(xs, ys) for plan: cells of a costmap (0-100) at max_cost or more.
+
+    Spots off the costmap are not blocked (no data there).
+    """
+    grid = np.asarray(data, dtype=np.int8).reshape(height, width)
+    res = float(resolution)
+
+    def blocked(xs, ys):
+        c = np.floor((np.asarray(xs) - origin[0]) / res).astype(int)
+        r = np.floor((np.asarray(ys) - origin[1]) / res).astype(int)
+        inside = (r >= 0) & (r < height) & (c >= 0) & (c < width)
+        out = np.zeros(len(c), dtype=bool)
+        out[inside] = grid[r[inside], c[inside]] >= max_cost
+        return out
+    return blocked

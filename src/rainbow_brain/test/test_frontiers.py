@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 cv2 = pytest.importorskip('cv2')
-from rainbow_brain.frontiers import frontier_near, plan  # noqa: E402
+from rainbow_brain.frontiers import costmap_blocked, frontier_near, plan  # noqa: E402
 
 RES = 0.02
 
@@ -118,3 +118,16 @@ def test_nudge_when_nothing_is_in_reach():
 def test_no_nudge_with_goals():
     goals, summary = run(room(0.5))
     assert goals and summary['nudge'] is None
+
+
+def test_costmap_obstacles_move_the_goal():
+    first, _ = run(room(0.5))
+    g = first[0]
+    # a ToF obstacle on the costmap right at that goal (5 cm cells, origin 1 m)
+    cost = np.zeros((60, 60), dtype=np.int8)
+    c, r = int((g['x'] - 1.0) / 0.05), int((g['y'] - 1.0) / 0.05)
+    cost[r - 3:r + 4, c - 3:c + 4] = 100
+    blocked = costmap_blocked(cost.ravel(), 60, 60, 0.05, (1.0, 1.0))
+    assert blocked(np.array([g['x'], 9.0]), np.array([g['y'], 9.0])).tolist() == [True, False]
+    goals, _ = run(room(0.5), blocked=blocked)
+    assert goals and math.hypot(goals[0]['x'] - g['x'], goals[0]['y'] - g['y']) > 0.1
