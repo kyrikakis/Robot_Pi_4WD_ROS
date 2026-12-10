@@ -169,7 +169,7 @@ again) and sees it in the state. Once >= 7.6 V has held for 1 min (a charged
 battery) the stopped programs start again, the map first, and it says thank
 you (`battery_ok`).
 
-**Picked up** (the full detector only while the motors are off since 2026-12-10: no motion on `/cmd_vel` and no move of the brain's for 2 s; while they run a tilt over 25 deg held for 0.3 s, or the ToF seeing the floor more than 8 cm below for 0.3 s (`/tof/floor_offset`: a level lift has no tilt), so a pick-up mid-trip stops the goal; off 2026-11-28 to 12-10, motion was taken for pick-ups) also comes on top of either mode (`rainbow_brain/lift.py`, from
+**Picked up** (the full detector only while the motors are off since 2026-12-10: no motion on `/cmd_vel` and no move of the brain's for 2 s; while they run a tilt over 25 deg held for 0.3 s (the BNO055 only: a ToF floor test made false pick-ups and was removed), so a tilted pick-up mid-trip stops the goal; off 2026-11-28 to 12-10, motion was taken for pick-ups) also comes on top of either mode (`rainbow_brain/lift.py`, from
 the BNO055): the robot rising or dropping > 30 cm (10 cm, 12 cm while driving, until 2026-11-28) or
 tilting > 30 deg (20 until 2026-11-28) from its rest counts as lifted. Put down is the landing: it
 came down (> 0.2 m/s) and braked to a stop, then stays quiet for 0.25 s (a hand
