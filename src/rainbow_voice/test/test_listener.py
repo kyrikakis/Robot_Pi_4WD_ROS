@@ -341,3 +341,29 @@ def test_stop_word_ends_the_conversation():
     assert kinds(s.feed(QUIET, stop=0.9)) == ['stop']
     assert not s.listener.attentive()                   # no follow-up window after a stop
     assert kinds(s.feed(LOUD, 8)) == []
+
+
+def test_a_short_yes_to_a_question_is_heard():
+    s = Script(follow_up=8.0)
+    s.listener.speaking(True)
+    s.listener.speaking(False)
+    s.listener.asked()                                   # "May I turn?"
+    events = s.feed(LOUD, 4) + s.feed(QUIET, 12)          # "yes": 0.32 s
+    assert kinds(events) == ['wake', 'utterance']
+    # Unasked, the same short sound starts nothing (noise)
+    s = Script(follow_up=8.0)
+    s.feed(QUIET, wake=0.9)
+    s.feed(LOUD, 3)
+    s.feed(QUIET, 12)
+    s.listener.speaking(True)
+    s.listener.speaking(False)
+    assert kinds(s.feed(LOUD, 4) + s.feed(QUIET, 12)) == []
+
+
+def test_an_answer_may_start_later_than_a_follow_up():
+    s = Script(follow_up=8.0, answer_window=15.0)
+    s.listener.speaking(True)
+    s.listener.speaking(False)
+    s.listener.asked()
+    s.feed(QUIET, int(12.0 / SECONDS))                   # thinking for 12 s
+    assert kinds(s.feed(LOUD, 4) + s.feed(QUIET, 12)) == ['wake', 'utterance']

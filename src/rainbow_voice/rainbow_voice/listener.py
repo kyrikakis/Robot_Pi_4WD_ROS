@@ -88,7 +88,8 @@ class Listener:
     def __init__(self, scores, vad, wake_word, stop_word=None, wake_threshold=0.5,
                  stop_threshold=0.5, end_silence=0.8, max_seconds=10.0, no_speech=4.0,
                  follow_up=8.0, preroll=0.4, cooldown=2.0, skip_after_wake=0.0,
-                 follow_up_start=0.48, max_follow_ups=2, min_speech=0.24,
+                 follow_up_start=0.48, answer_start=0.24, answer_window=15.0, max_follow_ups=2,
+                 min_speech=0.24,
                  motion_settle=0.5, max_conversation=10, clock=time.monotonic):
         """Set up. scores: chunk -> {word: score} (WakeWords.process); vad: chunk -> bool.
 
@@ -108,6 +109,13 @@ class Listener:
         # and noise kept a conversation going forever), and at most max_follow_ups
         # follow-ups in a row; then the wake word is needed again
         self.follow_up_start = max(1, round(follow_up_start / SECONDS))
+        # An answer the robot waits for (a question, or the agent going on) starts sooner:
+        # a short "yes" (~0.3 s) never reached 0.48 s and was dropped, again and again
+        # (2026-12-10, "may I turn?")
+        self.answer_start = max(1, round(answer_start / SECONDS))
+        # ... and has longer to begin than follow_up (people think before answering); the
+        # recording still ends at their pause
+        self.answer_window = answer_window
         self.max_follow_ups = max_follow_ups
         self.follow_ups = 0
         self.max_conversation = max_conversation
@@ -144,13 +152,13 @@ class Listener:
         self.question = True    # its answer is kept even without a pause
         if not self.muted and self.conversation < self.max_conversation:
             # speaking(False) came first: open the window now
-            self.follow_up_until = self.clock() + self.follow_up
+            self.follow_up_until = self.clock() + self.answer_window
 
     def converse(self, go_on):
         """The agent's decision after its reply was spoken: go on listening for an
         answer without the wake word (True), or end the conversation (False)."""
         if go_on and self.conversation < self.max_conversation:
-            self.follow_up_until = self.clock() + self.follow_up
+            self.follow_up_until = self.clock() + self.answer_window
             # The agent is waiting for them: keep their words even without a pause (the
             # no-pause drop is for talk nobody asked for; the agent judges it now)
             self.question = True
@@ -207,7 +215,8 @@ class Listener:
                 self.voiced_run = 0             # motor noise is not a follow-up
             elif now < self.follow_up_until:
                 self.voiced_run = self.voiced_run + 1 if voiced else 0
-                if self.voiced_run >= self.follow_up_start:
+                if self.voiced_run >= (self.answer_start if self.question
+                                       else self.follow_up_start):
                     self.follow_ups += 1
                     self.conversation += 1
                     self._start(follow_up=True, preroll=list(self.preroll) + [chunk])

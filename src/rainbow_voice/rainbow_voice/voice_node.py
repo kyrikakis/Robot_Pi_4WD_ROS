@@ -136,6 +136,8 @@ class VoiceNode(Node):
             max_seconds=p('max_seconds', 10.0).value,
             follow_up=p('follow_up', 8.0).value,
             follow_up_start=p('follow_up_start', 0.48).value,
+            answer_start=p('answer_start', 0.24).value,
+            answer_window=p('answer_window', 15.0).value,
             max_follow_ups=p('max_follow_ups', 2).value,
             max_conversation=p('max_conversation', 10).value,
             min_speech=p('min_speech', 0.24).value,
