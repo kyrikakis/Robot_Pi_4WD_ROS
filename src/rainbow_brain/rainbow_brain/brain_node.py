@@ -2308,9 +2308,13 @@ class BrainNode(Node):
         scored on the earlier looks too, averaged (relocalize.with_views)."""
         r, a, laser = scan
         odom, now, started = self.odom_pose(), time.monotonic(), time.monotonic()
-        fresh = (lambda items, at: [i for i in items if now - i[at] < self.reloc_view_s])
-        views = fresh(self.reloc_views, 4) if odom is not None else []
-        pool = fresh(self.reloc_pool, 2) if odom is not None else []
+        # Earlier looks only from (about) here: turning in place keeps the odometry good,
+        # driving does not (a look before a 1.2 m trip spoiled every candidate, 2026-12-10)
+        fresh = (lambda items, at, o: [
+            i for i in items if now - i[at] < self.reloc_view_s
+            and math.hypot(i[o][0] - odom[0], i[o][1] - odom[1]) < 0.25])
+        views = fresh(self.reloc_views, 4, 3) if odom is not None else []
+        pool = fresh(self.reloc_pool, 2, 1) if odom is not None else []
 
         async def scored(candidates):
             if not views:
@@ -2506,7 +2510,10 @@ class BrainNode(Node):
                 agrees = (here is not None and self.certainty()[1] < 1.0
                           and math.hypot(here[0] - x, here[1] - y) < 0.4
                           and abs(angle_diff(here[2], yaw)) < 0.35)
-                strong = move and is_strong(result.best, result.candidates)
+                # Clear enough for AMCL as sure: when a person asked, or at rest unless it was
+                # carried (it may stand on a desk then; only a person may say it is safe)
+                strong = ((move or not self.carried)
+                          and is_strong(result.best, result.candidates))
                 if agrees and move:
                     # AMCL already has it: a new pose would only reset it to 0.3 m
                     self.reloc_status('active', f'Found: x {x:.1f} y {y:.1f}, as the map thinks',
@@ -2519,8 +2526,9 @@ class BrainNode(Node):
                                                   std if strong else self.reloc_yaw_std)
                 if not move:
                     self.reloc_rest_pose = True
-                    self.emit({'kind': 'relocalized', 'confirmed': False})
-                    return True, 'sent my position to the map; it settles when I move'
+                    self.emit({'kind': 'relocalized', 'confirmed': strong})
+                    return True, ('found where I am (a clear fit)' if strong else
+                                  'sent my position to the map; it settles when I move')
                 if strong and not agrees:
                     # A clear fit: AMCL takes it as sure, no turn (the owner: it found the
                     # spot before turning, then turned anyway)

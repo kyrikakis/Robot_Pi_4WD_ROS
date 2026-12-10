@@ -674,8 +674,10 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   A strong find (`is_strong`: >= 0.8 on walls, <= 12 % through walls, no rival within
   0.2) goes to AMCL as sure (0.1 m, 0.1 rad) with no confirming turn (the owner: it
   had found the spot before turning); 5 of the 9 recorded right finds are strong, the
-  wrong find taken on 2026-12-10 (0.72, 18 %) is not. Only when a person asked (it may
-  stand on a desk: a find at rest stays at 0.3 m).
+  wrong find taken on 2026-12-10 (0.72, 18 %) is not. When a person asked, or at rest
+  unless it was carried (it may stand on a desk then: a find stays at 0.3 m). Earlier
+  looks count only from within 25 cm (turns in place: a look before a 1.2 m trip
+  spoiled every candidate).
   Looks after the first re-check the earlier look's candidates where they are now (by
   the odometry; ~1 s on the Pi, the whole map only when none fits: 5-6 s), and every
   candidate is scored on up to 3 earlier looks too, averaged (a look spoiled by legs in
