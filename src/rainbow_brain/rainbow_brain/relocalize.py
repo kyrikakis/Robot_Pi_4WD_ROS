@@ -230,6 +230,20 @@ def with_earlier_look(matcher, candidates, earlier, motion, span=0.10,
     return out
 
 
+def is_strong(best, candidates, min_on_walls=0.8, max_through=0.12, margin=0.2,
+              rival_through=0.25):
+    """A find clear enough to give AMCL as sure, with no confirming turn: it fits well, and
+    no other spot or heading (that is not through walls) comes within margin of it. On
+    2026-12-10 right finds mostly scored 0.8-0.95; the one wrong find taken was 0.72 / 18 %
+    and every other wrong one 0.68 or less."""
+    if best is None or best.on_walls < min_on_walls or best.through > max_through:
+        return False
+    rivals = [c.on_walls for c in candidates if c is not best and c.through <= rival_through
+              and (math.hypot(c.pose[0] - best.pose[0], c.pose[1] - best.pose[1]) > 0.4
+                   or abs(angle_diff(c.pose[2], best.pose[2])) > 0.5)]
+    return not rivals or best.on_walls - max(rivals) >= margin
+
+
 def decide(candidates, min_on_walls=0.7, max_through=0.2, margin=0.15):
     """('found' | 'ambiguous' | 'none', best candidate or None)."""
     passing = sorted((c for c in candidates if c.passes(min_on_walls, max_through)),

@@ -182,8 +182,8 @@ from rainbow_brain.nav_errors import describe as describe_nav2_error
 from rainbow_brain.link import LinkServer, load_token
 from rainbow_brain.people import People
 from rainbow_brain.places import PlaceStore
-from rainbow_brain.relocalize import (angle_diff, compose, decide, inverse, MapMatcher,
-                                      Result, scan_points, with_earlier_look)
+from rainbow_brain.relocalize import (angle_diff, compose, decide, inverse, is_strong,
+                                      MapMatcher, Result, scan_points, with_earlier_look)
 from rainbow_interfaces.action import Drive, GoToPlace, MoveHead, Turn
 from rainbow_interfaces.msg import (AgentStatus, BrainStatus, Place as PlaceMsg, TrackerStatus,
                                     Utterance)
@@ -337,6 +337,8 @@ class BrainNode(Node):
         self.reloc_pose_std = param_('relocalize_pose_std', 0.3).value
         self.reloc_yaw_std = param_('relocalize_yaw_std', 0.2).value
         self.reloc_confirm_turn = param_('relocalize_confirm_turn', 0.52).value   # 30 deg
+        # A strong find (relocalize.is_strong) goes to AMCL as sure, with no confirming turn
+        self.reloc_strong_std = param_('relocalize_strong_std', 0.1).value
         self.reloc_retry_turn = param_('relocalize_retry_turn', 0.79).value       # 45 deg
         self.matcher = None             # MapMatcher, loaded in the background at start
         self.unsure_since = None        # AMCL not sure since (monotonic s)
@@ -2480,6 +2482,7 @@ class BrainNode(Node):
                 agrees = (here is not None and self.certainty()[1] < 1.0
                           and math.hypot(here[0] - x, here[1] - y) < 0.4
                           and abs(angle_diff(here[2], yaw)) < 0.35)
+                strong = move and is_strong(result.best, result.candidates)
                 if agrees and move:
                     # AMCL already has it: a new pose would only reset it to 0.3 m
                     self.reloc_status('active', f'Found: x {x:.1f} y {y:.1f}, as the map thinks',
@@ -2487,12 +2490,23 @@ class BrainNode(Node):
                 else:
                     self.reloc_status('active', f'Found: x {x:.1f} y {y:.1f}, telling the map',
                                       **look)
-                    await self.send_pose_estimate(x, y, yaw, self.reloc_pose_std,
-                                                  self.reloc_yaw_std)
+                    std = self.reloc_strong_std if strong else self.reloc_pose_std
+                    await self.send_pose_estimate(x, y, yaw, std,
+                                                  std if strong else self.reloc_yaw_std)
                 if not move:
                     self.reloc_rest_pose = True
                     self.emit({'kind': 'relocalized', 'confirmed': False})
                     return True, 'sent my position to the map; it settles when I move'
+                if strong and not agrees:
+                    # A clear fit: AMCL takes it as sure, no turn (the owner: it found the
+                    # spot before turning, then turned anyway)
+                    await self.sleep(1.5)
+                    if self.certainty()[0] == 'sure':
+                        self.get_logger().info('relocalization: a clear fit, no turn needed')
+                        self.emit({'kind': 'relocalized', 'confirmed': True})
+                        return True, 'found where I am'
+                    self.get_logger().info('relocalization: clear fit, AMCL not sure yet: '
+                                           'confirming with a turn')
                 ok, why = await self.confirm_pose()
                 if ok:
                     self.emit({'kind': 'relocalized', 'confirmed': True})

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from rainbow_brain.relocalize import (angle_diff, Candidate, compose, decide, inverse,
-                                      MapMatcher, scan_points, with_earlier_look)
+                                      is_strong, MapMatcher, scan_points, with_earlier_look)
 
 HERE = Path(__file__).parent
 MAP = HERE.parents[2] / 'maps' / 'home_live.yaml'
@@ -99,3 +99,14 @@ def test_two_views_must_agree(matcher):
     other = Candidate(0.9, 0.05, (4.5, 0.2, 0.5))           # fits "now" only (made up)
     both = with_earlier_look(matcher, [right, other], (r, a, laser), (0.0, 0.0, 0.0))
     assert both[0].passes(0.6, 0.25) and not both[1].passes(0.6, 0.25)
+
+
+def test_strong_finds():
+    best = Candidate(0.9, 0.05, (0.0, 0.0, 0.0))
+    near = Candidate(0.88, 0.05, (0.1, 0.0, 0.1))           # the same pose, refined apart
+    rival = Candidate(0.75, 0.1, (3.0, 0.0, 0.0))
+    through = Candidate(0.85, 0.4, (5.0, 0.0, 0.0))         # through walls: no rival
+    assert is_strong(best, [best, near, through])
+    assert not is_strong(best, [best, rival])                # only 0.15 ahead
+    assert not is_strong(Candidate(0.72, 0.18, (0, 0, 0)), [])   # the summer's room find
+    assert not is_strong(None, [])

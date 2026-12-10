@@ -670,6 +670,11 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   the recorded scans it made the living room, which the lidar cannot confirm, come out
   "found").
   Each step is on `/relocalize/status`, shown in a banner on the phone page (with Stop).
+  A strong find (`is_strong`: >= 0.8 on walls, <= 12 % through walls, no rival within
+  0.2) goes to AMCL as sure (0.1 m, 0.1 rad) with no confirming turn (the owner: it
+  had found the spot before turning); 5 of the 9 recorded right finds are strong, the
+  wrong find taken on 2026-12-10 (0.72, 18 %) is not. Only when a person asked (it may
+  stand on a desk: a find at rest stays at 0.3 m).
   Nothing fits: a 45 deg turn and another look, 3 rounds, then AMCL's global
   localization and "I'm not sure where I am". "Stop" (any of them) ends it before its
   next turn or pose (2026-12-10: a stop 3 s into a look around did not, and it turned). Nothing else turns to
