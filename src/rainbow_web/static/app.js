@@ -1847,6 +1847,9 @@ function renderPlaces() {
 /* ---------------------------------------------------------------- map tab: mapping and maps */
 
 // The mapper (rainbow_brain mapper_node): SLAM on demand, the saved maps, auto map
+// the saved-map pictures' look (web_node.map_thumb_png): a change gives every picture a
+// new address, so phones do not keep the old ones (2026-12-10: home_live stayed white)
+const THUMB_STYLE = 2;
 const newMapping = () => !!(state.maps && state.maps.mapping && state.maps.kind === 'new');
 const exploring = () => !!(state.maps && state.maps.explore && state.maps.explore.state === 'running');
 // a new map has a frame of its own: the saved map's places do not belong on it
@@ -1929,7 +1932,7 @@ function renderMaps() {
     img.className = 'thumb';
     img.alt = '';
     img.loading = 'lazy';
-    img.src = `mapthumb/${encodeURIComponent(x.name)}.png?v=${encodeURIComponent(x.saved || '')}`;
+    img.src = `mapthumb/${encodeURIComponent(x.name)}.png?v=${encodeURIComponent(x.saved || '')}&s=${THUMB_STYLE}`;
     img.addEventListener('click', () => openMapSheet(x));
     const name = document.createElement('div');
     name.className = 'name';
@@ -1998,7 +2001,7 @@ function openMapSheet(x) {
   openSheet(x.name + (x.active && !m.mapping ? ' (in use)' : ''), sub, [], (box) => {
     const img = document.createElement('img');
     img.className = 'thumb-big sheet-extra';
-    img.src = `mapthumb/${encodeURIComponent(x.name)}.png?v=${encodeURIComponent(x.saved || '')}`;
+    img.src = `mapthumb/${encodeURIComponent(x.name)}.png?v=${encodeURIComponent(x.saved || '')}&s=${THUMB_STYLE}`;
     box.before(img);
     if (idle && !x.active) {
       const use = button('Use', () => { closeSheet(); useMap(x); });
