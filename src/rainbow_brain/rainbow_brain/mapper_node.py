@@ -108,6 +108,8 @@ class Mapper(Node):
         self.explore_max = param('explore_max_s', 1200.0).value
         self.goal_timeout = param('explore_goal_timeout_s', 120.0).value
         self.max_failures = param('explore_max_failures', 3).value
+        # short moves in a row when no edge is in reach (a new map round a robot at rest)
+        self.max_nudges = param('explore_max_nudges', 3).value
 
         self.store = MapStore(self.data_dir, seed_dir, default)
         try:
@@ -544,7 +546,7 @@ class Mapper(Node):
         self.set_explore('running', 'Looking for unexplored edges', goals=0,
                          started=time.time())
         self.get_logger().info('auto map: started')
-        avoid, failures, reached = [], 0, 0
+        avoid, failures, reached, nudges = [], 0, 0, 0
         state, text = 'failed', ''
         try:
             while True:
@@ -567,6 +569,19 @@ class Mapper(Node):
                     (info.origin.position.x, info.origin.position.y), pose[:2],
                     passage_m=self.passage, turn_m=self.turn_room,
                     min_frontier_m=self.min_frontier, reach_m=self.reach, avoid=avoid)
+                if not goals and summary['nudge'] is not None and nudges < self.max_nudges:
+                    # nothing in reach yet (a new map round a robot at rest): a short move
+                    # to see more, then look again
+                    nudges += 1
+                    goal = summary['nudge']
+                    self.get_logger().info(f'auto map: no edge in reach: nudge {nudges} to x '
+                                           f'{goal["x"]:.2f} y {goal["y"]:.2f} '
+                                           f'({goal["distance"]:.1f} m)')
+                    self.set_explore('running', 'Nothing to explore in reach yet: moving a '
+                                     'little to see more', goals=reached)
+                    self.drive_to(goal, check_frontier=False)
+                    avoid.append((goal['x'], goal['y']))    # not back and forth
+                    continue
                 if not goals:
                     state = 'done'
                     text = summary['why'] or 'Explored everything I can reach'
@@ -585,6 +600,7 @@ class Mapper(Node):
                 if ok:
                     reached += 1
                     failures = 0
+                    nudges = 0
                     if why == 'reached' and self.frontier_left(goal):
                         avoid.append((goal['x'], goal['y']))    # it cannot see it from there
                 else:
@@ -622,7 +638,7 @@ class Mapper(Node):
             time.sleep(0.05)
         return future.result()
 
-    def drive_to(self, goal):
+    def drive_to(self, goal, check_frontier=True):
         """Nav2 to the goal; (ok, why). Raises StopExplore when someone else stopped it."""
         msg = NavigateToPose.Goal()
         msg.pose.header.frame_id = self.map_frame
@@ -655,7 +671,7 @@ class Mapper(Node):
                 elif now - last_check > 2.0:
                     last_check = now
                     self.interaction('auto map')
-                    if not self.frontier_left(goal):
+                    if check_frontier and not self.frontier_left(goal):
                         ours = 'mapped'
                 if ours:
                     handle.cancel_goal_async()

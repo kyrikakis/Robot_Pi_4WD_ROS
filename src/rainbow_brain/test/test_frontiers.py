@@ -53,7 +53,7 @@ def test_gap_narrower_than_the_passage_is_left_alone():
 
 def test_closed_room_has_nothing_left():
     goals, summary = run(room(0))
-    assert goals == [] and summary == {'frontiers': 0, 'blocked': 0, 'why': ''}
+    assert goals == [] and summary['frontiers'] == 0 and summary['blocked'] == 0
 
 
 def test_tried_goals_are_avoided():
@@ -100,3 +100,21 @@ def test_frontier_near():
     h, w = g.shape
     assert frontier_near(g.ravel(), w, h, RES, (0.0, 0.0), (3.6, 2.0), 0.5)
     assert not frontier_near(g.ravel(), w, h, RES, (0.0, 0.0), (1.5, 2.0), 0.5)
+
+
+def test_nudge_when_nothing_is_in_reach():
+    # a new map: a known blob of 1.2 m round the robot, unknown beyond, no walls
+    g = np.full((200, 200), -1, dtype=np.int8)
+    g[70:130, 70:130] = 0
+    g[70:130, 95:100] = 100                # a wall through it, west of the robot
+    goals, summary = run(g, robot=(2.2, 2.0), reach_m=0.2, min_frontier_m=5.0)
+    assert goals == []
+    n = summary['nudge']
+    assert n is not None and 0.5 <= n['distance'] <= 1.0
+    assert n['x'] > 2.0                    # not through the wall
+    assert abs(math.atan2(n['y'] - 2.0, n['x'] - 2.2) - n['yaw']) < 1e-6
+
+
+def test_no_nudge_with_goals():
+    goals, summary = run(room(0.5))
+    assert goals and summary['nudge'] is None

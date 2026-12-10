@@ -19,6 +19,11 @@ the mapped space (the lidar's shadow round the robot itself, under furniture) ar
 not worth a trip; the first runs (2026-12-10) chose goals 8-50 cm away, at such
 pockets, over edges of 20-30 m. Goals closer than min_goal_m are skipped.
 
+With no frontier goal (a new map: a small blob round a robot that has not moved
+yet, its edges out of reach) summary['nudge'] is a short move instead: a spot
+nudge_m away (0.5-1 m) the robot can reach and turn on, nearest the unknown, facing
+the way there; None if there is none.
+
 Only lidar walls count; low things only the ToF sees are Nav2's (costmaps, the
 collision monitor). The goal looks at its frontier (yaw towards its middle). Goals
 come best first: the longest frontier for the way there, size / (distance + 1 m).
@@ -34,7 +39,7 @@ OCCUPIED, FREE = 65, 25
 
 def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn_m=0.20,
          seen_m=0.10, min_frontier_m=0.25, reach_m=0.8, avoid=(), avoid_m=0.4,
-         start_search_m=0.4, min_unknown_m2=0.5, min_goal_m=0.5):
+         start_search_m=0.4, min_unknown_m2=0.5, min_goal_m=0.5, nudge_m=(0.5, 1.0)):
     """Return (goals, summary).
 
     data: the OccupancyGrid's cells (row 0 at the origin), origin: (x, y) of cell
@@ -48,7 +53,7 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
     unknown = grid < 0
     occupied = grid >= OCCUPIED
     free = (grid >= 0) & (grid <= FREE)
-    summary = {'frontiers': 0, 'blocked': 0, 'why': ''}
+    summary = {'frontiers': 0, 'blocked': 0, 'why': '', 'nudge': None}
 
     col = int(math.floor((robot[0] - origin[0]) / res))
     row = int(math.floor((robot[1] - origin[1]) / res))
@@ -123,7 +128,30 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
                       'size_m': round(float(cells * res), 2),
                       'distance': round(float(d_robot[best]), 2)})
     goals.sort(key=lambda g: -g['size_m'] / (g['distance'] + 1.0))
+    if not goals:
+        summary['nudge'] = nudge(goal_ok, dist_unknown, res, origin, robot, nudge_m, avoid,
+                                 avoid_m)
     return goals, summary
+
+
+def nudge(goal_ok, dist_unknown, res, origin, robot, span, avoid, avoid_m):
+    """Return a short move {'x', 'y', 'yaw', 'distance'} towards the unknown, or None."""
+    rows, cols = np.nonzero(goal_ok)
+    if not len(rows):
+        return None
+    gx = origin[0] + (cols + 0.5) * res
+    gy = origin[1] + (rows + 0.5) * res
+    d = np.hypot(gx - robot[0], gy - robot[1])
+    keep = (d >= span[0]) & (d <= span[1])
+    for ax, ay in avoid:
+        keep &= (gx - ax) ** 2 + (gy - ay) ** 2 > avoid_m ** 2
+    if not keep.any():
+        return None
+    idx = np.flatnonzero(keep)
+    best = idx[int(np.argmin(dist_unknown[rows[idx], cols[idx]]))]
+    return {'x': float(gx[best]), 'y': float(gy[best]),
+            'yaw': math.atan2(gy[best] - robot[1], gx[best] - robot[0]),
+            'distance': round(float(d[best]), 2), 'size_m': 0.0}
 
 
 def frontier_near(data, width, height, resolution, origin, point, radius_m, min_frontier_m=0.25):
