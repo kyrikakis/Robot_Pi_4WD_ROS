@@ -6,6 +6,11 @@ Publishes:
   tof/depth/image_raw   sensor_msgs/Image        32FC1, metres, 0 = no reading
   tof/obstacles         sensor_msgs/PointCloud2  in tof_optical_frame: only the points
                                                  that are obstacles (Nav2 marks these)
+  tof/floor_offset      std_msgs/Float32         m: where the floor is seen, from
+                                                 base_footprint (median height of the points
+                                                 below 5 cm within 1.5 m): ~0 on the floor,
+                                                 about minus the height when lifted (the
+                                                 brain's pick-up test while driving)
 
 Obstacles are points between a floor-height threshold and obstacle_max_height
 above base_footprint: obstacle_min_height_near up to near_distance from the
@@ -60,7 +65,7 @@ from rclpy.experimental import EventsExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image, Imu, PointCloud2, PointField
-from std_msgs.msg import Bool, Header
+from std_msgs.msg import Bool, Float32, Header
 from tf2_ros import Buffer, TransformException, TransformListener
 
 
@@ -138,6 +143,7 @@ class TofNode(Node):
         self.cloud_pub = self.create_publisher(PointCloud2, 'point_cloud', qos)
         self.depth_pub = self.create_publisher(Image, 'tof/depth/image_raw', qos)
         self.obstacle_pub = self.create_publisher(PointCloud2, 'tof/obstacles', qos)
+        self.floor_pub = self.create_publisher(Float32, 'tof/floor_offset', 10)
 
         self.camera = self.open_camera()
         info = self.camera.getCameraInfo()
@@ -326,6 +332,11 @@ class TofNode(Node):
         if level is not None:
             base = base @ level.T
         distance = np.hypot(base[:, 0], base[:, 1])
+        ground = (distance < 1.5) & (base[:, 2] < 0.05)
+        if np.count_nonzero(ground) >= 200:
+            # Lifted, the floor is seen well below where it should be (a pick-up mid-trip
+            # went unnoticed: lifted level, no tilt, 2026-12-10)
+            self.floor_pub.publish(Float32(data=float(np.median(base[ground, 2]))))
         height = base[:, 2] - self.floor_height(base, distance)
         min_h = np.where(distance <= self.near_distance, self.min_h_near, self.min_h_far)
         return (height >= min_h) & (height <= self.max_h)

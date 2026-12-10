@@ -204,7 +204,7 @@ from rclpy.serialization import deserialize_message
 from rclpy.task import Future
 from rclpy.time import Time
 from sensor_msgs.msg import CompressedImage, Imu, LaserScan
-from std_msgs.msg import Bool, Empty, String, UInt16
+from std_msgs.msg import Bool, Empty, Float32, String, UInt16
 from std_srvs.srv import Empty as EmptySrv, SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
@@ -217,7 +217,7 @@ LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
 BATTERY_EMPTY = 'my battery is empty, so I am not driving; please charge me'
 CARRIED = 'someone is holding me, so I am not driving; put me down first'
 NAV2_ACTIONS = ['navigate_to_pose', 'navigate_through_poses', 'follow_path', 'spin',
-                'drive_on_heading', 'backup', 'assisted_teleop', 'wait']
+                'free_spin', 'drive_on_heading', 'backup', 'assisted_teleop', 'wait']
 
 # forget_face's names for the one talking ("forget me", "delete my name")
 SELF_NAMES = ('', 'me', 'myself', 'my name', 'my face')
@@ -441,10 +441,18 @@ class BrainNode(Node):
         # /lifted stays false and the IMU is not read.
         self.lift_enabled = param('lift_enabled', True).value
         self.lift_rest = param('lift_rest_s', 2.0).value
+        # While driving: the ToF sees the floor this far below where it should be (m), for
+        # lift_floor_s, means lifted (level lifts have no tilt; a drop such as a step too)
+        self.lift_floor_drop = param('lift_floor_drop_m', 0.08).value
+        self.lift_floor_s = param('lift_floor_s', 0.3).value
+        self.floor_low_since = None
         if self.lift_enabled:
             self.inputs.create_subscription(Imu, param('imu_topic', '/bno055/imu').value,
                                             self.on_imu, qos_profile_sensor_data)
         self.inputs.create_subscription(Twist, '/cmd_vel', self.on_cmd_vel, 10)
+        if self.lift_enabled:
+            self.inputs.create_subscription(Float32, '/tof/floor_offset', self.on_floor_offset,
+                                            10)
         self.global_localization_client = self.create_client(
             EmptySrv, '/reinitialize_global_localization')
         # The lidar for moves (lidar_power): wait this long for the first scan
@@ -759,6 +767,23 @@ class BrainNode(Node):
             self.on_lifted(self.lift.why)
         elif change == 'down':
             self.on_put_down(self.lift.why)
+
+    def on_floor_offset(self, msg):
+        """Lifted while driving: the floor seen well below (the IMU's full test runs only
+        with the motors off; its tilt test misses a level lift)."""
+        now = time.monotonic()
+        motors_on = self.current is not None or (
+            self.last_motion is not None and now - self.last_motion < self.lift_rest)
+        if self.lifted or not motors_on or msg.data > -self.lift_floor_drop:
+            self.floor_low_since = None
+            return
+        if self.floor_low_since is None:
+            self.floor_low_since = now
+        elif now - self.floor_low_since >= self.lift_floor_s:
+            self.floor_low_since = None
+            self.lift.lifted = True         # the IMU detector then watches for the landing
+            self.lift.lowest, self.lift.landed_at = 0.0, None
+            self.on_lifted(f'the floor is {-msg.data * 100:.0f} cm below while moving')
 
     def on_lifted(self, why):
         self.get_logger().info(f'picked up ({why}): stopping; the lidar goes to standby')
