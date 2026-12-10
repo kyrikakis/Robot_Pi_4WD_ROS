@@ -85,7 +85,7 @@ def test_long_edge_further_away_beats_a_short_one_nearby():
     g = room(0)
     g[95:110, 40] = 0                      # a 0.3 m opening in the west wall, near
     g[160, 45:155] = 0                     # a 2.2 m opening in the north wall, further
-    goals, _ = run(g, robot=(1.3, 2.0))
+    goals, _ = run(g, robot=(1.3, 2.0), segment_m=10.0)    # edges whole
     assert len(goals) == 2
     assert goals[0]['y'] > 2.5 and goals[0]['distance'] > goals[1]['distance']
 
@@ -131,3 +131,12 @@ def test_costmap_obstacles_move_the_goal():
     assert blocked(np.array([g['x'], 9.0]), np.array([g['y'], 9.0])).tolist() == [True, False]
     goals, _ = run(room(0.5), blocked=blocked)
     assert goals and math.hypot(goals[0]['x'] - g['x'], goals[0]['y'] - g['y']) > 0.1
+
+
+def test_a_long_edge_comes_in_pieces_and_the_near_one_wins():
+    g = room(0)
+    g[160, 41:160] = 0                     # the whole north wall open: one 2.4 m edge
+    whole, _ = run(g, robot=(1.0, 2.8), segment_m=10.0)
+    goals, summary = run(g, robot=(1.0, 2.8), segment_m=0.6)
+    assert len(whole) == 1 and summary['frontiers'] >= 3 and len(goals) >= 3
+    assert goals[0]['distance'] == min(x['distance'] for x in goals)

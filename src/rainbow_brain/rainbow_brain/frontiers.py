@@ -14,6 +14,8 @@ reach_m) that
 - is not near a goal tried before (avoid, avoid_m: reached, the edge stayed;
   or Nav2 failed there).
 
+An edge is taken in pieces of at most segment_m square (each its own goal).
+
 Only the edges of big unknown areas count (min_unknown_m2): small pockets inside
 the mapped space (the lidar's shadow round the robot itself, under furniture) are
 not worth a trip; the first runs (2026-12-10) chose goals 8-50 cm away, at such
@@ -27,7 +29,8 @@ the way there; None if there is none.
 Walls come from the lidar (SLAM's map); low things only the ToF sees are in Nav2's
 costmaps: blocked(xs, ys) -> bool array, if given, drops goal spots near them (the
 mapper asks the global costmap). The goal looks at its frontier (yaw towards its middle). Goals
-come best first: the longest frontier for the way there, size / (distance + 1 m).
+come best first: the longest frontier for the way there, size / (distance + 1 m),
+the size counted up to segment_m.
 """
 
 import math
@@ -41,7 +44,7 @@ OCCUPIED, FREE = 65, 25
 def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn_m=0.20,
          seen_m=0.10, min_frontier_m=0.25, reach_m=0.8, avoid=(), avoid_m=0.4,
          start_search_m=0.4, min_unknown_m2=0.5, min_goal_m=0.5, nudge_m=(0.5, 1.0),
-         blocked=None):
+         blocked=None, segment_m=1.5):
     """Return (goals, summary).
 
     data: the OccupancyGrid's cells (row 0 at the origin), origin: (x, y) of cell
@@ -91,22 +94,33 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
     big[0] = False                      # label 0: the known cells
     cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
     frontier = free & (cv2.dilate(big[ulabels].astype(np.uint8), cross) > 0)
-    n, flabels, stats, centroids = cv2.connectedComponentsWithStats(
-        frontier.astype(np.uint8), connectivity=8)
+    _, flabels = cv2.connectedComponents(frontier.astype(np.uint8), connectivity=8)
+    # Long edges in pieces of at most segment_m square, each with a goal of its own: the
+    # unknown's outline is often one edge round everything (17.9 m on 2026-12-10), and
+    # with one goal per edge the robot was sent 8.9 m away past plenty nearby
+    fr, fc = np.nonzero(flabels)
+    tile = max(1, int(round(segment_m / res)))
+    keys = (flabels[fr, fc].astype(np.int64) * 1_000_000 + (fr // tile) * 1000 + fc // tile)
+    _, seg, counts = np.unique(keys, return_inverse=True, return_counts=True)
+    seg = seg.ravel()
+    seglab = np.zeros(grid.shape, dtype=np.int32)
+    seglab[fr, fc] = seg + 1
+    order = np.argsort(seg, kind='stable')
+    ends = np.cumsum(counts)
 
     goals = []
     pad = int(math.ceil(reach_m / res)) + 1
     min_cells = min_frontier_m / res
-    for k in range(1, n):
-        cells = stats[k, cv2.CC_STAT_AREA]
+    for k in range(len(counts)):
+        cells = counts[k]
         if cells < min_cells:
             continue
         summary['frontiers'] += 1
-        x0, y0 = stats[k, cv2.CC_STAT_LEFT], stats[k, cv2.CC_STAT_TOP]
-        w, h = stats[k, cv2.CC_STAT_WIDTH], stats[k, cv2.CC_STAT_HEIGHT]
-        r0, r1 = max(y0 - pad, 0), min(y0 + h + pad, height)
-        c0, c1 = max(x0 - pad, 0), min(x0 + w + pad, width)
-        mine = flabels[r0:r1, c0:c1] == k
+        idx = order[ends[k] - cells:ends[k]]
+        rr, cc = fr[idx], fc[idx]
+        r0, r1 = max(rr.min() - pad, 0), min(rr.max() + 1 + pad, height)
+        c0, c1 = max(cc.min() - pad, 0), min(cc.max() + 1 + pad, width)
+        mine = seglab[r0:r1, c0:c1] == k + 1
         near = cv2.distanceTransform((~mine).astype(np.uint8), cv2.DIST_L2, 5) * res
         ok = goal_ok[r0:r1, c0:c1] & (near <= reach_m)
         rows, cols = np.nonzero(ok)
@@ -125,13 +139,15 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
         # close to the frontier first (it sees into the unknown), then near the robot
         d_robot = np.hypot(gx - robot[0], gy - robot[1])
         best = int(np.argmin(near[rows, cols] + 0.1 * d_robot))
-        cx = origin[0] + (centroids[k][0] + 0.5) * res
-        cy = origin[1] + (centroids[k][1] + 0.5) * res
+        cx = origin[0] + (cc.mean() + 0.5) * res
+        cy = origin[1] + (rr.mean() + 0.5) * res
         goals.append({'x': float(gx[best]), 'y': float(gy[best]),
                       'yaw': math.atan2(cy - gy[best], cx - gx[best]),
                       'size_m': round(float(cells * res), 2),
                       'distance': round(float(d_robot[best]), 2)})
-    goals.sort(key=lambda g: -g['size_m'] / (g['distance'] + 1.0))
+    # a ragged edge counts many cells in its piece: at most segment_m, so between full
+    # pieces the nearer wins
+    goals.sort(key=lambda g: -min(g['size_m'], segment_m) / (g['distance'] + 1.0))
     if not goals:
         summary['nudge'] = nudge(goal_ok, dist_unknown, res, origin, robot, nudge_m, avoid,
                                  avoid_m, blocked)
