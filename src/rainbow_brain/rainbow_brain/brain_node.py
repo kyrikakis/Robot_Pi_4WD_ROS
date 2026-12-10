@@ -2394,11 +2394,15 @@ class BrainNode(Node):
                 break
         if word != 'sure':
             return False, f'AMCL is not sure (+-{pos_std:.2f} m, +-{yaw_std:.2f} rad)'
+        return await self.amcl_fits()
+
+    async def amcl_fits(self):
+        """AMCL sure, does the scan fit where it says? (ok, why not). Looser than the
+        search: AMCL sure is evidence of its own; this catches "sure but wrong" (0.70 at a
+        right pose in the passage failed the search's 0.7, 2026-12-10)."""
         pose, scan = self.pose(), await self.take_scan()
         if pose is None or scan is None:
             return False, 'no pose or no scan to check it'
-        # AMCL sure is evidence of its own: a looser check than the search's, to catch
-        # "sure but wrong" (0.70 at a right pose in the passage failed 0.7, 2026-12-10)
         check = await self.in_thread(self.matcher.check, scan[0], scan[1], pose, scan[2],
                                      0.10, math.radians(3))
         if not check.passes(self.reloc_min_on_walls - 0.1, self.reloc_max_through + 0.05):
@@ -2498,6 +2502,12 @@ class BrainNode(Node):
         rounds = max(1, self.reloc_rounds) if move else 1
         for round_ in range(rounds):
             look = dict(move=move, round=round_ + 1, rounds=rounds)
+            if round_ and self.certainty()[0] == 'sure' and (await self.amcl_fits())[0]:
+                # AMCL got sure from the turns themselves: done (it kept turning for two
+                # more looks, 2026-12-10)
+                self.get_logger().info('relocalization: AMCL is sure now, and the scan fits')
+                self.emit({'kind': 'relocalized', 'confirmed': True})
+                return True, 'found where I am'
             self.reloc_status('active', 'Looking at the map with my lidar', **look)
             scan = await self.take_scan()
             if scan is None:

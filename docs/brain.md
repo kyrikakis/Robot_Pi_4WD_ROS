@@ -682,6 +682,8 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   the odometry; ~1 s on the Pi, the whole map only when none fits: 5-6 s), and every
   candidate is scored on up to 3 earlier looks too, averaged (a look spoiled by legs in
   front no longer decides alone). A run took ~21 s, of which ~5 s turning.
+  Before each further look: AMCL sure meanwhile (the turns are motion it uses) and the
+  scan fitting at its pose ends it (it kept turning two looks past that).
   Nothing fits: a 45 deg turn and another look, up to 8 (a full circle; 3 gave up too
   easily), then AMCL's global
   localization and "I'm not sure where I am". "Stop" (any of them) ends it before its
