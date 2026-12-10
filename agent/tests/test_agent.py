@@ -772,3 +772,17 @@ def test_english_reply_to_greek_is_made_greek():
         message('Είσαι πολύ ευγενικός.'))    # into Greek
     assert run(conv.user_says('Είσαι καλός.', language='el')) == 'Είσαι πολύ ευγενικός.'
     assert llm.requests[2]['messages'][0]['content'].startswith('Translate this into')
+
+
+def test_unknown_where_asks_the_short_question_without_the_model():
+    from rainbow_agent.conversation import ASK_TO_TURN
+
+    class Lost(SimRobot):
+        async def _where_am_i(self):
+            return {'ok': True, 'certainty': 'lost', 'description': "I'm not sure where I am.",
+                    'ask_to_turn': True}
+
+    conv, llm, robot = make(robot=Lost(time_scale=0.0))
+    assert run(conv.user_says('Where are you?')) == ASK_TO_TURN
+    assert llm.requests == []                              # no model at all
+    assert conv.offer_relocalize == 2                       # their yes may turn it

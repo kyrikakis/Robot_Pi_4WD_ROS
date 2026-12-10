@@ -54,6 +54,7 @@ PHOTO_NUDGE = (EVENT_PREFIX + 'You have not taken a photo, so you cannot know wh
 WHERE_NUDGE = (EVENT_PREFIX + 'You have not checked where you are now (you may have moved, '
                'and a photo can show another room through a door). Call where_am_i now; '
                'do not reply with text.')
+ASK_TO_TURN = "I still don't know. Can I turn around?"
 MAX_SENTENCES = 3
 MAX_WORDS = 40
 TRANSLATE = ('Translate what the person said from Greek into English. Write only the '
@@ -533,6 +534,7 @@ class Conversation:
                               'content': json.dumps(result)})
         called.add(name)
         self.turn_calls += 1
+        return result
 
     async def _turn(self, said=None):
         """said: the person's words that started this turn (None for robot events)."""
@@ -550,8 +552,16 @@ class Conversation:
             # "Where are you?": asked at once, before the model (it took ~3 s to decide;
             # the brain's lidar look and its "Let me check." start ~0.5 s after they
             # stopped talking now); the model then only words the answer
-            await self._call_first('where_am_i', called)
+            result = await self._call_first('where_am_i', called)
             calls += 1
+            if result.get('ask_to_turn'):
+                # The lidar could not tell: one short fixed question, no model (the owner:
+                # "short!"; the model said "I'm not sure where I am. I need to turn a little
+                # to find out. Is it safe?")
+                reply = ASK_TO_TURN
+                self.messages.append({'role': 'assistant', 'content': reply})
+                self.last_turn = time.monotonic()
+                return reply
         while True:
             message = await self._complete(tools=calls < self.cfg.max_tool_calls)
             tool_calls = message.tool_calls or []
