@@ -67,22 +67,23 @@ asks whom to meet first; switch_face turns to the other one); their face is save
 by its track id, someone coming into view meanwhile is one face_joined event, and
 once the face is saved the next stranger in view is a face_unknown (after: name).
 set_pose_estimate publishes /initialpose for AMCL (startup localization).
-Relocalization (rainbow_brain.relocalize, docs/brain.md "Relocalization"): when AMCL
-is not sure, the brain searches the whole map (map_yaml) for the pose that fits one
-lidar scan and sends it to AMCL (/initialpose, relocalize_pose_std /
-relocalize_yaw_std). At rest (AMCL not sure for relocalize_after_s, not driving) it
-relocalizes by itself, turning to confirm as when asked (it drove there itself, so it
-is on the floor; backing off relocalize_retry_s, doubling, when nothing fits); not
-after a pick-up until it is sure again (<data_dir>/carried): it may stand on a desk.
-Asked by a person ("look around", or /brain/relocalize: the phone page's Relocalize
-button, which first forgets the position) it also confirms: a turn of relocalize_confirm_turn there and back, AMCL sure, and
-the scan fitting at AMCL's pose; if nothing fits it turns relocalize_retry_turn and
-looks again, relocalize_rounds times, then asks AMCL for global localization and says
-it is lost. Without a clear answer a relocalize_help event (the lidar's candidates)
-goes to the agent, for a photo fallback (docs/brain.md); check_pose and
-set_pose_estimate (x, y, yaw) are its skills. Trips while not sure stay refused, and
-nothing else turns to relocalize: the robot may have been put on a desk or a bed
-(the owner, 2026-12-10), where only a person can tell it is safe to move.
+Relocalization (rainbow_brain.relocalize, docs/brain.md "Relocalization"): when AMCL is
+not sure, the brain searches the whole map (map_yaml) for the pose that fits one lidar
+scan and sends it to AMCL (/initialpose, relocalize_pose_std / relocalize_yaw_std). At
+rest (AMCL not sure for relocalize_after_s, not driving) it relocalizes by itself,
+turning to confirm as when asked (it drove there itself, so it is on the floor; backing
+off relocalize_retry_s, doubling, when nothing fits); not after a pick-up until it is
+sure again (<data_dir>/carried): it may stand on a desk. Asked by a person ("look
+around", or /brain/relocalize: the phone page's Relocalize button, which first forgets
+the position) it also confirms: a turn of relocalize_confirm_turn there and back, AMCL
+sure, and the scan fitting at AMCL's pose; if nothing fits it turns
+relocalize_retry_turn and looks again, relocalize_rounds times, then asks AMCL for
+global localization and says it is lost. Without a clear answer a relocalize_help event
+(the lidar's candidates) goes to the agent, for a photo fallback (docs/brain.md);
+check_pose and set_pose_estimate (x, y, yaw) are its skills. Trips while not sure stay
+refused; after a pick-up nothing turns to relocalize unless a person asks: the robot may
+have been put on a desk or a bed (the owner, 2026-12-10), where only a person can tell
+it is safe.
 Photos on the move (rainbow_brain.keyframes, docs/brain.md "Relocalization from
 photos"): while AMCL is sure (keyframe_max_pos_std / keyframe_max_yaw_std, at least
 keyframe_min_updates AMCL updates since the last /initialpose and one within
