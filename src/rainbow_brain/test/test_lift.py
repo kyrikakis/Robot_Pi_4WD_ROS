@@ -177,3 +177,24 @@ def test_a_small_raise_alone_is_not_a_lift():
     out = feed(LiftDetector(), still(2) + lift(up_ms2=1.0, accel_s=0.15, coast_s=0.1)
                + still(2))
     assert out == []
+
+
+def test_motors_on_never_a_pick_up_and_rest_starts_afresh():
+    d = LiftDetector(rise_m=0.30, tilt_deg=30.0)
+    shake = [(tilted(35), (0.0, 0.0, 6.0), (0.0, 0.0, 2.0))] * int(3 * RATE)   # a wild turn
+    out = [d.update_gated(i / RATE, q, a, g, True) for i, (q, a, g) in enumerate(shake)]
+    assert not any(out)
+    # stopped on a tilted spot (a carpet edge): the new rest, not a tilt
+    t0 = 3.0
+    out = [d.update_gated(t0 + i / RATE, q, a, g, False)
+           for i, (q, a, g) in enumerate(still(2.0, tilted(35)))]
+    assert not any(out)
+
+
+def test_pick_up_at_rest_still_detected():
+    d = LiftDetector(rise_m=0.30)
+    samples = still(1.0) + lift(up_ms2=3.0, accel_s=0.4, coast_s=0.4)
+    out = [d.update_gated(i / RATE, q, a, g, False) for i, (q, a, g) in enumerate(samples)]
+    assert 'lifted' in out
+    # while lifted the motors cannot run, but a stale command does not hide the landing
+    assert d.lifted

@@ -26,6 +26,9 @@ Fallback for a put-down too slow to show a descent: still for still_s. The
 resting attitude follows the robot while it rests, so a new surface becomes the
 new rest.
 
+The brain uses update_gated: only while the motors are off (since 2026-12-10; a full
+turn in place read "rose 30 cm", the estimate drifts while the robot moves).
+
 Inputs per sample: the BNO055's orientation quaternion (body -> world, x y z w),
 linear acceleration (body frame, m/s^2, without gravity), angular velocity
 (rad/s), and whether the robot is commanded to move.
@@ -74,6 +77,10 @@ class LiftDetector:
         self.rise_m, self.rise_moving_m = rise_m, rise_moving_m
         self.tilt_deg, self.still_s = tilt_deg, still_s
         self.land_quiet_s = land_quiet_s
+        self.reset()
+
+    def reset(self):
+        """Forget everything measured: the next sample is the new rest (not lifted)."""
         self.lowest = 0.0         # lowest vertical speed (m/s) while lifted, since a landing
         self.landed_at = None     # time of a landing (came down, braked) being confirmed
         self.quiet_since = None
@@ -84,6 +91,18 @@ class LiftDetector:
         self.rise = 0.0           # estimated rise (m) since the robot was last still
         self.still_since = None
         self.why = ''
+
+    def update_gated(self, t, q, accel, gyro, motors_on):
+        """update(), but only while the motors are off: while they run (and not lifted)
+        samples are ignored, and the first sample at rest starts afresh (reset), so its
+        attitude is the new rest. Driving and turning in place are never pick-ups."""
+        if motors_on and not self.lifted:
+            self.armed = False
+            return None
+        if not getattr(self, 'armed', False):
+            self.reset()
+            self.armed = True
+        return self.update(t, q, accel, gyro, False)
 
     def update(self, t, q, accel, gyro, moving=False):
         """Feed one sample; returns 'lifted' or 'down' when the state changes, else None."""

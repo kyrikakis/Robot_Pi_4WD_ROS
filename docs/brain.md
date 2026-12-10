@@ -169,7 +169,7 @@ again) and sees it in the state. Once >= 7.6 V has held for 1 min (a charged
 battery) the stopped programs start again, the map first, and it says thank
 you (`battery_ok`).
 
-**Picked up** (off since 2026-11-28, `lift_enabled`: motion was taken for pick-ups) also comes on top of either mode (`rainbow_brain/lift.py`, from
+**Picked up** (only while the motors are off since 2026-12-10: no motion on `/cmd_vel` and no move of the brain's for 2 s; off 2026-11-28 to 12-10, motion was taken for pick-ups) also comes on top of either mode (`rainbow_brain/lift.py`, from
 the BNO055): the robot rising or dropping > 30 cm (10 cm, 12 cm while driving, until 2026-11-28) or
 tilting > 30 deg (20 until 2026-11-28) from its rest counts as lifted. Put down is the landing: it
 came down (> 0.2 m/s) and braked to a stop, then stays quiet for 0.25 s (a hand
@@ -267,7 +267,9 @@ The head has `look` (see [Head](#head)).
 | `say(text)` | espeak |
 | `play_music(url, title, headers)` | Play an audio stream on the speaker (the agent found the song on YouTube with yt-dlp; `/speech/play` to the speech node, ffmpeg to ALSA at `music_volume`): pauses while the robot speaks, stops on stop or the wake word |
 | `set_expression(name)` | Eyes |
-| `set_pose_estimate(x, y, yaw, cov)` | Send AMCL an initial pose |
+| `set_pose_estimate(place)` or `(x, y, yaw)` | Send AMCL an initial pose (0.3 m, 0.2 rad for a pose) |
+| `relocalize()` | Work out where the robot is from the lidar, turning a little (see [Relocalization](#relocalization)) |
+| `check_pose(x, y, yaw)` | How well the lidar fits a pose: on walls, through walls, passes (for the photo fallback) |
 
 ## Places
 
@@ -598,14 +600,64 @@ load with it on).
 Tested on the Pi on domain 77 with fake Hailo topics: photo in 0.1-0.5 s,
 no subscription left behind, one face event per person, the pose estimate.
 
-## Relocalization from photos
+## Relocalization
 
-Replaces the place photos (2026-12-09, the owner): one photo per place, facing one
-way, rarely matched where the robot actually was. Instead the robot takes photos on
-the move, each with the pose it was taken at, and nothing to do with places. AMCL's
-"roughly" is treated as lost (it is often in another room): only "sure" is trusted.
+AMCL tracks a pose it roughly knows. Lost, it spreads at most 5000 guesses over the
+house (covering it at 10 cm x 5 deg takes ~0.3 million), updates only while the robot
+moves, and its forgiving laser model (`sigma_hit` 0.2, `z_rand` 0.5: half a scan may
+be noise) lets a wrong room look "sure": "roughly" was often another room (the
+owner). Yet the scan and the map side by side usually make the pose obvious. So the
+brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
 
-**Collecting** (in the brain, `rainbow_brain/keyframes.py`; built 2026-12-09):
+**From the lidar** (`rainbow_brain/relocalize.py`, built 2026-12-10, v1):
+
+- Every pose of the map where the robot can stand (10 cm x 5 deg, ~0.3 million) is
+  scored against one scan, the best 15 refined (3 cm x 1 deg). Each gets two numbers:
+  **on walls** (the scan's points on the map's walls, likelihood field, 0-1;
+  furniture the map lacks scores nothing) and **through walls** (the share of rays
+  passing at least 4 cm into a real wall before their end, impossible at the true
+  pose; real walls are the map without blobs under 0.02 m^2, chair and table legs the
+  lidar sees between). ~0.8 s on the Mac; on the Pi a few seconds (to measure).
+- Accepted: on walls >= 0.7, through walls <= 20 %, and no other passing pose (another
+  spot or heading) within 0.15. Otherwise "ambiguous" or "none". Measured 2026-12-10
+  on 10 scans (`test/data/relocalize_scans.json`, the tests): right poses 0.72-0.95 on
+  walls and 3-20 % through, wrong ones 0.30-0.68 and 10-68 %; the living room, whose
+  walls the sofa, bags and tree hide from the lidar 15 cm off the floor, passes
+  nothing (no answer, never a wrong one). Doors open now but closed when mapped and
+  gaps under units give right poses their 10-20 % through walls.
+- When: AMCL not sure for 10 s at rest: the pose is only sent (`/initialpose`, 0.3 m,
+  0.2 rad), nothing moves, and it waits for the robot to move (nothing found: again
+  after 60 s, doubling to 10 min). Asked by a person, "look around" / "find yourself"
+  (they made full turns before) or the phone page's Relocalize button
+  (`/brain/relocalize`; it called AMCL's global localization before): the pose is
+  confirmed by a 30 deg turn there and back (AMCL sure, and the scan fitting at
+  AMCL's pose); nothing fits: a 45 deg turn and another look, 3 rounds, then AMCL's
+  global localization and "I'm not sure where I am". Nothing else turns to
+  relocalize, and trips while not sure stay refused: the robot may have been put on a
+  desk or a bed, where the lidar sees the walls just as well and only a person can
+  tell it is safe to move (the owner, 2026-12-10).
+- Tried by hand first (2026-12-10, the owner hiding the robot at 5 spots, AMCL lost or
+  reset): each time one pose passed, AMCL became sure after the turn, and the scan sat
+  on the map's walls by eye. A 30 deg turn moved AMCL's heading 41-46 deg each time,
+  and back again: Nav2's spin overshoots or the gyro reads short (to check).
+
+**From photos** (the fallback, v2, not built): the lidar cannot answer in a furnished
+room, nor tell a symmetric spot's two headings apart when they tie; a photo can (the
+sofa and the tree are the living room). Without a clear lidar answer the brain sends
+the agent `relocalize_help` (the lidar's candidates); the agent's matcher would find
+the photos most like the current view and ask `check_pose(x, y, yaw)` (the lidar's
+two numbers for a pose) before `set_pose_estimate(x, y, yaw)`. Accepting a photo's pose
+the lidar does not contradict (few rays through walls) in a room it cannot confirm is
+to be designed against such failures. Tried by hand (2026-12-09/10): DINOv2 (patch
+mean) put the right photo first for 73 % of photos and in the top 5 for 85 % (one
+evening's 44); asked to pick among the top 5, the vision model (Qwen3-VL) did no better
+(23/33), never said "none" and was 0.85-0.95 confident right or wrong: not used.
+
+**Photos on the move** (collecting since 2026-12-09):
+
+
+They replace the place photos (one per place, facing one way). In the brain,
+`rainbow_brain/keyframes.py`:
 
 - A camera frame is kept when AMCL is clearly sure (< 0.15 m, < 0.15 rad: on a
   recorded drive AMCL's sure spread had a median of 0.15 m / 0.13 rad, and 0.1 rad
@@ -630,22 +682,6 @@ the move, each with the pose it was taken at, and nothing to do with places. AMC
   30 s after; only kept frames are decoded (~1 a second at most).
 - Why no photo is taken is logged at most every 30 s while driving ("photos for
   relocalization: none while driving: ..." / "frame not kept: ...").
-
-**Next** (after an offline test on the collected photos):
-
-1. Matching on the Mac: an image embedding of every photo (DINOv2), the current photo
-   compared with all of them (no narrowing by AMCL's guess); the best photo of each
-   pose group (within ~1 m and 45 deg) so the candidates are different places; a
-   score floor from the test; the vision model confirms among the top 5. The test:
-   how often the best match is within 1 m and 30 deg, leave-one-out on the photos.
-2. Defensive initial pose: only when AMCL is not sure and the robot stopped; the
-   photo's pose (robot yaw = the photo's camera yaw minus the head's pan now) with a
-   wide spread (~0.7 m, ~0.5 rad); accepted only if AMCL becomes sure and the scan
-   agrees with the map, else the next candidate; then global localization, a turn in
-   place and "I'm lost". A trip interrupted by losing the position resumes by itself
-   once sure again.
-3. A scan agreement score (scan points on the map's walls) also catches AMCL sure
-   but wrong.
 
 ## Head
 
@@ -724,8 +760,8 @@ measured on the robot with the owner watching.
    router.
 4. The agent: Whisper, model with tools, text replies; model selection test.
 5. Memory and rolling sessions.
-6. Hailo stills and faces (other repo); relocalization from photos taken on
-   the move (collecting built, matching next).
+6. Hailo stills and faces (other repo); relocalization: from the lidar (built),
+   from photos taken on the move (collecting; the photo fallback next).
 7. Head movement controller, then photos in several directions.
 8. Recognising voices (later): a pre-trained speaker-embedding model (a few MB,
    e.g. WeSpeaker or 3D-Speaker through sherpa-onnx, pinned) in `rainbow_voice`

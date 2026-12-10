@@ -19,6 +19,8 @@ Actions (node name brain):
   /brain/drive        rainbow_interfaces/action/Drive      metres, forward only
 Services:
   /brain/stop         std_srvs/Trigger   cancel every Nav2 goal (not teleop)
+  /brain/relocalize   std_srvs/Trigger   work out where the robot is from the lidar
+                      (turns in place to confirm; the phone page's button); returns at once
   /brain/where_am_i   rainbow_interfaces/srv/WhereAmI
   /brain/get_state    rainbow_interfaces/srv/GetState
   /places/save, /places/edit, /places/delete, /places/list
@@ -58,6 +60,21 @@ asks whom to meet first; switch_face turns to the other one); their face is save
 by its track id, someone coming into view meanwhile is one face_joined event, and
 once the face is saved the next stranger in view is a face_unknown (after: name).
 set_pose_estimate publishes /initialpose for AMCL (startup localization).
+Relocalization (rainbow_brain.relocalize, docs/brain.md "Relocalization"): when AMCL
+is not sure, the brain searches the whole map (map_yaml) for the pose that fits one
+lidar scan and sends it to AMCL (/initialpose, relocalize_pose_std /
+relocalize_yaw_std). At rest (AMCL not sure for relocalize_after_s, not driving) it
+only sends the pose, no motion, then waits for the robot to move (backing off
+relocalize_retry_s, doubling, when nothing fits). Asked by a person ("look around" /
+"find yourself", or /brain/relocalize: the phone page's Relocalize button) it also
+confirms: a turn of relocalize_confirm_turn there and back, AMCL sure, and
+the scan fitting at AMCL's pose; if nothing fits it turns relocalize_retry_turn and
+looks again, relocalize_rounds times, then asks AMCL for global localization and says
+it is lost. Without a clear answer a relocalize_help event (the lidar's candidates)
+goes to the agent, for a photo fallback (docs/brain.md); check_pose and
+set_pose_estimate (x, y, yaw) are its skills. Trips while not sure stay refused, and
+nothing else turns to relocalize: the robot may have been put on a desk or a bed
+(the owner, 2026-12-10), where only a person can tell it is safe to move.
 Photos on the move (rainbow_brain.keyframes, docs/brain.md "Relocalization from
 photos"): while AMCL is sure (keyframe_max_pos_std / keyframe_max_yaw_std, at least
 keyframe_min_updates AMCL updates since the last /initialpose and one within
@@ -101,7 +118,8 @@ stopped with supervisorctl (no dock yet, so driving is pointless and Nav2's CPU
 is wasted), and every battery_repeat_s the robot says it is out of battery with
 sad eyes; a battery_low event goes to the agent. Once charged the stopped
 programs start again (battery_ok event).
-Picked up (off unless lift_enabled; rainbow_brain.lift, from /bno055/imu: rises > lift_rise_m or
+Picked up (lift_enabled; only while the motors are off: no motion on /cmd_vel and no
+move of ours for lift_rest_s; rainbow_brain.lift, from /bno055/imu: rises > lift_rise_m or
 tilts > lift_tilt_deg; put down when it lands, coming down and braking to a stop,
 then quiet for lift_land_quiet_s, or after lift_still_s still): every motion is
 cancelled and refused, /lifted (latched) is true, so the lidar goes to standby,
@@ -149,6 +167,7 @@ from rainbow_brain.lift import LIFT_PHRASES, LiftDetector, pick_phrase, PUT_DOWN
 from rainbow_brain.link import LinkServer, load_token
 from rainbow_brain.people import People
 from rainbow_brain.places import PlaceStore
+from rainbow_brain.relocalize import MapMatcher, scan_points
 from rainbow_interfaces.action import Drive, GoToPlace, MoveHead, Turn
 from rainbow_interfaces.msg import (AgentStatus, BrainStatus, Place as PlaceMsg, TrackerStatus,
                                     Utterance)
@@ -289,11 +308,26 @@ class BrainNode(Node):
         self.quiet = bool(self.load_settings().get('quiet', False))
         self.answer_window = self.declare_parameter('answer_window_s', 30.0).value
         self.last_asked = -1e9          # the wake word or an utterance (monotonic s)
-        # "Look around": localize_turns full turns in one go, then again if AMCL is not
-        # sure yet, at most localize_rounds times
-        self.localize_turns = self.declare_parameter('localize_turns', 4).value
-        self.localize_rounds = self.declare_parameter('localize_rounds', 2).value
+        # Relocalization from the lidar (see the module docstring); localizing: one runs
         self.localizing = False
+        param_ = self.declare_parameter
+        self.map_yaml = param_('map_yaml', '').value
+        self.reloc_after = param_('relocalize_after_s', 10.0).value
+        self.reloc_retry = param_('relocalize_retry_s', 60.0).value
+        self.reloc_rounds = param_('relocalize_rounds', 3).value
+        self.reloc_min_on_walls = param_('relocalize_min_on_walls', 0.7).value
+        self.reloc_max_through = param_('relocalize_max_through', 0.2).value
+        self.reloc_margin = param_('relocalize_margin', 0.15).value
+        self.reloc_pose_std = param_('relocalize_pose_std', 0.3).value
+        self.reloc_yaw_std = param_('relocalize_yaw_std', 0.2).value
+        self.reloc_confirm_turn = param_('relocalize_confirm_turn', 0.52).value   # 30 deg
+        self.reloc_retry_turn = param_('relocalize_retry_turn', 0.79).value       # 45 deg
+        self.matcher = None             # MapMatcher, loaded in the background at start
+        self.unsure_since = None        # AMCL not sure since (monotonic s)
+        self.reloc_last = -1e9          # the last relocalization started
+        self.reloc_backoff = self.reloc_retry
+        self.reloc_rest_pose = False    # a pose sent at rest, waiting for the robot to move
+        self.laser_offsets = {}         # scan frame: its pose (x, y, yaw) on base_frame
         # /brain/status every this many seconds (and on every change)
         status_period = self.declare_parameter('status_period', 1.0).value
         if not self.map_name:
@@ -352,11 +386,14 @@ class BrainNode(Node):
         self.last_motion = None         # when /cmd_vel last asked for motion (monotonic s)
         self.lifted_pub = self.create_publisher(Bool, '/lifted', LATCHED)
         self.lifted_pub.publish(Bool(data=False))
-        # Off since 2026-11-28 (the owner): turning in place and driving were taken
-        # for pick-ups many times a drive (a full turn in place read "rose 30 cm": the
-        # rise estimate drifts while the robot moves). Fix the detector, then turn it
-        # on with lift_enabled. Off, /lifted stays false and the IMU is not read.
-        self.lift_enabled = param('lift_enabled', False).value
+        # Only while the motors are off (since 2026-12-10): from 2026-11-28 it was off,
+        # turning in place and driving were taken for pick-ups many times a drive (a
+        # full turn in place read "rose 30 cm": the rise estimate drifts while the robot
+        # moves). While moving and lift_rest_s after, the IMU is ignored; at rest the
+        # detector starts afresh (its resting attitude is the new surface). Off,
+        # /lifted stays false and the IMU is not read.
+        self.lift_enabled = param('lift_enabled', True).value
+        self.lift_rest = param('lift_rest_s', 2.0).value
         if self.lift_enabled:
             self.inputs.create_subscription(Imu, param('imu_topic', '/bno055/imu').value,
                                             self.on_imu, qos_profile_sensor_data)
@@ -489,6 +526,9 @@ class BrainNode(Node):
         if self.keyframes is not None:
             self.create_timer(param('keyframe_period_s', 1.0).value, self.keyframe_tick,
                               callback_group=self.group)
+        if param('relocalize_enabled', True).value and self.map_yaml:
+            threading.Thread(target=self.load_matcher, daemon=True).start()
+            self.create_timer(1.0, self.check_relocalize, callback_group=self.group)
         self.tracking_lost = False
         self.tracking = ''          # what the head follows ('' = nothing)
         self.create_subscription(TrackerStatus, '/tracker/status', self.on_tracker_status,
@@ -526,6 +566,7 @@ class BrainNode(Node):
         ]
 
         self.create_service(Trigger, '~/stop', self.on_stop, **g)
+        self.create_service(Trigger, '~/relocalize', self.on_relocalize, **g)
         self.create_service(SetBool, '~/set_quiet', self.on_set_quiet, **g)
         self.create_service(SetBool, '~/set_greet_people', self.on_set_greet, **g)
         self.create_service(WhereAmI, '~/where_am_i', self.on_where_am_i, **g)
@@ -619,6 +660,8 @@ class BrainNode(Node):
         self.amcl = msg
         self.amcl_updates += 1
         self.amcl_at = time.monotonic()
+        if self.amcl_updates > 5:
+            self.reloc_rest_pose = False    # the robot moved: AMCL has its own view again
 
     def on_initialpose(self, _msg):
         # A pose from anyone (pose_keeper's saved one, the phone, a photo): AMCL takes
@@ -643,10 +686,11 @@ class BrainNode(Node):
 
     def on_imu(self, msg):
         now = time.monotonic()
-        moving = self.last_motion is not None and now - self.last_motion < 0.5
+        motors_on = self.current is not None or (
+            self.last_motion is not None and now - self.last_motion < self.lift_rest)
         o, a, w = msg.orientation, msg.linear_acceleration, msg.angular_velocity
-        change = self.lift.update(now, (o.x, o.y, o.z, o.w), (a.x, a.y, a.z),
-                                  (w.x, w.y, w.z), moving)
+        change = self.lift.update_gated(now, (o.x, o.y, o.z, o.w), (a.x, a.y, a.z),
+                                        (w.x, w.y, w.z), motors_on)
         if change == 'lifted':
             self.on_lifted(self.lift.why)
         elif change == 'down':
@@ -1938,41 +1982,222 @@ class BrainNode(Node):
         finally:
             self.destroy_timer(timer)
 
-    async def spin_localize(self):
-        """Turn in place until AMCL is sure where the robot is.
+    # Relocalization (rainbow_brain.relocalize)
 
-        localize_turns full turns in one go with the normal Spin (with its
-        collision checks), then a check; again if AMCL is not 'sure', at most
-        localize_rounds times. Then says so and sends the agent a 'lost' event
-        (it may then try a photo).
-        """
-        if self.localizing:
-            return
-        self.localizing = True
+    def load_matcher(self):
         try:
-            if self.certainty()[0] == 'sure':
-                self.say('I already know where I am.')
-                return
-            self.say('Let me look around.')
-            for round_ in range(self.localize_rounds):
-                ok, message = await self.spin(2.0 * math.pi * self.localize_turns)
-                if not ok:
-                    self.get_logger().warning(f'look around: turn failed: {message}')
-                    if message in ('cancelled', 'replaced by a new goal'):
-                        return
-                    break
-                await self.sleep(1.0)  # let AMCL take in the new scans
-                word, pos_std, yaw_std = self.certainty()
-                self.get_logger().info(f'look around: round {round_ + 1}: {word} '
-                                       f'(+-{pos_std:.2f} m, +-{math.degrees(yaw_std):.0f} deg)')
-                if word == 'sure':
-                    self.say('Got it, I know where I am now.')
-                    self.emit({'kind': 'localized'})
-                    return
-            self.say("I'm not sure where I am.")
-            self.emit({'kind': 'lost'})
+            started = time.monotonic()
+            self.matcher = MapMatcher(self.map_yaml)
+            self.get_logger().info(f'relocalization: map {self.map_yaml} ready '
+                                   f'({time.monotonic() - started:.1f} s)')
+        except Exception as e:  # no relocalization, the rest works
+            self.get_logger().warning(f'relocalization off: cannot load {self.map_yaml}: {e}')
+
+    def can_relocalize(self):
+        return self.matcher is not None and not self.low_battery and not self.lifted
+
+    def check_relocalize(self):
+        """AMCL not sure for relocalize_after_s at rest: relocalize without moving."""
+        now = time.monotonic()
+        if self.amcl is None or self.certainty()[0] == 'sure':
+            self.unsure_since = None
+            self.reloc_backoff = self.reloc_retry
+            return
+        if self.unsure_since is None:
+            self.unsure_since = now
+        if (not self.can_relocalize() or self.localizing or self.reloc_rest_pose
+                or self.power_state not in (None, 'awake') or self.driving()
+                or now - self.unsure_since < self.reloc_after
+                or now - self.reloc_last < self.reloc_backoff):
+            return
+        self.executor.create_task(self.relocalize_at_rest)
+
+    async def relocalize_at_rest(self):
+        found, how = await self.relocalize('not sure at rest', move=False)
+        if not found:
+            self.reloc_backoff = min(2.0 * self.reloc_backoff, 600.0)
+            self.get_logger().info(f'relocalization at rest: {how}; again in '
+                                   f'{self.reloc_backoff:.0f} s')
+
+    async def in_thread(self, fn, *args, **kwargs):
+        """Run fn on a thread (the search takes seconds on the Pi) without blocking ROS."""
+        out = {}
+
+        def run():
+            try:
+                out['value'] = fn(*args, **kwargs)
+            except Exception as e:  # handed back to the caller
+                out['error'] = e
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        while thread.is_alive():
+            await self.sleep(0.1)
+        if 'error' in out:
+            raise out['error']
+        return out['value']
+
+    def laser_in_base(self, frame):
+        """(x, y, yaw) of the scan frame on base_frame (fixed; asked once)."""
+        if frame not in self.laser_offsets:
+            try:
+                t = self.tf_buffer.lookup_transform(self.base_frame, frame, Time()).transform
+            except TransformException as e:
+                self.get_logger().warning(f'relocalization: no TF {self.base_frame} -> '
+                                          f'{frame} ({e}); assuming the lidar at the centre')
+                return 0.0, 0.0, 0.0
+            self.laser_offsets[frame] = (t.translation.x, t.translation.y, yaw_of(t.rotation))
+        return self.laser_offsets[frame]
+
+    async def take_scan(self, skip=2, timeout=10.0):
+        """One lidar scan (ranges, angles, laser pose on base), or None; the lidar is asked
+        for while localizing. The first scans after its standby are skipped."""
+        self.publish_lidar_wanted()
+        future = Future()
+        seen = []
+
+        def on_scan(msg):
+            seen.append(msg)
+            if len(seen) > skip and not future.done():
+                future.set_result(msg)
+
+        sub = self.create_subscription(LaserScan, '/scan', on_scan, qos_profile_sensor_data,
+                                       callback_group=self.group)
+        timer = self.create_timer(timeout, lambda: future.done() or future.set_result(None),
+                                  callback_group=self.group)
+        try:
+            msg = await future
+        finally:
+            self.destroy_subscription(sub)
+            self.destroy_timer(timer)
+        if msg is None:
+            return None
+        r, a = scan_points(list(msg.ranges), msg.angle_min, msg.angle_increment,
+                           msg.range_min, msg.range_max)
+        return r, a, self.laser_in_base(msg.header.frame_id)
+
+    async def send_pose_estimate(self, x, y, yaw, pos_std, yaw_std, repeat=3):
+        """Tell AMCL the robot is at (x, y, yaw); sent a few times (one can be lost)."""
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = self.map_frame
+        msg.pose.pose.position.x, msg.pose.pose.position.y = float(x), float(y)
+        msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
+        msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
+        msg.pose.covariance[0] = msg.pose.covariance[7] = pos_std ** 2
+        msg.pose.covariance[35] = yaw_std ** 2
+        for i in range(repeat):
+            msg.header.stamp = self.get_clock().now().to_msg()
+            self.initialpose_pub.publish(msg)
+            await self.sleep(0.5)
+        self.get_logger().info(f'pose estimate: x {x:.2f} y {y:.2f} '
+                               f'yaw {math.degrees(yaw):.0f} deg (+-{pos_std:.2f} m)')
+
+    async def search_pose(self, scan):
+        r, a, laser = scan
+        result = await self.in_thread(
+            self.matcher.search, r, a, laser, min_on_walls=self.reloc_min_on_walls,
+            max_through=self.reloc_max_through, margin=self.reloc_margin)
+        best = result.best
+        self.get_logger().info(
+            f'relocalization: {result.status} in {result.seconds:.1f} s' + (
+                f': x {best.pose[0]:.2f} y {best.pose[1]:.2f} '
+                f'yaw {math.degrees(best.pose[2]):.0f} deg, on walls {best.on_walls:.2f}, '
+                f'through walls {best.through:.0%}' if best else ''))
+        return result
+
+    async def confirm_pose(self):
+        """Turn there and back so AMCL takes in new scans; (ok, why not)."""
+        for angle in (self.reloc_confirm_turn, -self.reloc_confirm_turn):
+            ok, message = await self.turn(angle)
+            if not ok:
+                return False, f'turn failed: {message}'
+        await self.sleep(1.0)
+        word, pos_std, yaw_std = self.certainty()
+        if word != 'sure':
+            return False, f'AMCL is not sure (+-{pos_std:.2f} m, +-{yaw_std:.2f} rad)'
+        pose, scan = self.pose(), await self.take_scan(skip=0)
+        if pose is None or scan is None:
+            return False, 'no pose or no scan to check it'
+        check = await self.in_thread(self.matcher.check, scan[0], scan[1], pose, scan[2])
+        if not check.passes(self.reloc_min_on_walls, self.reloc_max_through):
+            return False, (f'the scan does not fit where AMCL says (on walls '
+                           f'{check.on_walls:.2f}, through walls {check.through:.0%})')
+        return True, ''
+
+    async def relocalize(self, reason, move):
+        """Work out where the robot is from the lidar and tell AMCL; (found, message).
+
+        move: allowed to turn in place, to confirm the pose and to look again from
+        another heading; without it the pose is only sent (AMCL confirms it when the
+        robot next moves) and nothing moves.
+        """
+        if self.matcher is None:
+            return False, 'relocalization is not available (no map loaded)'
+        if self.low_battery:
+            return False, BATTERY_EMPTY
+        if self.lifted:
+            return False, CARRIED
+        if self.localizing:
+            return False, 'already working out where I am'
+        self.localizing = True
+        self.reloc_last = time.monotonic()
+        self.get_logger().info(f'relocalization ({reason})' + (', may turn' if move else ''))
+        self.state_changed()
+        result = None
+        try:
+            rounds = max(1, self.reloc_rounds) if move else 1
+            for round_ in range(rounds):
+                scan = await self.take_scan()
+                if scan is None:
+                    return False, 'no lidar scan'
+                result = await self.search_pose(scan)
+                if result.status == 'found':
+                    x, y, yaw = result.best.pose
+                    await self.send_pose_estimate(x, y, yaw, self.reloc_pose_std,
+                                                  self.reloc_yaw_std)
+                    if not move:
+                        self.reloc_rest_pose = True
+                        self.emit({'kind': 'relocalized', 'confirmed': False})
+                        return True, 'sent my position to the map; it settles when I move'
+                    ok, why = await self.confirm_pose()
+                    if ok:
+                        self.emit({'kind': 'relocalized', 'confirmed': True})
+                        return True, 'found where I am'
+                    self.get_logger().info(f'relocalization: not confirmed: {why}')
+                if round_ + 1 < rounds:
+                    ok, message = await self.turn(self.reloc_retry_turn)
+                    if not ok:
+                        return False, f'could not turn to look again: {message}'
+            if result is not None and self.mode == 'remote':
+                # For the agent's photo fallback (docs/brain.md); v1 agents ignore it
+                self.emit({'kind': 'relocalize_help', 'status': result.status,
+                           'candidates': [{'x': round(c.pose[0], 2), 'y': round(c.pose[1], 2),
+                                           'yaw': round(c.pose[2], 3),
+                                           'on_walls': round(c.on_walls, 2),
+                                           'through_walls': round(c.through, 2)}
+                                          for c in (result.candidates or [])[:5]]})
+            if move and self.global_localization_client.service_is_ready():
+                self.global_localization_client.call_async(EmptySrv.Request())
+            return False, ('the lidar fits more than one place' if result is not None
+                           and result.status == 'ambiguous' else 'the lidar fits no place')
         finally:
             self.localizing = False
+            self.state_changed()
+
+    async def look_around(self):
+        """"Look around" / "find yourself": relocalize, turning as needed, and say how it went."""
+        if self.certainty()[0] == 'sure':
+            self.say('I already know where I am.')
+            return
+        self.say('Let me look around.')
+        found, how = await self.relocalize('asked to look around', move=True)
+        if found:
+            self.say('Got it, I know where I am now.')
+            self.emit({'kind': 'localized'})
+        else:
+            self.get_logger().info(f'look around: {how}')
+            self.say("I'm not sure where I am. Can you help me?")
+            self.emit({'kind': 'lost'})
 
     def local_command(self, text, command):
         """Do a recognised voice command; tell the agent it was done."""
@@ -1984,8 +2209,8 @@ class BrainNode(Node):
             if not self.quiet:
                 self.executor.create_task(self.say_after, 0.7, 'Okay.')   # after the cut speech
         elif command['action'] == 'localize':
-            self.executor.create_task(self.spin_localize)
-            done = 'started turning in place until I know where I am'
+            self.executor.create_task(self.look_around)
+            done = 'started working out where I am from my lidar (turning a little)'
         elif command['action'] == 'stop_watching':
             self.release_attention()
             self.stop_tracking()
@@ -2027,7 +2252,8 @@ class BrainNode(Node):
                 why = self.not_sure_why()
                 if why is not None:
                     done = f'did not go to {place.name}: {why}'
-                    self.say("I'm not sure where I am yet, so I won't drive there.")
+                    self.say("I'm not sure where I am yet, so I won't drive there. "
+                             "Say look around if I'm on the floor.")
                 else:
                     self.executor.create_task(self.go_to, place)
                     done = f'started going to {place.name}'
@@ -2081,6 +2307,14 @@ class BrainNode(Node):
 
         ok, message = await self.drive(goal_handle.request.distance, goal_handle, feedback)
         return self.finish(goal_handle, Drive.Result(), ok, message)
+
+    def on_relocalize(self, request, response):
+        if not self.can_relocalize():
+            response.success, response.message = False, 'relocalization is not available now'
+        else:
+            self.executor.create_task(self.relocalize, 'asked (service)', True)
+            response.success, response.message = True, 'started'
+        return response
 
     def on_stop(self, request, response):
         self.stop()
@@ -2269,7 +2503,9 @@ class LinkHandler:
         why = node.not_sure_why()
         if why is not None:     # refused at once (go_to refuses too): never "started"
             node.get_logger().warning(f'agent asked for {target.name}, refused: {why}')
-            return {'ok': False, 'message': f'not started, and not possible now: {why}'}
+            return {'ok': False, 'message': f'not started, and not possible now: {why}; '
+                    'someone can say "look around" (on the floor) or press Relocalize on the '
+                    'phone page'}
         node.executor.create_task(node.go_to, target)
         return {'ok': True, 'message': f'started going to {target.name}'}
 
@@ -2394,10 +2630,35 @@ class LinkHandler:
         ok, message, name = await self.node.forget_face(str(name).strip())
         return {'ok': ok, 'message': message, 'name': name}
 
-    def skill_set_pose_estimate(self, place):
-        target = self.node.find_place(place)
-        self.node.set_pose_estimate(target)
-        return {'ok': True, 'message': f'told the map I am at {target.name}'}
+    def skill_set_pose_estimate(self, place='', x=None, y=None, yaw=None):
+        """At a named place, or at (x, y, yaw) in the map (m, rad): for the photo fallback."""
+        node = self.node
+        if place:
+            target = node.find_place(place)
+            node.set_pose_estimate(target)
+            return {'ok': True, 'message': f'told the map I am at {target.name}'}
+        if x is None or y is None or yaw is None:
+            return {'ok': False, 'message': 'give a place, or x, y and yaw'}
+        node.executor.create_task(node.send_pose_estimate, float(x), float(y), float(yaw),
+                                  node.reloc_pose_std, node.reloc_yaw_std)
+        return {'ok': True, 'message': f'told the map I am at x {float(x):.2f} y {float(y):.2f}'}
+
+    async def skill_check_pose(self, x, y, yaw):
+        """How well the lidar fits a pose (m, rad): for the photo fallback (docs/brain.md)."""
+        node = self.node
+        if node.matcher is None:
+            return {'ok': False, 'message': 'relocalization is not available (no map loaded)'}
+        node.localizing = True      # keeps the lidar on for the scan
+        try:
+            scan = await node.take_scan()
+        finally:
+            node.localizing = False
+        if scan is None:
+            return {'ok': False, 'message': 'no lidar scan'}
+        c = await node.in_thread(node.matcher.check, scan[0], scan[1],
+                                 (float(x), float(y), float(yaw)), scan[2])
+        return {'ok': True, 'on_walls': round(c.on_walls, 3), 'through_walls': round(c.through, 3),
+                'passes': c.passes(node.reloc_min_on_walls, node.reloc_max_through)}
 
 
 def spin_inputs(node):

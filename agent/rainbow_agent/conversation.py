@@ -119,6 +119,11 @@ def describe_event(event):
         return 'I turned around but still do not know where I am'
     if kind == 'localized':
         return 'I looked around and now I know where I am'
+    if kind == 'relocalized':
+        return ('I worked out where I am from my lidar' if event.get('confirmed') else
+                'I worked out roughly where I am from my lidar; it settles when I move')
+    if kind == 'relocalize_help':
+        return 'my lidar could not tell where I am'
     if kind == 'face_seen':
         if event.get('greet'):
             return (f"I can see {event.get('name')} (face recognition), who just came by"

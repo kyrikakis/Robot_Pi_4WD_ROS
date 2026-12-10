@@ -546,18 +546,19 @@ when new work comes up, add it here.
   owner: the greeting by name through the agent, the head tilting up to a
   standing person's face (the 36 deg limit), and that driving takes the head back.
 - Pick-up detection (brain, `docs/brain.md` "Modes", `rainbow_brain/lift.py`):
-  **off since 2026-11-28** (`lift_enabled: false`, the owner): turning in place
-  and driving were taken for pick-ups many times a drive, stopping every goal and
-  the lidar. Raising the thresholds to 30 cm / 30 deg did not help: a full turn in
-  place read "rose 30 cm" (the double-integrated vertical acceleration drifts
-  while the robot moves; the ~12 Hz spin shake likely feeds it). A recording of
-  that turn (IMU + `/cmd_vel`, JSON lines) is on the Pi host in
-  `~/lift-recordings/`. To fix: replay it through `LiftDetector`, make motion not
-  count (e.g. no rise while commanded to move or for a moment after), then turn it
-  on again with the owner. Built 2026-11-26, two hand pick-ups seen then. The brain's input thread (the IMU at 50 Hz for this, plus `/tf`,
-  `/cmd_vel` and `/odom_raw`) costs ~9% of a core, the whole brain ~11% at rest
-  (2026-11-26, robot stripped); moving the detector onto the ESP (board IMU)
-  would save part of it.
+  **on again since 2026-12-10, only while the motors are off** (`update_gated`: no
+  motion on `/cmd_vel` and no brain move for `lift_rest_s` 2 s; while moving the IMU
+  is ignored, and at rest the detector starts afresh on the new surface). It was off
+  from 2026-11-28: turning in place and driving were taken for pick-ups (a full turn
+  read "rose 30 cm": the double-integrated vertical acceleration drifts while the
+  robot moves). Replayed, that recording (`~/lift-recordings/` on the Pi host) gave
+  the old detector a false lift during the turn and the gated one none. Still to see
+  with the owner: a hand pick-up and put-down at rest (the phrases, `/lifted`, AMCL's
+  global localization, then relocalization at rest without motion), and no false
+  lifts over a day. Driving off a step is not caught (motors on). The brain's input
+  thread (the IMU at 50 Hz, plus `/tf`, `/cmd_vel` and `/odom_raw`) cost ~9% of a
+  core with it on (2026-11-26); moving the detector onto the ESP (board IMU) would
+  save part of it.
 - Low-battery mode (brain, `docs/brain.md` "Modes"): built 2026-11-25, tested
   on the Mac only (logic unit tests, agent eval). On the robot: check that it
   stops and restarts the programs (supervisorctl from the brain) and speaks;
@@ -693,15 +694,24 @@ when new work comes up, add it here.
   Hailo's GStreamer pipeline (a leaky branch after the box overlay, on only while a
   page watches, per quality) would cost ~8-9% / ~15-16% there and spare rainbow_web
   the 225 KB frames. Needs a change in `hailo_tappas_ros2` and its image rebuilt.
-- Relocalization from photos (`docs/brain.md`, 2026-12-09; replaces the place photos):
-  the brain keeps camera frames taken while AMCL is clearly sure, each with the
-  camera's pose in the map, in `/data/rainbow/keyframes/<map>/` (one per 0.5 m cell
-  and 45 deg direction, two lightings, no expiry). Built and unit-tested; still to see
-  on the robot: photos collected on a drive (`index.json` growing, poses right on the
-  map, not blurred), the brain's CPU while collecting. Then an offline test of
-  matching (DINOv2 embeddings, leave-one-out: best match within 1 m / 30 deg), and
-  only if it is good: matching on the Mac, the defensive initial pose with a lidar
-  check, and trips resuming by themselves once sure again.
+- Relocalization (`docs/brain.md` "Relocalization"; built 2026-12-10): the brain finds
+  the pose that fits one lidar scan anywhere on the map (`rainbow_brain/relocalize.py`)
+  and sends it to AMCL; at rest when AMCL is not sure for 10 s (no motion), and with a
+  confirming 30 deg turn there and back only when a person asks ("look around", the
+  phone page's Relocalize button, `/brain/relocalize`): trips while lost stay refused
+  (it may stand on a desk or a bed). Unit-tested on 10 recorded scans; the same method
+  by hand found the robot at 5 hidden spots (AMCL sure after the turn each time) and
+  rightly gave no answer in the living room. Still to see on the robot: the brain
+  doing it (at rest, "look around", the button), the search time on the Pi, and that
+  the lidar is not woken too often at rest. Next: pick-up detection while the motors
+  are off (then automatic relocalization never turns after a pick-up), later "not
+  floor" zones on the map (desk, bed, sofa). Then the photo fallback
+  (v2) for furnished rooms like the living room. A 30 deg Nav2 turn moved AMCL's
+  heading by 41-46 deg each time (spin overshoot or gyro scale?): check.
+  Photos on the move (since 2026-12-09, `rainbow_brain/keyframes.py`): kept while AMCL
+  is clearly sure, with the camera's pose, in `/data/rainbow/keyframes/<map>/` (one per
+  0.5 m cell and 45 deg direction, two lightings, no expiry); seen working, poses
+  checked by the owner (58 photos on 2026-12-10, the living room only since then).
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo container (2026-12-06): image `ghcr.io/kyrikakis/hailo_tappas_ros2:gallery-volume`,

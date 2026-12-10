@@ -114,7 +114,7 @@ from rclpy.qos import (DurabilityPolicy, qos_profile_sensor_data, QoSProfile,
 from rclpy.time import Time
 from sensor_msgs.msg import CompressedImage, LaserScan, PointCloud2, Temperature
 from std_msgs.msg import Bool, String, UInt8
-from std_srvs.srv import Empty, SetBool, Trigger
+from std_srvs.srv import SetBool, Trigger
 import tf2_ros
 from visualization_msgs.msg import MarkerArray
 import websockets
@@ -233,7 +233,7 @@ class WebNode(Node):
             'sleep': self.create_client(Trigger, '/power/sleep'),
             'quiet': self.create_client(SetBool, '/brain/set_quiet'),
             'greet': self.create_client(SetBool, '/brain/set_greet_people'),
-            'relocalize': self.create_client(Empty, '/reinitialize_global_localization'),
+            'relocalize': self.create_client(Trigger, '/brain/relocalize'),
             'head_center': self.create_client(Trigger, '/head/center'),
             'head_pose': self.create_client(SetHeadPose, '/head/set_pose'),
             'eyes': self.create_client(SetExpression, '/eyes/set_expression'),
@@ -1222,8 +1222,9 @@ class Server:
             res = await self.ros_call('quiet', SetBool.Request(data=bool(args.get('on'))))
             return res.success, res.message
         if op == 'relocalize':
-            await self.ros_call('relocalize', Empty.Request())
-            return True, 'searching the whole map: drive or turn a little'
+            res = await self.ros_call('relocalize', Trigger.Request())
+            return res.success, ('working out where I am from the lidar; I turn 30 deg there '
+                                 'and back' if res.success else res.message)
         if op == 'head_center':
             res = await self.ros_call('head_center', Trigger.Request())
             return res.success, res.message

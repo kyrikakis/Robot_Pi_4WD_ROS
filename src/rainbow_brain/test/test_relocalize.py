@@ -1,0 +1,75 @@
+"""Relocalization from one scan, on scans recorded on the robot (test/data).
+
+The truth: AMCL sure at the time (amcl_sure), or the pose found and then confirmed by
+AMCL after a turn (confirmed_after_turn; AMCL was lost before). The living room
+(furniture hides its walls) must be rejected, never answered wrongly.
+"""
+
+import json
+import math
+from pathlib import Path
+
+import pytest
+
+from rainbow_brain.relocalize import angle_diff, Candidate, decide, MapMatcher, scan_points
+
+HERE = Path(__file__).parent
+MAP = HERE.parents[2] / 'maps' / 'home_live.yaml'
+SCANS = json.loads((HERE / 'data' / 'relocalize_scans.json').read_text())['scans']
+
+cv2 = pytest.importorskip('cv2')
+
+
+@pytest.fixture(scope='module')
+def matcher():
+    return MapMatcher(str(MAP))
+
+
+def points(scan):
+    return scan_points(scan['ranges'], scan['angle_min'], scan['angle_increment'],
+                       scan['range_min'], scan['range_max'])
+
+
+@pytest.mark.parametrize('scan', SCANS, ids=[s['name'] for s in SCANS])
+def test_recorded_scans(matcher, scan):
+    r, a = points(scan)
+    result = matcher.search(r, a, laser=tuple(scan['laser_in_base']))
+    if scan['expected'] is None:
+        assert result.status != 'found', result.best
+        return
+    assert result.status == 'found', [(round(c.on_walls, 2), round(c.through, 2), c.pose)
+                                      for c in result.candidates[:3]]
+    x, y, yaw = scan['expected']
+    bx, by, byaw = result.best.pose
+    assert math.hypot(bx - x, by - y) < 0.15
+    assert abs(math.degrees(angle_diff(byaw, yaw))) < 10
+
+
+def test_true_pose_checks_out_and_a_wrong_one_does_not(matcher):
+    kitchen = next(s for s in SCANS if s['name'] == 'kitchen')
+    r, a = points(kitchen)
+    laser = tuple(kitchen['laser_in_base'])
+    right = matcher.check(r, a, kitchen['expected'], laser)
+    x, y, yaw = kitchen['expected']
+    turned = matcher.check(r, a, (x, y, yaw + math.pi), laser)
+    assert right.passes(0.7, 0.2)
+    assert not turned.passes(0.7, 0.2)
+
+
+def test_decide():
+    a = Candidate(0.9, 0.05, (0.0, 0.0, 0.0))
+    near = Candidate(0.85, 0.05, (0.1, 0.0, 0.1))          # the same pose, refined apart
+    far = Candidate(0.8, 0.1, (3.0, 0.0, 0.0))
+    reversed_ = Candidate(0.72, 0.1, (0.0, 0.0, math.pi))
+    failing = Candidate(0.95, 0.4, (5.0, 5.0, 0.0))         # through walls
+    assert decide([a, near])[0] == 'found'
+    assert decide([a, far]) == ('ambiguous', a)
+    assert decide([a, reversed_])[0] == 'found'              # 0.18 behind: clear enough
+    assert decide([failing])[0] == 'none'
+    assert decide([failing, a])[1] is a
+    assert decide([]) == ('none', None)
+
+
+def test_too_few_points(matcher):
+    result = matcher.search(*scan_points([1.0] * 10, 0.0, 0.1))
+    assert result.status == 'none'
