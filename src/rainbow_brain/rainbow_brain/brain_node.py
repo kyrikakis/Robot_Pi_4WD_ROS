@@ -71,11 +71,11 @@ Relocalization (rainbow_brain.relocalize, docs/brain.md "Relocalization"): when 
 is not sure, the brain searches the whole map (map_yaml) for the pose that fits one
 lidar scan and sends it to AMCL (/initialpose, relocalize_pose_std /
 relocalize_yaw_std). At rest (AMCL not sure for relocalize_after_s, not driving) it
-only sends the pose, no motion, then waits for the robot to move (backing off
-relocalize_retry_s, doubling, when nothing fits); not after a pick-up until it is
-sure again (<data_dir>/carried): it may stand on a desk. Asked by a person ("look around" /
-"find yourself", or /brain/relocalize: the phone page's Relocalize button) it also
-confirms: a turn of relocalize_confirm_turn there and back, AMCL sure, and
+relocalizes by itself, turning to confirm as when asked (it drove there itself, so it
+is on the floor; backing off relocalize_retry_s, doubling, when nothing fits); not
+after a pick-up until it is sure again (<data_dir>/carried): it may stand on a desk.
+Asked by a person ("look around", or /brain/relocalize: the phone page's Relocalize
+button, which first forgets the position) it also confirms: a turn of relocalize_confirm_turn there and back, AMCL sure, and
 the scan fitting at AMCL's pose; if nothing fits it turns relocalize_retry_turn and
 looks again, relocalize_rounds times, then asks AMCL for global localization and says
 it is lost. Without a clear answer a relocalize_help event (the lidar's candidates)
@@ -2220,7 +2220,9 @@ class BrainNode(Node):
         self.executor.create_task(self.relocalize_at_rest)
 
     async def relocalize_at_rest(self):
-        found, how = await self.relocalize('not sure at rest', move=False)
+        # Not carried since it was last sure: it is on the floor, where it drove itself, so
+        # it may turn to confirm (the owner: "why press Relocalize? it was not picked up")
+        found, how = await self.relocalize('not sure at rest', move=not self.carried)
         if not found:
             self.reloc_backoff = min(2.0 * self.reloc_backoff, 600.0)
             self.get_logger().info(f'relocalization at rest: {how}; again in '

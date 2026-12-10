@@ -645,9 +645,9 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   walls the sofa, bags and tree hide from the lidar 15 cm off the floor, passes
   nothing (no answer, never a wrong one). Doors open now but closed when mapped and
   gaps under units give right poses their 10-20 % through walls.
-- When: AMCL not sure for 10 s at rest: the pose is only sent (`/initialpose`, 0.3 m,
-  0.2 rad), nothing moves, and it waits for the robot to move (nothing found: again
-  after 60 s, doubling to 10 min). Not after a pick-up, until it is sure again
+- When: AMCL not sure for 10 s at rest: it relocalizes by itself, turning to confirm as
+  when asked (it drove there, so it is on the floor; the owner, 2026-12-10; nothing
+  found: again after 60 s, doubling to 10 min). Not after a pick-up, until it is sure again
   (`/data/rainbow/carried`): on the desk it only woke the lidar (it found nothing there,
   the floor-level map does not fit a scan from desk height). Asked by a person, "look around" / "find yourself"
   (they made full turns before) or the phone page's Relocalize button
