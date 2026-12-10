@@ -1873,7 +1873,7 @@ class BrainNode(Node):
         command = None
         # An answer to the agent's question goes to the agent: Vosk squeezes anything
         # into its few phrases ("Stefanos", the answer to "what is your name?", came out
-        # as "stop" at 1.00). "stop" still works then: the stop word is its own detector.
+        # as "stop" at 1.00). "Rainbow, stop" still works then: a wake is no follow-up.
         answer = msg.follow_up and self.mode == 'remote'
         if msg.command and msg.command_confidence >= self.command_confidence and not answer:
             command = parse(msg.command, self.place_names())

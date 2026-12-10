@@ -10,8 +10,9 @@ brain, which handles local commands itself and sends the rest to the Mac.
 Wake words (wake_models, any one wakes, each with its own threshold in
 wake_thresholds): hey_rainbow.onnx answers "hey Rainbow" and "Rainbow" alone
 (hey_robot.onnx, "hey Robot"/"Robot", ships too but is not heard well enough). The
-stop word (stop_model, stop.onnx) is heard at any time, even while the robot talks;
-"Rainbow, stop" also works, as a local command after the wake word. These models
+stop word (stop_model, stop.onnx, heard at any time, even while the robot talks) is
+off since 2026-12-10 (the owner: it fired unasked, ~0.72-0.77, the TV or talk):
+"Rainbow, stop" stops, as a local command after the wake word. These models
 were trained for Rainbow (training/wakeword/, synthetic voices) and live in this
 package (models/); a name not found there is looked up in models_dir (openWakeWord's
 own models, e.g. hey_jarvis_v0.1.onnx). The capture device can only be opened by one
@@ -106,7 +107,7 @@ class VoiceNode(Node):
         models = Path(p('models_dir', '/opt/rainbow/voice').value)
         wake_models = list(p('wake_models', ['hey_rainbow.onnx']).value)
         thresholds = list(p('wake_thresholds', [0.2]).value)
-        stop_model = p('stop_model', 'stop.onnx').value
+        stop_model = p('stop_model', '').value     # off: see the docstring
 
         self.wake_beep = p('wake_beep', False).value
         self.beep = beep_samples(p('beep_volume', 0.35).value)

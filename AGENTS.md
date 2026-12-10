@@ -505,7 +505,7 @@ when new work comes up, add it here.
   tested with the owner. Still to do: driving through the link with the owner
   watching. The trained wake words (`training/wakeword/`, data on the training
   laptop's `rainbow_wakeword` volume) are on the robot: "hey Rainbow"/"Rainbow" works well for the owner (far
-  better than "hey Jarvis"), "stop" scores 0.5-0.9 (threshold 0.7), "hey
+  better than "hey Jarvis"), "stop" scored 0.5-0.9 (threshold 0.7; off since 2026-12-10), "hey
   Robot"/"Robot" is not heard (under 0.3; low priority). To improve them: retrain
   with the robot's own noise as background (lidar hum + fan; see
   `training/wakeword/README.md`), then household recordings. Memory and
@@ -532,7 +532,8 @@ when new work comes up, add it here.
   agent's stop or stop_tracking, the phone's STOP and "Stop following" switch greeting
   people off (saved in settings.json) until "look out for people", "watch me", a track
   request or the phone's "Look out for people". The stop word fired ~15 times on
-  2026-12-08 mostly unasked (TV?): each now also switches following off.
+  2026-12-08 mostly unasked (TV?); it is off since 2026-12-10 (`stop_model` empty,
+  the owner: "hey Rainbow, stop" does it better).
 - Head while driving (brain, 2026-12-08, the owner: looking around while driving is
   dangerous): any motion on `/cmd_vel` (teleop, anyone's Nav2 goal, recovery spins)
   or a brain move centres the head and stops tracking; no greeting looks, `track` or

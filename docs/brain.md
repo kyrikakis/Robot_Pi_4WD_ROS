@@ -89,7 +89,10 @@ runs a state machine (`listener.py`) on every 80 ms chunk:
    and at a distance. It also wakes when the robot says "Rainbow" itself, which
    is why nothing but the stop word is listened for while the robot talks.
    **"Stop"** without the wake word: `stop.onnx` (`stop_model`, threshold 0.7),
-   listened for even while the robot talks; a false "stop" only stops the robot.
+   listened for even while the robot talks. **Off since 2026-12-10** (`stop_model`
+   empty, the owner's call): it fired unasked many times a day (scores 0.72-0.77,
+   the TV or talk), each stopping everything and switching following off. "Rainbow,
+   stop" stops instead; the robot can no longer be stopped by voice mid-sentence.
    Round 4 at 0.7: 78% in a quiet room, 60/49/36% at 10/5/0 dB, ~2 false stops
    per hour of AudioSet, ~17 per hour of espeak (a short test); a bare "Stop!" 29
    of 32 synthetic clips. 0.9 was tried first: the owner's "stop" through the
@@ -547,7 +550,7 @@ load with it on).
   to). Face events sent while the agent was offline are not lost: when it
   connects, and when a look starts, the faces in view are reported again. Answers
   to the agent's questions skip the local phrase list (Vosk heard "Stefanos" as
-  "stop"); the stop word still works then.
+  "stop"); say "Rainbow, stop" then.
 - **Several people** (`rainbow_brain/faces.py` `Roster`): each face on the
   detections topic has the Hailo tracker's id (`Detection2D.id`, unknown faces
   too; no embedding is published). The id lasts while the face stays in view and
