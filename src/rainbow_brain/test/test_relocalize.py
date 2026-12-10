@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from rainbow_brain.relocalize import angle_diff, Candidate, decide, MapMatcher, scan_points
+from rainbow_brain.relocalize import (angle_diff, Candidate, compose, decide, inverse,
+                                      MapMatcher, scan_points, with_earlier_look)
 
 HERE = Path(__file__).parent
 MAP = HERE.parents[2] / 'maps' / 'home_live.yaml'
@@ -79,3 +80,22 @@ def test_clear_line(matcher):
     # the passage below the bedroom: along it is clear; across the map's outer wall is not
     assert matcher.clear_line(1.70, 1.32, 1.72, 1.00)
     assert not matcher.clear_line(1.70, 1.32, -2.0, 1.32)
+
+
+def test_compose_and_inverse():
+    a, b = (1.0, 2.0, 0.5), (0.3, -0.2, 0.4)
+    x, y, t = compose(compose(a, b), inverse(b))
+    assert abs(x - 1.0) < 1e-9 and abs(y - 2.0) < 1e-9 and abs(t - 0.5) < 1e-9
+
+
+def test_two_views_must_agree(matcher):
+    # The same passage seen at rest and again after a turn (scans 4 and 3 are the bedroom,
+    # far apart in time; here: one scan, the robot not moved): the right pose keeps its score
+    # with the earlier look, a pose that fits only the current scan does not
+    kitchen = next(s for s in SCANS if s['name'] == 'kitchen')
+    r, a = points(kitchen)
+    laser = tuple(kitchen['laser_in_base'])
+    right = matcher.check(r, a, kitchen['expected'], laser)
+    other = Candidate(0.9, 0.05, (4.5, 0.2, 0.5))           # fits "now" only (made up)
+    both = with_earlier_look(matcher, [right, other], (r, a, laser), (0.0, 0.0, 0.0))
+    assert both[0].passes(0.6, 0.25) and not both[1].passes(0.6, 0.25)

@@ -202,6 +202,34 @@ class MapMatcher:
         return Result(status, best, candidates, time.monotonic() - started)
 
 
+def compose(a, b):
+    """Pose a, then the motion b in a's frame (x, y, yaw)."""
+    x, y, t = a
+    return (x + math.cos(t) * b[0] - math.sin(t) * b[1],
+            y + math.sin(t) * b[0] + math.cos(t) * b[1], t + b[2])
+
+
+def inverse(a):
+    x, y, t = a
+    return (-math.cos(t) * x - math.sin(t) * y, math.sin(t) * x - math.cos(t) * y, -t)
+
+
+def with_earlier_look(matcher, candidates, earlier, motion, span=0.10,
+                      aspan=math.radians(5)):
+    """The candidates scored on an earlier scan too: where each would have been then
+    (motion: how the robot moved since, by the odometry, in its earlier frame), the worse
+    of the two scores counting. A spot that fits only one view (summer's room from the
+    corridor, 2026-12-10) loses to the one both fit. earlier: (ranges, angles, laser)."""
+    r, a, laser = earlier
+    back = inverse(motion)
+    out = []
+    for c in candidates:
+        then = matcher.check(r, a, compose(c.pose, back), laser, span, aspan)
+        out.append(Candidate(min(c.on_walls, then.on_walls), max(c.through, then.through),
+                             c.pose))
+    return out
+
+
 def decide(candidates, min_on_walls=0.7, max_through=0.2, margin=0.15):
     """('found' | 'ambiguous' | 'none', best candidate or None)."""
     passing = sorted((c for c in candidates if c.passes(min_on_walls, max_through)),

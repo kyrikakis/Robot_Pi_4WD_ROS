@@ -182,7 +182,8 @@ from rainbow_brain.nav_errors import describe as describe_nav2_error
 from rainbow_brain.link import LinkServer, load_token
 from rainbow_brain.people import People
 from rainbow_brain.places import PlaceStore
-from rainbow_brain.relocalize import angle_diff, MapMatcher, scan_points
+from rainbow_brain.relocalize import (angle_diff, compose, decide, inverse, MapMatcher,
+                                      Result, scan_points, with_earlier_look)
 from rainbow_interfaces.action import Drive, GoToPlace, MoveHead, Turn
 from rainbow_interfaces.msg import (AgentStatus, BrainStatus, Place as PlaceMsg, TrackerStatus,
                                     Utterance)
@@ -345,6 +346,10 @@ class BrainNode(Node):
         self.reloc_stopped = False      # stop asked during a relocalization
         self.laser_offsets = {}         # scan frame: its pose (x, y, yaw) on base_frame
         self.reloc_found = None         # the pose the last search found (x, y, yaw)
+        # The last search's scan, for the next one to agree with: (ranges, angles, laser,
+        # odometry pose, monotonic s); forgotten on a pick-up and after relocalize_view_s
+        self.reloc_prev = None
+        self.reloc_view_s = param_('relocalize_view_s', 120.0).value
         # /brain/status every this many seconds (and on every change)
         status_period = self.declare_parameter('status_period', 1.0).value
         if not self.map_name:
@@ -747,6 +752,7 @@ class BrainNode(Node):
     def on_lifted(self, why):
         self.get_logger().info(f'picked up ({why}): stopping; the lidar goes to standby')
         self.lifted = True
+        self.reloc_prev = None          # an earlier look is from somewhere else now
         self.lifted_pub.publish(Bool(data=True))
         self.stop()
         self.say_playful(self.lift_phrases)
@@ -991,9 +997,11 @@ class BrainNode(Node):
         if pose is None:
             return {'ok': True, 'localized': False, 'certainty': word,
                     'description': "I don't know where I am: there is no map position yet."}
-        if word in ('lost', 'unknown'):
+        if word in ('lost', 'unknown', 'roughly'):
             # No "best guess" from the old pose: after a pick-up it is wherever it was picked
             # up ("I think I am in the bedroom" from the living room, 2026-12-10)
+            # "roughly" is not trusted either: often another room (the owner); after a
+            # relocalization AMCL could not confirm it answered "1.4 m from summer's room"
             return {'ok': True, 'localized': False, 'certainty': word,
                     'description': "I'm not sure where I am."}
         x, y, yaw = pose
@@ -1020,6 +1028,7 @@ class BrainNode(Node):
         a desk). Still unknown: the agent is told to ask whether it may turn."""
         found = None
         if self.certainty()[0] != 'sure' and self.can_relocalize() and not self.localizing:
+            self.say('Let me check.')
             self.reloc_found = None
             ok, _ = await self.relocalize('asked where I am', move=False)
             if ok:
@@ -2281,6 +2290,20 @@ class BrainNode(Node):
         result = await self.in_thread(
             self.matcher.search, r, a, laser, min_on_walls=self.reloc_min_on_walls,
             max_through=self.reloc_max_through, margin=self.reloc_margin)
+        odom, prev = self.odom_pose(), self.reloc_prev
+        if (prev is not None and odom is not None and result.candidates
+                and time.monotonic() - prev[4] < self.reloc_view_s):
+            # Two views must agree (where each candidate was then, by the odometry): a spot
+            # that fit only the second look by summer's room was taken, 2026-12-10
+            both = await self.in_thread(with_earlier_look, self.matcher, result.candidates,
+                                        prev[:3], compose(inverse(prev[3]), odom))
+            both.sort(key=lambda c: -(c.on_walls - 2.0 * c.through))
+            status, best = decide(both, self.reloc_min_on_walls - 0.05,
+                                  self.reloc_max_through + 0.05, self.reloc_margin)
+            self.get_logger().info(f'relocalization: with the earlier look: {status} '
+                                   f'(alone: {result.status})')
+            result = Result(status, best, both, result.seconds)
+        self.reloc_prev = None if odom is None else (r, a, laser, odom, time.monotonic())
         best = result.best
         self.get_logger().info(
             f'relocalization: {result.status} in {result.seconds:.1f} s' + (
@@ -2377,6 +2400,15 @@ class BrainNode(Node):
                 'stopped', 'cancelled', 'replaced by a new goal') else 'failed')
             self.reloc_status(state, how[0].upper() + how[1:] if how and how != 'found where I am'
                               else 'I know where I am' if found else state, move=move)
+
+    def odom_pose(self):
+        """(x, y, yaw) of the robot in the odometry frame, or None."""
+        try:
+            t = self.tf_buffer.lookup_transform(self.odom_frame, self.base_frame, Time())
+        except TransformException:
+            return None
+        tr = t.transform
+        return tr.translation.x, tr.translation.y, yaw_of(tr.rotation)
 
     def odom_yaw(self):
         """The robot's heading in the odometry frame (steady: the map frame jumps with each
@@ -2858,6 +2890,7 @@ class LinkHandler:
         """Turn in place to find where it is: only offered after where_am_i asked whether
         it may turn and the person said yes (agent side)."""
         node = self.node
+        node.say('Okay, let me look around.')
         found, how = await node.relocalize('asked by the agent: a person said it may turn',
                                            move=True)
         out = {'ok': found, 'message': how}

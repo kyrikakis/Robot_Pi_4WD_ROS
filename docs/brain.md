@@ -263,7 +263,7 @@ The head has `look` (see [Head](#head)).
 |---|---|
 | `navigate_to(place)` | Nav2 `NavigateToPose` to a named place; reports progress and the result |
 | `cancel()` / `stop()` | Cancel the goal / stop now |
-| `where_am_i()` | Pose in words: room, nearest place within ~1.5 m with no wall between ("1.2 m from the place called …": "near the living room" became "in" it from outside its door), heading, AMCL certainty; the agent is nudged to call it for every "where are you". Not sure: it searches with the lidar first, no motion; still unknown, it says so (no guess from the old pose: after a pick-up that was the previous room) and the agent asks whether it may turn: only after a yes is it offered `relocalize` (turning, ending facing where it started) |
+| `where_am_i()` | Pose in words: room, nearest place within ~1.5 m with no wall between ("1.2 m from the place called …": "near the living room" became "in" it from outside its door), heading, AMCL certainty; the agent is nudged to call it for every "where are you". Not sure ("roughly" counts as not sure): it says "Let me check." and searches with the lidar first, no motion; still unknown, it says so (no guess from the old pose: after a pick-up that was the previous room) and the agent asks whether it may turn: only after a yes is it offered `relocalize` (turning, ending facing where it started) |
 | `get_state()` | Pose, AMCL covariance, battery voltage, current goal, mode |
 | `list_places()` | Places with room, description and status |
 | `save_place(name, description, room, guess)` | Save the current pose (or the last Foxglove pick); `guess` saves it unconfirmed |
@@ -635,7 +635,11 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   only scans with >= 100 returns are used (the first ones after the lidar's standby
   have none).
 - Accepted: on walls >= 0.7, through walls <= 20 %, and no other passing pose (another
-  spot or heading) within 0.15. Otherwise "ambiguous" or "none". Measured 2026-12-10
+  spot or heading) within 0.15. With an earlier look (another heading, or the same spot
+  within 2 min, no pick-up since) each candidate is scored on both scans, where it would
+  have been then by the odometry, the worse score counting (0.65 / 25 %): a spot by
+  summer's room that fit only the second look (0.72, 18 %) was taken on 2026-12-10 while
+  both looks fit the corridor. Otherwise "ambiguous" or "none". Measured 2026-12-10
   on 10 scans (`test/data/relocalize_scans.json`, the tests): right poses 0.72-0.95 on
   walls and 3-20 % through, wrong ones 0.30-0.68 and 10-68 %; the living room, whose
   walls the sofa, bags and tree hide from the lidar 15 cm off the floor, passes
