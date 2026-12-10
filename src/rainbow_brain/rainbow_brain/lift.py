@@ -26,8 +26,9 @@ Fallback for a put-down too slow to show a descent: still for still_s. The
 resting attitude follows the robot while it rests, so a new surface becomes the
 new rest.
 
-The brain uses update_gated: only while the motors are off (since 2026-12-10; a full
-turn in place read "rose 30 cm", the estimate drifts while the robot moves).
+The brain uses update_gated: the full detector only while the motors are off (since
+2026-12-10; a full turn in place read "rose 30 cm", the estimate drifts while the robot
+moves); while they run, only a tilt over moving_tilt_deg held for moving_tilt_s.
 
 Inputs per sample: the BNO055's orientation quaternion (body -> world, x y z w),
 linear acceleration (body frame, m/s^2, without gravity), angular velocity
@@ -73,10 +74,14 @@ class LiftDetector:
     """Lifted / put down from BNO055 samples (see the module docstring)."""
 
     def __init__(self, rise_m=0.30, rise_moving_m=0.30, tilt_deg=30.0, still_s=1.0,
-                 land_quiet_s=0.25):
+                 land_quiet_s=0.25, moving_tilt_deg=25.0, moving_tilt_s=0.3):
         self.rise_m, self.rise_moving_m = rise_m, rise_moving_m
         self.tilt_deg, self.still_s = tilt_deg, still_s
         self.land_quiet_s = land_quiet_s
+        # While the motors run only a held tilt counts (a pick-up mid-trip went unnoticed,
+        # 2026-12-10); the rise estimate drifts while moving and stays off
+        self.moving_tilt_deg, self.moving_tilt_s = moving_tilt_deg, moving_tilt_s
+        self.tilted_since = None
         self.reset()
 
     def reset(self):
@@ -98,11 +103,33 @@ class LiftDetector:
         attitude is the new rest. Driving and turning in place are never pick-ups."""
         if motors_on and not self.lifted:
             self.armed = False
-            return None
+            return self._tilt_while_moving(t, q)
+        self.tilted_since = None
         if not getattr(self, 'armed', False):
-            self.reset()
+            if not self.lifted:         # lifted while moving: keep it, to see the landing
+                self.reset()
             self.armed = True
         return self.update(t, q, accel, gyro, False)
+
+    def _tilt_while_moving(self, t, q):
+        """Lifted while the motors run: tilted moving_tilt_deg from the last rest for
+        moving_tilt_s (driving on the floor tilted 9 deg at most, over a carpet edge)."""
+        if self.rest is None:
+            return None
+        tilt = angle_deg(gravity_in_body(q), self.rest)
+        if tilt <= self.moving_tilt_deg:
+            self.tilted_since = None
+            return None
+        if self.tilted_since is None:
+            self.tilted_since = t
+        if t - self.tilted_since < self.moving_tilt_s:
+            return None
+        self.tilted_since = None
+        self.lifted = True
+        self.lowest, self.landed_at = 0.0, None
+        self.speed = self.rise = 0.0
+        self.why = f'tilted {tilt:.0f} deg while moving'
+        return 'lifted'
 
     def update(self, t, q, accel, gyro, moving=False):
         """Feed one sample; returns 'lifted' or 'down' when the state changes, else None."""

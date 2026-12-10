@@ -198,3 +198,21 @@ def test_pick_up_at_rest_still_detected():
     assert 'lifted' in out
     # while lifted the motors cannot run, but a stale command does not hide the landing
     assert d.lifted
+
+
+def test_picked_up_while_driving_by_a_held_tilt():
+    d = LiftDetector(moving_tilt_deg=25.0, moving_tilt_s=0.3)
+    for i, (q, a, g) in enumerate(still(1.0)):           # at rest first: the rest attitude
+        d.update_gated(i / RATE, q, a, g, False)
+    t0 = 1.0
+    # Driving: jolts and a brief 35 deg spike (0.1 s) are not a pick-up, nor 15 deg held
+    drive = ([(tilted(5), (0.5, 0.0, 3.0), (0.0, 0.0, 1.0))] * 25
+             + [(tilted(35), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))] * 5
+             + [(tilted(15), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))] * 50)
+    out = [d.update_gated(t0 + i / RATE, q, a, g, True) for i, (q, a, g) in enumerate(drive)]
+    assert not any(out)
+    # Picked up mid-trip: 40 deg held
+    t1 = t0 + len(drive) / RATE
+    lift_ = [(tilted(40), (0.0, 0.0, 1.0), (0.3, 0.0, 0.0))] * 25
+    out = [d.update_gated(t1 + i / RATE, q, a, g, True) for i, (q, a, g) in enumerate(lift_)]
+    assert 'lifted' in out and 'while moving' in d.why

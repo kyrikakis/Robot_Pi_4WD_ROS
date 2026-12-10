@@ -555,7 +555,10 @@ when new work comes up, add it here.
   the old detector a false lift during the turn and the gated one none. Still to see
   with the owner: a hand pick-up and put-down at rest (the phrases, `/lifted`, AMCL's
   global localization, then relocalization at rest without motion), and no false
-  lifts over a day. Driving off a step is not caught (motors on). The brain's input
+  lifts over a day. While the motors run only a tilt over 25 deg held 0.3 s counts
+  (a pick-up mid-trip then stops the goal; 25 deg chosen without data: check the
+  recorded full turn's tilt, and no false stops on carpet edges). Driving off a step
+  is not caught. The brain's input
   thread (the IMU at 50 Hz, plus `/tf`, `/cmd_vel` and `/odom_raw`) cost ~9% of a
   core with it on (2026-11-26); moving the detector onto the ESP (board IMU) would
   save part of it.
