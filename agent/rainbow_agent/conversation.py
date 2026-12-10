@@ -35,7 +35,8 @@ import time
 
 from rainbow_agent.guards import (asked_to_play, check_remember_face, ground_args, MOVES,
                                   said_no, said_yes, wants_action, wants_music,
-                                  wants_other_first, wants_photo, wants_search, wants_weather)
+                                  wants_other_first, wants_photo, wants_search, wants_weather,
+                                  wants_where)
 from rainbow_agent.persona import last_here, system_prompt, when
 from rainbow_agent.skills import ON_REQUEST, tools_for
 from rainbow_agent.status import Status
@@ -50,6 +51,9 @@ SWITCH_NUDGE = (EVENT_PREFIX + 'They want you to meet the other person first: ca
                 'switch_face now; do not reply with text.')
 PHOTO_NUDGE = (EVENT_PREFIX + 'You have not taken a photo, so you cannot know what is there. '
                'Call capture_photo now; do not reply with text.')
+WHERE_NUDGE = (EVENT_PREFIX + 'You have not checked where you are now (you may have moved, '
+               'and a photo can show another room through a door). Call where_am_i now; '
+               'do not reply with text.')
 MAX_SENTENCES = 3
 MAX_WORDS = 40
 TRANSLATE = ('Translate what the person said from Greek into English. Write only the '
@@ -516,6 +520,7 @@ class Conversation:
         moved = False
         called = set()          # skills called in this turn
         photo_nudged = False
+        where_nudged = False
         self.allowed = self.on_request(said) if said else set()
         while True:
             message = await self._complete(tools=calls < self.cfg.max_tool_calls)
@@ -546,6 +551,16 @@ class Conversation:
                 retry = await self._complete(extra=[
                     {'role': 'assistant', 'content': message.content or ''},
                     {'role': 'user', 'content': PHOTO_NUDGE}])
+                if retry.tool_calls:
+                    message, tool_calls = retry, retry.tool_calls
+            if not tool_calls and said and wants_where(said) and 'where_am_i' not in called \
+                    and not where_nudged and calls < self.cfg.max_tool_calls:
+                # "Where are you?" answered from memory or a photo said "the living room" when
+                # it had driven elsewhere, or saw the room through its door (2026-12-10)
+                where_nudged = True
+                retry = await self._complete(extra=[
+                    {'role': 'assistant', 'content': message.content or ''},
+                    {'role': 'user', 'content': WHERE_NUDGE}])
                 if retry.tool_calls:
                     message, tool_calls = retry, retry.tool_calls
             entry = {'role': 'assistant', 'content': message.content or ''}

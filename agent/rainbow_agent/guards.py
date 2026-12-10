@@ -91,6 +91,17 @@ def wants_other_first(text):
     return bool(_OTHER_FIRST.search(text or ''))
 
 
+_WHERE = re.compile(r"""
+    \bwhere\s+(are|r)\s+(you|we)\b | \bwhere\s+(you|we)\s+are\b | \bwhich\s+room\b
+  | \bwhat\s+room\b | \bwhere\s+is\s+rainbow\b
+""", re.IGNORECASE | re.VERBOSE)
+
+
+def wants_where(text):
+    """The person asked where the robot is: only where_am_i knows (it may have moved)."""
+    return bool(_WHERE.search(text or ''))
+
+
 def wants_photo(text):
     """The person asked what the robot sees: answering needs a photo."""
     return bool(_PHOTO.search(text or ''))

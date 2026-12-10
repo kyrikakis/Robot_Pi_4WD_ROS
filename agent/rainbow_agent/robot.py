@@ -172,7 +172,7 @@ class SimRobot:
         if d > 1.5:
             sentence = "I'm not near any place I know."
         else:
-            sentence = f"I'm in the {p['room']}, near the {name}."
+            sentence = f"I'm in the {p['room']}, 0.3 m from the place called {name}."
         return {'ok': True, 'description': sentence, 'certainty': self.certainty,
                 'x': round(self.x, 2), 'y': round(self.y, 2)}
 

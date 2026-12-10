@@ -989,7 +989,11 @@ class BrainNode(Node):
                     'description': "I don't know where I am: there is no map position yet."}
         x, y, yaw = pose
         with self.places_lock:
-            sentence, near, ahead = self.places.describe(x, y, yaw, self.near_distance, word)
+            matcher = self.matcher     # a place behind a wall is not near (the map's walls)
+            visible = (None if matcher is None else
+                       (lambda px, py: matcher.clear_line(x, y, px, py)))
+            sentence, near, ahead = self.places.describe(x, y, yaw, self.near_distance, word,
+                                                         visible)
         # Only 'sure' counts as localized: 'roughly' can be a metre off
         out = {'ok': True, 'localized': word == 'sure', 'certainty': word,
                'description': sentence,
@@ -2331,15 +2335,37 @@ class BrainNode(Node):
         self.state_changed()
         found, how = False, ''
         try:
-            found, how = await self._relocalize(move)
+            if move and self.certainty()[0] == 'sure':
+                found, how = await self._check_when_sure()
+            else:
+                found, how = await self._relocalize(move)
             return found, how
         finally:
             self.localizing = False
             self.state_changed()
             state = ('done' if found else 'stopped' if how in (
                 'stopped', 'cancelled', 'replaced by a new goal') else 'failed')
-            self.reloc_status(state, 'I know where I am' if found and move else
-                              how[0].upper() + how[1:] if how else state, move=move)
+            self.reloc_status(state, how[0].upper() + how[1:] if how and how != 'found where I am'
+                              else 'I know where I am' if found else state, move=move)
+
+    async def _check_when_sure(self):
+        """Asked to relocalize while sure (the phone's button): look, but never turn (the
+        owner, 2026-12-10). The lidar fitting clearly elsewhere sends that pose."""
+        self.reloc_status('active', 'Checking where I am with my lidar', move=False)
+        scan = await self.take_scan()
+        if scan is None:
+            return True, 'I already know where I am'
+        result = await self.search_pose(scan)
+        here = self.pose()
+        if result.status != 'found' or here is None or self.reloc_stopped:
+            return True, 'I already know where I am'
+        x, y, yaw = result.best.pose
+        if math.hypot(here[0] - x, here[1] - y) < 0.4 and abs(angle_diff(here[2], yaw)) < 0.35:
+            return True, 'I already know where I am, and my lidar agrees'
+        await self.send_pose_estimate(x, y, yaw, self.reloc_pose_std, self.reloc_yaw_std)
+        self.emit({'kind': 'relocalized', 'confirmed': False})
+        return True, (f'my lidar fits x {x:.1f} y {y:.1f} better: sent that position '
+                      '(it settles when I move)')
 
     async def _relocalize(self, move):
         """The search, pose and confirmation of relocalize; (found, message)."""

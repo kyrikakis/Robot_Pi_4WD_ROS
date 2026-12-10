@@ -159,39 +159,43 @@ class PlaceStore:
     def sorted_places(self):
         return sorted(self.places.values(), key=lambda p: p.name)
 
-    def nearest(self, x, y, max_distance):
-        """Return (place, distance) of the nearest place within max_distance, or (None, inf)."""
+    def nearest(self, x, y, max_distance, visible=None):
+        """Return (place, distance) of the nearest place within max_distance, or (None, inf).
+        visible(px, py): False for a place behind a wall (it is not near, whatever the
+        distance)."""
         best, best_d = None, math.inf
         for p in self.places.values():
             d = math.hypot(p.x - x, p.y - y)
-            if d < best_d and d <= max_distance:
+            if d < best_d and d <= max_distance and (visible is None or visible(p.x, p.y)):
                 best, best_d = p, d
         return best, best_d
 
-    def facing(self, x, y, yaw, max_angle=math.radians(30), min_distance=0.5):
+    def facing(self, x, y, yaw, max_angle=math.radians(30), min_distance=0.5, visible=None):
         """Return the nearest place roughly ahead (within max_angle of the heading), or None."""
         best, best_d = None, math.inf
         for p in self.places.values():
             d = math.hypot(p.x - x, p.y - y)
-            if d < min_distance:
+            if d < min_distance or (visible is not None and not visible(p.x, p.y)):
                 continue
             bearing = math.atan2(p.y - y, p.x - x)
             if abs(angle_diff(bearing, yaw)) <= max_angle and d < best_d:
                 best, best_d = p, d
         return best
 
-    def describe(self, x, y, yaw, near_distance, certainty='sure'):
+    def describe(self, x, y, yaw, near_distance, certainty='sure', visible=None):
         """Describe where (x, y, yaw) is in a sentence. Returns (sentence, near, facing)."""
-        near, d = self.nearest(x, y, near_distance)
-        ahead = self.facing(x, y, yaw)
+        near, d = self.nearest(x, y, near_distance, visible)
+        ahead = self.facing(x, y, yaw, visible=visible)
         if ahead is not None and near is not None and ahead.name == near.name:
             ahead = None
         parts = []
         if near is not None:
             where = f'in the {near.room}, ' if near.room else ''
             place = near.name if near.confirmed else f'what I think is the {near.name}'
-            parts.append(f"I'm {where}near the {place}" if near.confirmed
-                         else f"I'm {where}near {place}")
+            # "near the living room" became "in the living room" from the corridor outside
+            # its door (2026-12-10): say how far, and that it is a place, not a room
+            parts.append(f"I'm {where}{d:.1f} m from the place called {place}" if near.confirmed
+                         else f"I'm {where}{d:.1f} m from {place}")
         else:
             parts.append("I'm not near any place I know")
         if ahead is not None:

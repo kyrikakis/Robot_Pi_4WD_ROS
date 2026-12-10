@@ -47,7 +47,9 @@ TOOLS = [
           'sleep, rest or "good night"; not for "stop" or "be quiet".'),
     _tool('where_am_i',
           'Where the robot is, in words: room, nearest known place, what it faces, and '
-          'how sure it is.'),
+          'how sure it is. Call it every time you are asked where you are (you may have '
+          'moved). "1.2 m from the place called living room" means near it, not in it; a '
+          'photo shows what is in view, which can be another room through a door.'),
     _tool('get_state',
           "The robot's state: what it is doing, battery voltage, whether it knows where "
           'it is.'),

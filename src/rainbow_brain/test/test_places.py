@@ -79,9 +79,9 @@ def test_describe(store):
     store.save('kitchen', 2.0, 0.0, 0.0, 'kitchen')
     store.save('sofa', 0.0, 3.0, 0.0, 'living room', source='robot')
     sentence, near, ahead = store.describe(1.5, 0.0, -math.pi / 2, 1.5)
-    assert sentence == "I'm in the kitchen, near the kitchen."
+    assert sentence == "I'm in the kitchen, 0.5 m from the place called kitchen."
     sentence, _, _ = store.describe(0.0, 2.5, math.atan2(-2.5, 2.0), 1.5, 'roughly')
-    assert sentence == ("I think I'm in the living room, near what I think is the sofa, "
+    assert sentence == ("I think I'm in the living room, 0.5 m from what I think is the sofa, "
                         'facing the kitchen.')
     sentence, _, _ = store.describe(9, 9, 0, 1.5, 'lost')
     assert sentence.startswith("I'm not sure where I am yet. My best guess: I'm not near")
@@ -105,3 +105,11 @@ def test_command_phrases_and_parsing():
     assert parse('look around', places) == {'action': 'localize'}
     assert 'find yourself' in p
     assert parse('', places) is None
+
+
+def test_a_place_behind_a_wall_is_not_near(store):
+    store.save('summer', 1.0, 0.0, 0.0)
+    store.save('living room', 0.0, 1.0, 0.0)
+    wall = (lambda px, py: px != 0.0)       # the living room is behind a wall
+    sentence, near, _ = store.describe(0.0, 0.0, 0.0, 1.5, visible=wall)
+    assert near.name == 'summer' and 'living room' not in sentence

@@ -127,6 +127,13 @@ class MapMatcher:
         hit = before_end & inside & self.walls[rows, cols]
         return float((hit.sum(1) * step >= depth).mean()) if len(r) else 1.0
 
+    def clear_line(self, x0, y0, x1, y1, step=0.02):
+        """True if no real wall lies on the straight line between two map points."""
+        n = max(2, int(math.hypot(x1 - x0, y1 - y0) / step) + 1)
+        xs, ys = np.linspace(x0, x1, n), np.linspace(y0, y1, n)
+        rows, cols, inside = self.cells(xs, ys)
+        return not bool((inside & self.walls[rows, cols]).any())
+
     def check(self, r, a, pose, laser=(0.0, 0.0, 0.0), span=0.0, aspan=0.0):
         """Candidate for one pose, or the best within span (m) and aspan (rad) of it."""
         if span > 0.0 or aspan > 0.0:

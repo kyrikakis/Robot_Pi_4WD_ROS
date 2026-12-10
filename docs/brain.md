@@ -263,7 +263,7 @@ The head has `look` (see [Head](#head)).
 |---|---|
 | `navigate_to(place)` | Nav2 `NavigateToPose` to a named place; reports progress and the result |
 | `cancel()` / `stop()` | Cancel the goal / stop now |
-| `where_am_i()` | Pose in words: room, nearest place within ~1.5 m, heading, AMCL certainty |
+| `where_am_i()` | Pose in words: room, nearest place within ~1.5 m with no wall between ("1.2 m from the place called …": "near the living room" became "in" it from outside its door), heading, AMCL certainty; the agent is nudged to call it for every "where are you" |
 | `get_state()` | Pose, AMCL covariance, battery voltage, current goal, mode |
 | `list_places()` | Places with room, description and status |
 | `save_place(name, description, room, guess)` | Save the current pose (or the last Foxglove pick); `guess` saves it unconfirmed |
@@ -655,7 +655,8 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   close but not yet sure after it: up to 3 turns there and back (sides alternating),
   and a new look sends no new pose where AMCL already agrees (each new pose reset AMCL
   to 0.3 m: on 2026-12-10 sure, rough, sure again). AMCL sure, the scan at its pose
-  needs only 0.6 on walls and 25 % through walls (a right pose in the passage scored
+  needs only 0.6 on walls and 25 % through walls (asked while already sure, the button
+  only looks, never turns: a clearly better fit is sent, else "I already know") (a right pose in the passage scored
   0.70 and failed the search's 0.7, and the global localization that followed threw it
   away; global localization now only when nothing fit and AMCL is lost too).
   Each step is on `/relocalize/status`, shown in a banner on the phone page (with Stop).

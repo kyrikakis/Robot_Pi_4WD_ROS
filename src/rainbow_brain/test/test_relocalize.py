@@ -73,3 +73,9 @@ def test_decide():
 def test_too_few_points(matcher):
     result = matcher.search(*scan_points([1.0] * 10, 0.0, 0.1))
     assert result.status == 'none'
+
+
+def test_clear_line(matcher):
+    # the passage below the bedroom: along it is clear; across the map's outer wall is not
+    assert matcher.clear_line(1.70, 1.32, 1.72, 1.00)
+    assert not matcher.clear_line(1.70, 1.32, -2.0, 1.32)

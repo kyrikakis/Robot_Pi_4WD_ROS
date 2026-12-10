@@ -410,6 +410,25 @@ def test_wants_photo():
     assert not wants_photo('Where are you?')
 
 
+def test_wants_where():
+    from rainbow_agent.guards import wants_where
+    for text in ('Where are you now?', 'Which room are you in?', 'Do you know where you are?',
+                 'Where are we?'):
+        assert wants_where(text), text
+    assert not wants_where('Where is the kitchen?')
+    assert not wants_where('What do you see?')
+
+
+def test_where_question_answered_from_a_photo_checks_where_am_i():
+    conv, llm, robot = make(message(calls=[tool_call('capture_photo')]),
+                            message('I am in the living room.'),
+                            message(calls=[tool_call('where_am_i')]),
+                            message("I'm near summer's room."))
+    assert run(conv.user_says('Where are you now?')) == "I'm near summer's room."
+    assert [c[0] for c in robot.calls] == ['capture_photo', 'where_am_i']
+    assert 'where_am_i' in llm.requests[2]['messages'][-1]['content']
+
+
 def test_questions_about_itself_want_a_tool():
     assert wants_action('Which places do you know?')
     assert wants_action('Where are you right now?')
