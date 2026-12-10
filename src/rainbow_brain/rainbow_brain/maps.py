@@ -29,9 +29,10 @@ OCCUPIED, FREE = 65, 25
 
 
 def clean_name(text):
-    """A map name from what a person typed ("Upstairs Flat" -> "upstairs_flat").
+    """Return a map name from what a person typed ("Upstairs Flat" -> "upstairs_flat").
 
-    Raises ValueError with a reason fit for the page."""
+    Raises ValueError with a reason fit for the page.
+    """
     name = re.sub(r'\s+', '_', str(text).strip().lower())
     if not NAME_RE.match(name):
         raise ValueError('a map name is 1-40 letters, digits, "-" or "_" '
@@ -72,9 +73,10 @@ def pgm_size(path):
 
 
 def grid_to_pgm(data, width, height):
-    """PGM bytes (P5, map_saver's trinary values) of an OccupancyGrid's data.
+    """Return PGM bytes (P5, map_saver's trinary values) of an OccupancyGrid's data.
 
-    The grid's first row is at the origin (bottom); the image's first row is its top."""
+    The grid's first row is at the origin (bottom); the image's first row is its top.
+    """
     grid = np.asarray(data, dtype=np.int8).reshape(height, width)[::-1]
     img = np.full(grid.shape, 205, dtype=np.uint8)
     img[(grid >= 0) & (grid <= FREE)] = 254
@@ -133,7 +135,7 @@ class MapStore:
     # The active map
 
     def active(self):
-        """The map localization uses: maps/active, else default, else the first."""
+        """Return the map localization uses: maps/active, else default, else the first."""
         try:
             with open(os.path.join(self.root, 'active')) as f:
                 name = f.read().strip()
@@ -177,7 +179,7 @@ class MapStore:
             out['places'] = 0
         return out
 
-    def list(self):
+    def catalog(self):
         active = self.active()
         return [dict(self.info(n), active=n == active) for n in self.names()]
 
@@ -310,10 +312,11 @@ class MapStore:
 
 
 def active_map(data_dir, seed_dir, default):
-    """(name, yaml path) of the map to localize on, seeding an empty volume first.
+    """Return (name, yaml path) of the map to localize on, seeding an empty volume first.
 
     For the launch files; falls back to the seed's copy of default if the volume
-    cannot be written."""
+    cannot be written.
+    """
     store = MapStore(data_dir, seed_dir, default)
     try:
         store.seed()

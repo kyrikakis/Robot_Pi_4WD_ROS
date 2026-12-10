@@ -55,7 +55,7 @@ def test_seed_once_and_active(store, tmp_path):
     assert store.active() == 'home_live'
     assert store.can_continue('home_live')
     assert store.seed() == []                 # not again on a volume with maps
-    info = store.list()[0]
+    info = store.catalog()[0]
     assert info['active'] and info['width_m'] == 0.1 and info['height_m'] == 0.1
     assert info['places'] == 0 and not info['backup']
 

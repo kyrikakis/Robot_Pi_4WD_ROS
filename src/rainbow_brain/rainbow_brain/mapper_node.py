@@ -51,6 +51,7 @@ import os
 import subprocess
 import threading
 import time
+import uuid
 
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import NavigateToPose
@@ -72,7 +73,6 @@ from slam_toolbox.srv import SerializePoseGraph
 from std_msgs.msg import Bool, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from unique_identifier_msgs.msg import UUID
-import uuid
 import yaml
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -183,7 +183,7 @@ class Mapper(Node):
     def publish_state(self):
         with self.lock:
             try:
-                maps = self.store.list()
+                maps = self.store.catalog()
             except OSError as e:
                 maps = []
                 self.get_logger().warning(f'cannot list maps: {e}')

@@ -753,7 +753,7 @@ class Server:
         return http.HTTPStatus.OK, headers, body
 
     async def map_thumb(self, file):
-        """A saved map's picture (PNG, THUMB_PX at most), cropped to what was mapped."""
+        """Serve a saved map's picture (PNG, THUMB_PX at most), cropped to what was mapped."""
         name = file[:-4] if file.endswith('.png') else ''
         pgm = os.path.join(self.node.data_dir, 'maps', name + '.pgm')
         if not MAP_NAME.match(name) or not os.path.isfile(pgm) or cv2 is None:

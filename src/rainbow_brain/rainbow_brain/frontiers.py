@@ -36,7 +36,8 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
     (0, 0)'s corner, robot: (x, y). goals: [{'x', 'y', 'yaw', 'size_m', 'distance'}],
     nearest first. summary: {'frontiers': kept frontiers, 'blocked': of them, those
     with no goal (behind narrow gaps, no room to turn, or tried), 'why': '' or why
-    there can be none at all}."""
+    there can be none at all}.
+    """
     res = float(resolution)
     grid = np.asarray(data, dtype=np.int8).reshape(height, width)
     unknown = grid < 0
@@ -116,7 +117,7 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
 
 
 def frontier_near(data, width, height, resolution, origin, point, radius_m, min_frontier_m=0.25):
-    """Whether a frontier (min_frontier_m long) is still within radius_m of point (x, y)."""
+    """Tell whether a frontier (min_frontier_m long) is still within radius_m of (x, y)."""
     res = float(resolution)
     grid = np.asarray(data, dtype=np.int8).reshape(height, width)
     r = int(math.ceil(radius_m / res)) + 1
