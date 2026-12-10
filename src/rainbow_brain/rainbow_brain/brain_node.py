@@ -168,6 +168,7 @@ from rainbow_brain.goal_client import GoalClient
 from rainbow_brain.greeting import Attention
 from rainbow_brain.keyframes import KeyframeStore, measure
 from rainbow_brain.lift import LIFT_PHRASES, LiftDetector, pick_phrase, PUT_DOWN_PHRASES
+from rainbow_brain.nav_errors import describe as describe_nav2_error
 from rainbow_brain.link import LinkServer, load_token
 from rainbow_brain.people import People
 from rainbow_brain.places import PlaceStore
@@ -1067,7 +1068,7 @@ class BrainNode(Node):
         if response.status == GoalStatus.STATUS_CANCELED:
             return False, 'cancelled'
         result = response.result
-        return False, result.error_msg or f'navigation error {result.error_code}'
+        return False, describe_nav2_error(result.error_code, result.error_msg)
 
     def find_place(self, name):
         with self.places_lock:
