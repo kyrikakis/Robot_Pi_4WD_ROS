@@ -191,6 +191,7 @@ from rainbow_brain.places import PlaceStore
 from rainbow_brain.relocalize import (angle_diff, compose, decide, inverse, is_strong,
                                       local_candidates, MapMatcher, Result, scan_points,
                                       with_views)
+from rainbow_brain.tap import Tap
 from rainbow_interfaces.action import Drive, GoToPlace, MoveHead, Turn
 from rainbow_interfaces.msg import (AgentStatus, BrainStatus, Place as PlaceMsg, TrackerStatus,
                                     Utterance)
@@ -597,7 +598,13 @@ class BrainNode(Node):
         self.kf_lock = threading.Lock()
         self.kf_want = False            # the next camera frame is wanted
         self.kf_frame = None            # a wanted frame (serialized), kept at the next tick
-        self.kf_sub = None
+        # The camera only while a photo or a keyframe is wanted, raw (720p JPEGs at 15 Hz:
+        # only the frame kept is deserialized), on a node of its own (rainbow_brain.tap)
+        self.photo_lock = threading.Lock()
+        self.photo_wanted = 0
+        self.photo_raw = None
+        self.camera_tap = Tap('brain_camera', CompressedImage, self.photo_topic,
+                              qos_profile_sensor_data, self.on_camera_raw)
         self.kf_wanted_at = -1e9
         self.kf_new = 0                 # photos kept since start
         if self.keyframes is not None:
@@ -1846,24 +1853,25 @@ class BrainNode(Node):
         """
         if await self.wait_awake('photo'):
             timeout += 5.0
-        future = Future()
-
-        def on_image(msg):
-            if not future.done() and not self.head_moving:
-                future.set_result(msg)
-
-        sub = self.create_subscription(CompressedImage, self.photo_topic, on_image,
-                                       qos_profile_sensor_data, callback_group=self.group)
-        timer = self.create_timer(timeout, lambda: future.done() or future.set_result(None),
-                                  callback_group=self.group)
+        with self.photo_lock:
+            self.photo_wanted += 1
+            self.photo_raw = None
+        self.camera_tap.want('photo', True)
         try:
-            msg = await future
-        finally:
-            self.destroy_subscription(sub)
-            self.destroy_timer(timer)
-        if msg is None:
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                with self.photo_lock:
+                    raw, self.photo_raw = self.photo_raw, None
+                if raw is not None:
+                    msg = deserialize_message(raw, CompressedImage)
+                    return self.shrink(bytes(msg.data))
+                await self.sleep(0.1)
             return None
-        return self.shrink(bytes(msg.data))
+        finally:
+            with self.photo_lock:
+                self.photo_wanted -= 1
+                if not self.photo_wanted:
+                    self.camera_tap.want('photo', False)
 
     # Photos on the move for relocalization
 
@@ -1950,21 +1958,21 @@ class BrainNode(Node):
                                    throttle_duration_sec=30.0)
         if want:
             self.kf_wanted_at = now
-            if self.kf_sub is None:
-                # Raw: only the frame kept is deserialized (720p JPEGs at 15 Hz)
-                self.kf_sub = self.create_subscription(
-                    CompressedImage, self.photo_topic, self.on_keyframe_image,
-                    qos_profile_sensor_data, callback_group=self.group, raw=True)
-        elif self.kf_sub is not None and now - self.kf_wanted_at > self.kf_hold:
-            self.destroy_subscription(self.kf_sub)
-            self.kf_sub = None
+            self.camera_tap.want('keyframes', True)
+        elif now - self.kf_wanted_at > self.kf_hold:
+            self.camera_tap.want('keyframes', False)
         self.kf_want = want
 
-    def on_keyframe_image(self, raw):
+    def on_camera_raw(self, raw):
+        """A camera frame (serialized), on the camera tap's thread."""
         if self.kf_want:
             self.kf_want = False
             with self.kf_lock:
                 self.kf_frame = raw
+        # a photo: not while the head moves or settles (blurred, or not where it points)
+        if self.photo_wanted and not self.head_moving:
+            with self.photo_lock:
+                self.photo_raw = raw
 
     def keep_keyframe(self, raw):
         """Keep a camera frame with the camera's pose when it was taken, if all is still well."""
@@ -3191,5 +3199,6 @@ def main(args=None):
         pass
     finally:
         node.inputs.destroy_node()
+        node.camera_tap.destroy()
         node.destroy_node()
         rclpy.try_shutdown()
