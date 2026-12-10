@@ -61,6 +61,9 @@ Relocalization (the brain's /relocalize/status, every page), "relocalize":
       page turns it off or closes
   {"t": "head", "x": -1..1 (right), "y": -1..1 (up)}   on /head/jog
   {"t": "call", "id": n, "op": "...", "args": {...}}    answered with a "result"
+  call map {command, name, new_name}   the mapper's /maps/command (mapping on demand,
+      the saved maps, auto map: the Map tab); its state comes as {"t": "maps", ...}
+      (/maps/state, every page). GET /mapthumb/<name>.png: a saved map's picture
 Sleep (power_manager, rainbow_drivers): every command (drive, head, call, the
 camera switched on) and, while a page shows the camera, its pings (every 2 s)
 go to /power/interaction (at most once every 5 s per source): they keep the
@@ -89,6 +92,7 @@ import json
 import math
 import mimetypes
 import os
+import re
 import signal
 import socket
 import ssl
@@ -104,7 +108,7 @@ from nav_msgs.msg import OccupancyGrid, Odometry, Path
 import numpy as np
 from rainbow_interfaces.action import GoToPlace
 from rainbow_interfaces.msg import BrainStatus, TrackerStatus, Utterance
-from rainbow_interfaces.srv import (DeletePlace, ListPlaces, SavePlace, Say,
+from rainbow_interfaces.srv import (DeletePlace, ListPlaces, MapCommand, SavePlace, Say,
                                     SetExpression, SetHeadPose, Track)
 from rainbow_web import grids, system, tls
 from rcl_interfaces.msg import Log, Parameter, ParameterType, ParameterValue
@@ -147,6 +151,8 @@ AUDIO_TAG = b'AU'      # binary messages starting with it are audio (JPEG: FF D8
 H264_QUALITIES = {'h264': (0, 23, '1500k'), 'h264_high': (-1, 23, '4M')}
 VIDEO_QUEUE = 15        # access units (1 s) a page may fall behind before skipping
 LOG_NAMES = {10: 'debug', 20: 'info', 30: 'warn', 40: 'error', 50: 'fatal'}
+MAP_NAME = re.compile(r'^[a-z0-9][a-z0-9_-]{0,39}$')   # rainbow_brain.maps
+THUMB_PX = 360          # a saved map's picture on the Map tab, longest side
 
 
 class Client:
@@ -219,6 +225,7 @@ class WebNode(Node):
         self.speed_sent = 0.0
         self.map_frame = 'map'
         self.base_frame = 'base_footprint'
+        self.map_sent = 0.0       # SLAM publishes its growing map every second
 
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel_stamped', 10)
         self.kinematics_pub = self.create_publisher(UInt8, '/esp/kinematics_request', 10)
@@ -250,6 +257,7 @@ class WebNode(Node):
             'places': self.create_client(ListPlaces, '/places/list'),
             'place_save': self.create_client(SavePlace, '/places/save'),
             'place_delete': self.create_client(DeletePlace, '/places/delete'),
+            'map': self.create_client(MapCommand, '/maps/command'),
             'ctrl_get': self.create_client(GetParameters, '/controller_server/get_parameters'),
             'ctrl_set': self.create_client(SetParameters, '/controller_server/set_parameters'),
             'smooth_get': self.create_client(GetParameters,
@@ -328,6 +336,7 @@ class WebNode(Node):
                 sub(Bool, '/sensors/active', partial(self.on_flag, 'sensors'), LATCHED),
                 sub(MarkerArray, '/places/markers', self.on_markers, LATCHED),
                 sub(String, '/relocalize/status', self.on_relocalize, LATCHED),
+                sub(String, '/maps/state', self.on_maps, LATCHED),
                 sub(String, '/brain/trip', self.on_trip, 10),
                 sub(Log, '/agent/log', partial(self.on_log, 'agent'), 50),
                 sub(Log, '/rosout', partial(self.on_log, 'ros'), 50),
@@ -486,6 +495,12 @@ class WebNode(Node):
             self.push(self.server.on_frame, grids.jpeg_from_cdr(raw))
 
     def on_map(self, msg):
+        # at most every 2 s (SLAM: every second, each a new PNG); map_server's one map
+        # always comes through
+        now = time.monotonic()
+        if now - self.map_sent < 2.0:
+            return
+        self.map_sent = now
         info = msg.info
         o = info.origin
         png = grids.encode_png(grids.map_rgba(msg.data, info.width, info.height))
@@ -545,6 +560,14 @@ class WebNode(Node):
             return
         if isinstance(data, dict):
             self.broadcast({**data, 't': 'relocalize'})
+
+    def on_maps(self, msg):
+        try:
+            data = json.loads(msg.data)
+        except ValueError:
+            return
+        if isinstance(data, dict):
+            self.broadcast({**data, 't': 'maps'})
 
     def on_goal_status(self, msg):
         if not msg.status_list:
@@ -679,6 +702,7 @@ class Server:
         self.logs = []
         self.last = {}           # latest status-like messages, for new pages
         self.map_msg = None
+        self.thumbs = {}            # map name -> (pgm mtime, PNG)
         self.places_msg = None
         self.frame = None
         self.frame_low = None
@@ -710,6 +734,8 @@ class Server:
                                                 ('Cache-Control', 'no-store'),
                                                 ('Content-Length', '0'),
                                                 ('Connection', 'close')], b''
+        if path.startswith('/mapthumb/'):
+            return await self.map_thumb(path.split('?')[0][len('/mapthumb/'):])
         name = path.split('?')[0].lstrip('/') or 'index.html'
         # normpath, not realpath: with colcon's --symlink-install the files are
         # symlinks into build/
@@ -725,6 +751,24 @@ class Server:
         headers = [('Content-Type', kind), ('Content-Length', str(len(body))),
                    ('Cache-Control', 'no-cache'), ('Connection', 'close')]
         return http.HTTPStatus.OK, headers, body
+
+    async def map_thumb(self, file):
+        """A saved map's picture (PNG, THUMB_PX at most), cropped to what was mapped."""
+        name = file[:-4] if file.endswith('.png') else ''
+        pgm = os.path.join(self.node.data_dir, 'maps', name + '.pgm')
+        if not MAP_NAME.match(name) or not os.path.isfile(pgm) or cv2 is None:
+            return http.HTTPStatus.NOT_FOUND, [('Content-Type', 'text/plain')], b'not found\n'
+        mtime = os.path.getmtime(pgm)
+        cached = self.thumbs.get(name)
+        if cached is None or cached[0] != mtime:
+            body = await self.loop.run_in_executor(None, map_thumb_png, pgm, THUMB_PX)
+            if body is None:
+                return http.HTTPStatus.NOT_FOUND, [('Content-Type', 'text/plain')], b'bad map\n'
+            cached = self.thumbs[name] = (mtime, body)
+        return http.HTTPStatus.OK, [('Content-Type', 'image/png'),
+                                    ('Content-Length', str(len(cached[1]))),
+                                    ('Cache-Control', 'no-cache'), ('Connection', 'close')], \
+            cached[1]
 
     async def run(self):
         # 1 MiB: a "talk" recording (up to 15 s of 16 kHz PCM, base64) fits
@@ -967,7 +1011,7 @@ class Server:
 
     def broadcast(self, message, group=None):
         kind = message.get('t')
-        if kind in ('status', 'tracker', 'speeds', 'map_view') or (kind == 'flag'):
+        if kind in ('status', 'tracker', 'speeds', 'map_view', 'maps') or (kind == 'flag'):
             key = kind if kind != 'flag' else 'flag:' + message['name']
             self.last[key] = message
         elif kind == 'relocalize':    # a page opened meanwhile sees it; ends are not replayed
@@ -1330,6 +1374,11 @@ class Server:
             return True, 'map view saved'
         if op == 'nav_speed':
             return await self.set_nav_speed(args.get('value', node.nav_speed_max))
+        if op == 'map':
+            res = await self.ros_call('map', MapCommand.Request(
+                command=str(args.get('command', '')), name=str(args.get('name', '')),
+                new_name=str(args.get('new_name', ''))), 30.0)
+            return res.success, res.message
         if op == 'places':
             ok = await self._refresh_places()
             return ok, '' if ok else 'the brain is not answering'
@@ -1375,6 +1424,28 @@ def shrink(jpeg, width):
         img = cv2.resize(img, (width, int(round(h * width / w))), interpolation=cv2.INTER_AREA)
     ok, out = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 70])
     return out.tobytes() if ok else jpeg
+
+
+def map_thumb_png(path, size):
+    """PNG of a map_server image: the mapped part, at most size px, in the page's colours."""
+    img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        return None
+    rows, cols = np.nonzero(img != 205)
+    if len(rows):
+        pad = 4
+        img = img[max(rows.min() - pad, 0):rows.max() + pad + 1,
+                  max(cols.min() - pad, 0):cols.max() + pad + 1]
+    out = np.zeros(img.shape + (4,), dtype=np.uint8)   # BGRA, unknown: clear
+    out[img > 230] = (232, 232, 232, 255)               # free, as grids.map_rgba
+    out[img < 100] = (24, 24, 24, 255)                  # walls
+    h, w = img.shape
+    scale = min(1.0, size / max(h, w))
+    if scale < 1.0:
+        out = cv2.resize(out, (max(1, int(w * scale)), max(1, int(h * scale))),
+                         interpolation=cv2.INTER_AREA)
+    ok, png = cv2.imencode('.png', out)
+    return png.tobytes() if ok else None
 
 
 def main():

@@ -106,13 +106,36 @@
   <nav class="tabs">
     <button data-tab="robot" class="on">Robot</button>
     <button data-tab="system">System</button>
-    <button data-tab="places">Places</button>
-    <button data-tab="status">Status</button>
+    <button data-tab="maps">Map</button>
     <button data-tab="log">Log</button>
     <button id="drawer-close" class="close" aria-label="Close">✕</button>
   </nav>
-  <section id="tab-places" class="tab">
-    <div id="places-map" class="muted"></div>
+  <section id="tab-maps" class="tab">
+    <h3>Mapping</h3>
+    <div id="mapping-idle">
+      <div class="buttons">
+        <button id="map-new">New map</button>
+        <button id="map-continue">Continue this map</button>
+      </div>
+      <p class="muted">New map: SLAM starts from nothing; drive around (or press Auto map), then save it with a name. Continue: SLAM goes on from the map in use (I must be sure where I am on it); save it under the same name to update it, or a new name to keep both. Localization is off while mapping.</p>
+    </div>
+    <div id="mapping-on" class="hidden">
+      <div id="mapping-what" class="mapping-what"></div>
+      <div class="row">
+        <button id="explore-btn">Auto map</button>
+        <span id="explore-text" class="muted"></span>
+      </div>
+      <form id="map-save" class="row">
+        <input id="map-name" placeholder="Name for the map" autocomplete="off" autocapitalize="none" required>
+        <button type="submit" id="map-save-btn" class="on">Save</button>
+      </form>
+      <div class="buttons"><button id="map-discard" class="warn">Discard</button></div>
+      <p class="muted">Auto map drives to the unexplored edges, nearest first, only through gaps wide enough to turn round in; STOP or Cancel ends it. Save: the map, then localization on it.</p>
+    </div>
+    <div id="mapping-busy" class="busy hidden"></div>
+    <h3>Saved maps</h3>
+    <ul id="maps" class="list maps"></ul>
+    <h3>Places <span id="places-map"></span></h3>
     <ul id="places" class="list"></ul>
     <form id="save-here" class="row">
       <input id="save-name" placeholder="Name this spot" autocomplete="off" required>
@@ -180,9 +203,6 @@
     <h3>Programs</h3>
     <table id="sys-programs" class="programs"></table>
     <p class="muted">CPU % per program is of one core (the Pi has 4: 400 % in all); the indented rows are each program's processes (nodes, and helpers like arecord or ffmpeg), each also counted in its program. Updated every 2 s while this tab is open.</p>
-  </section>
-  <section id="tab-status" class="tab">
-    <dl id="status" class="kv"></dl>
   </section>
   <section id="tab-log" class="tab">
     <ul id="log" class="log"></ul>

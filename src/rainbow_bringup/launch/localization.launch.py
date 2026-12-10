@@ -1,5 +1,9 @@
 """Localization on a saved map: map_server + AMCL, using config/localization.yaml.
 
+The map is the active one on the data volume (<data_dir>/maps/active, chosen on the
+phone page's Map tab; rainbow_brain.maps): localization.yaml's yaml_filename names
+the default and the repo's maps/ seeds an empty volume.
+
 The map is read-only here: losing localization only makes AMCL's pose
 wrong, it cannot change the map (slam_toolbox's localization mode adds its
 scans to the map and damaged it). For mapping a new place, stop this program
@@ -27,25 +31,29 @@ from launch.substitutions import PathJoinSubstitution
 from launch_ros.actions import LoadComposableNodes, Node
 from launch_ros.descriptions import ComposableNode
 from launch_ros.substitutions import FindPackageShare
+from rainbow_brain import maps
 import yaml
 
-
+DATA_DIR = '/data/rainbow'
 # Lifecycle heartbeats every 1 s, not Nav2's 0.1 s (see navigation.launch.py)
 BOND = {'bond_heartbeat_period': 1.0}
 
 
-def map_name():
+def active_map():
+    """(name, yaml path) of the map to localize on (rainbow_brain.maps)."""
     path = os.path.join(get_package_share_directory('rainbow_bringup'),
                         'config', 'localization.yaml')
     with open(path) as f:
         config = yaml.safe_load(f)
-    map_yaml = config['map_server']['ros__parameters']['yaml_filename']
-    return os.path.splitext(os.path.basename(map_yaml))[0]
+    default = config['map_server']['ros__parameters']['yaml_filename']
+    return maps.active_map(DATA_DIR, os.path.dirname(default),
+                           os.path.splitext(os.path.basename(default))[0])
 
 
 def generate_launch_description():
     params_file = PathJoinSubstitution(
         [FindPackageShare('rainbow_bringup'), 'config', 'localization.yaml'])
+    name, map_yaml = active_map()
     return LaunchDescription([
         # map_server, AMCL and their lifecycle manager composed in one process, as
         # Nav2 is (navigation.launch.py): as three processes they cost ~19% of a
@@ -56,7 +64,8 @@ def generate_launch_description():
             target_container='localization_container',
             composable_node_descriptions=[
                 ComposableNode(package='nav2_map_server', plugin='nav2_map_server::MapServer',
-                               name='map_server', parameters=[params_file, BOND]),
+                               name='map_server',
+                               parameters=[params_file, BOND, {'yaml_filename': map_yaml}]),
                 ComposableNode(package='nav2_amcl', plugin='nav2_amcl::AmclNode',
                                name='amcl', parameters=[params_file, BOND]),
                 ComposableNode(package='nav2_lifecycle_manager',
@@ -73,6 +82,6 @@ def generate_launch_description():
         # The last saved pose once AMCL is active and has the map, else global
         # localization
         Node(package='rainbow_drivers', executable='pose_keeper', name='pose_keeper',
-             parameters=[{'map_name': map_name(), 'data_dir': '/data/rainbow'}],
+             parameters=[{'map_name': name, 'data_dir': DATA_DIR}],
              output='screen'),
     ])

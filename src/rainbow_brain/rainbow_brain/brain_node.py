@@ -154,6 +154,11 @@ arrival times (not deserialized)
 Link: WebSocket on link_port (8766); token in <data_dir>/link_token.
 
 Places are stored in <data_dir>/places/<map_name>.yaml (rainbow_brain.places).
+
+While mapping (the mapper's /maps/state) SLAM has the map and the pose: map goals go
+without AMCL's "sure", there is no relocalization and no photos, and on a new map no
+trips to places (its frame is not the places' map). The mapper restarts the brain when
+mapping ends or the map in use changes (map_name, map_yaml: the active map).
 """
 
 import asyncio
@@ -595,6 +600,12 @@ class BrainNode(Node):
         if param('relocalize_enabled', True).value and self.map_yaml:
             threading.Thread(target=self.load_matcher, daemon=True).start()
             self.create_timer(1.0, self.check_relocalize, callback_group=self.group)
+        # Mapping (the mapper, /maps/state): SLAM has the map and the pose, not AMCL. No
+        # relocalization or photos then; a new map has a frame of its own, so no trips
+        # to places either. {'kind': 'new' | 'continue', 'base'} while mapping, else None
+        self.map_session = None
+        self.create_subscription(String, '/maps/state', self.on_maps_state, LATCHED,
+                                 callback_group=self.group)
         self.tracking_lost = False
         self.tracking = ''          # what the head follows ('' = nothing)
         self.create_subscription(TrackerStatus, '/tracker/status', self.on_tracker_status,
@@ -734,6 +745,19 @@ class BrainNode(Node):
         self.amcl_at = time.monotonic()
         if self.amcl_updates > 5:
             self.reloc_rest_pose = False    # the robot moved: AMCL has its own view again
+
+    def on_maps_state(self, msg):
+        try:
+            data = json.loads(msg.data)
+        except ValueError:
+            return
+        session = ({'kind': data.get('kind', 'new'), 'base': data.get('base', '')}
+                   if data.get('mapping') else None)
+        if session != self.map_session:
+            self.get_logger().info(f'mapping: {session["kind"]} map' if session else
+                                   'mapping: off')
+            self.map_session = session
+            self.state_changed()
 
     def on_initialpose(self, _msg):
         # A pose from anyone (pose_keeper's saved one, the phone, a photo): AMCL takes
@@ -1095,6 +1119,8 @@ class BrainNode(Node):
                'greeting_people': self.greet,
                'quiet': self.quiet,
                'activity': current['label'] if current else 'idle', 'places': names}
+        if self.map_session is not None:
+            out['mapping'] = self.map_session['kind']
         if self.tracking:
             out['head_following'] = self.tracking
         if pose is not None:
@@ -1179,6 +1205,8 @@ class BrainNode(Node):
         and short drives ahead do not use the map (and help it find itself)."""
         if self.pose() is None:
             return "I don't know where I am: there is no map position yet"
+        if self.map_session is not None:
+            return None                 # mapping: SLAM's pose is the map's
         word, pos_std, yaw_std = self.certainty()
         if word == 'sure':
             return None
@@ -1192,6 +1220,9 @@ class BrainNode(Node):
         """Drive to a place; tell the agent (event) or, without one, say failures.
         Refused unless the robot is sure where it is (not_sure_why)."""
         why = self.not_sure_why()
+        if self.map_session is not None and self.map_session['kind'] == 'new':
+            why = ("I'm making a new map, and my places belong to the old one: they are "
+                   'back once the new map is saved and in use (save places on it then)')
         if why is not None:
             message = f'not going to {place.name}: {why}'
             self.get_logger().warning(message)
@@ -1827,6 +1858,8 @@ class BrainNode(Node):
         """Why no photo can be kept now, or None."""
         if self.lifted or self.low_battery or self.localizing:
             return 'busy (lifted, low battery or looking around)'
+        if self.map_session is not None:
+            return 'mapping'
         if self.power_state not in (None, 'awake'):
             return f'power {self.power_state}'
         if self.head_moving:
@@ -2225,7 +2258,8 @@ class BrainNode(Node):
             self.get_logger().warning(f'relocalization off: cannot load {self.map_yaml}: {e}')
 
     def can_relocalize(self):
-        return self.matcher is not None and not self.low_battery and not self.lifted
+        return (self.matcher is not None and not self.low_battery and not self.lifted
+                and self.map_session is None)
 
     def check_relocalize(self):
         """AMCL not sure for relocalize_after_s at rest: relocalize without moving."""
@@ -2760,7 +2794,9 @@ class BrainNode(Node):
         return self.finish(goal_handle, Drive.Result(), ok, message)
 
     def on_relocalize(self, request, response):
-        if not self.can_relocalize():
+        if self.map_session is not None:
+            response.success, response.message = False, 'not while mapping: SLAM has my pose'
+        elif not self.can_relocalize():
             response.success, response.message = False, 'relocalization is not available now'
         else:
             self.executor.create_task(self.relocalize_fresh)

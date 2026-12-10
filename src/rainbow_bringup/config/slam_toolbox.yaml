@@ -19,8 +19,9 @@ slam_toolbox:
     # Mapping only (rainbow_slam, off by default). Localization on a saved map
     # is AMCL in localization.launch.py: slam_toolbox's localization mode adds
     # its scans to the map and damaged it when it lost track.
-    # Save a finished map for AMCL with:
-    #   ros2 run nav2_map_server map_saver_cli -f maps/<name>
+    # Started, saved and stopped from the phone page's Map tab (the mapper,
+    # rainbow_brain), which saves the image for AMCL and the pose graph (to go on
+    # mapping later: slam.launch.py adds map_file_name / map_start_pose then)
     mode: mapping
 
     debug_logging: false

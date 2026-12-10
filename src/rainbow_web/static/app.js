@@ -38,6 +38,9 @@ const state = {
   flags: {},
   places: [],
   placesMap: '',
+  maps: null,         // the mapper's state (/maps/state): mapping, saved maps, auto map
+  noticeSeen: null,   // the mapper's last notice shown as a toast
+  mapNameFor: '',     // the mapping session the name box was filled for
   nav: null,
   navEnded: -1e9,     // when the last place trip ended (performance.now())
   goal: null,         // Nav2's current goal while active (onGoal)
@@ -146,6 +149,7 @@ function onMessage(m) {
     }
     case 'scan': mapView.scan = m; mapView.scanAt = performance.now(); mapView.dirty(); break;
     case 'plan': mapView.plan = m.points; mapView.dirty(); break;
+    case 'maps': onMaps(m); break;
     case 'places': state.places = m.places; state.placesMap = m.map; renderPlaces(); mapView.dirty(); break;
     case 'nav': onNav(m); break;
     case 'audio': if (!m.ok && listen.on) toast('No sound: is the voice program running?', true); break;
@@ -153,8 +157,7 @@ function onMessage(m) {
     case 'logs': m.entries.forEach(addLog); break;
     case 'pong': {
       const rtt = Math.round(performance.now() - m.time);
-      state.rtt = rtt;
-      renderStatusTab();     // shown there and in the System tab, no longer a chip
+      state.rtt = rtt;       // shown in the System tab
       break;
     }
     case 'result': {
@@ -852,7 +855,7 @@ const mapView = {
     ctx.restore();
 
     // screen-space overlays: places, goal, draft arrow
-    if (state.layers.places) {
+    if (placesShown()) {
       ctx.font = '600 12px system-ui, sans-serif';
       ctx.textAlign = 'center';
       const boxes = [];
@@ -1152,7 +1155,7 @@ function setFollow(on) {
 }
 
 function tapMap(p) {
-  if (!state.layers.places) return;
+  if (!placesShown()) return;
   let best = null;
   let bestD = 26;
   for (const place of state.places) {
@@ -1237,7 +1240,7 @@ function openSheet(title, sub, buttons, build, onClose) {
   $('#sheet-sub').textContent = sub || '';
   const box = $('#sheet-buttons');
   box.replaceChildren(...buttons);
-  $$('#sheet input').forEach((i) => i.remove());
+  $$('#sheet input, #sheet .sheet-extra').forEach((i) => i.remove());
   if (build) build(box);
   sheetOnClose = onClose || null;
   $('#sheet').classList.remove('hidden');
@@ -1246,7 +1249,7 @@ function closeSheet() {
   const sheet = $('#sheet');
   if (sheet.classList.contains('hidden')) return;
   sheet.classList.add('hidden');
-  $$('#sheet input').forEach((i) => i.remove());
+  $$('#sheet input, #sheet .sheet-extra').forEach((i) => i.remove());
   const cb = sheetOnClose;
   sheetOnClose = null;
   if (cb) cb();
@@ -1281,7 +1284,7 @@ function onGoal(m) {
   if (m.state === 'active') {
     state.goal = m;
     if (state.nav) return;
-    let text = 'Going to the goal';
+    let text = exploring() ? '🗺️ Auto map' : 'Going to the goal';
     if (m.remaining !== undefined) text += ` · ${m.remaining.toFixed(1)} m`;
     if (m.eta) text += ` · ${m.eta} s`;
     if (m.recoveries) text += ` · ${m.recoveries} recover${m.recoveries > 1 ? 'ies' : 'y'}`;
@@ -1291,6 +1294,10 @@ function onGoal(m) {
   }
   const had = state.goal;
   state.goal = null;
+  if (exploring()) {      // the next goal follows: the banner stays, no toasts per goal
+    renderExplore();
+    return;
+  }
   if (state.nav || performance.now() - state.navEnded < 3000) return;
   banner.classList.add('hidden');
   mapView.goal = null;
@@ -1597,7 +1604,10 @@ function renderStatus() {
       $('#chip-battery').title = `Battery ${pct}% (${v.toFixed(1)} V)`;
     } else chip('#chip-battery', '🔋 --', 'bad');
     const loc = { sure: 'ok', roughly: 'warn' }[s.certainty] || 'bad';
-    chip('#chip-loc', `📍 ${{ sure: 'sure', roughly: 'rough' }[s.certainty] || '?'}`, loc);
+    if (state.maps && state.maps.mapping) chip('#chip-loc', '📍 SLAM', 'ok');
+    else chip('#chip-loc', `📍 ${{ sure: 'sure', roughly: 'rough' }[s.certainty] || '?'}`, loc);
+    $('#chip-loc').title = state.maps && state.maps.mapping ? 'Mapping: SLAM has the map and the position'
+      : 'Localization';
     chip('#chip-nav', 'Nav', s.nav2 ? 'ok' : f.power && f.power !== 'awake' ? 'warn' : 'bad');
     const espOk = s.battery_age >= 0 && s.battery_age < 3;
     chip('#chip-esp', 'ESP', espOk ? 'ok' : 'bad');
@@ -1620,57 +1630,7 @@ function renderStatus() {
     chip('#chip-pi', `Pi ${text}`, rank[c] >= rank[t] ? c : t);
   }
   $('#chip-lifted').classList.toggle('hidden', !f.lifted);
-  renderStatusTab();
 }
-
-function renderStatusTab() {
-  if (!$('#tab-status').classList.contains('on') || !$('#drawer').classList.contains('open')) return;
-  const s = state.status || {};
-  const f = state.flags;
-  const t = state.tracker || {};
-  const deg = (r) => (r * 180 / Math.PI).toFixed(0) + '°';
-  const age = (a) => (a < 0 ? 'none yet' : `${a.toFixed(1)} s ago`);
-  const rows = [
-    ['Activity', s.activity],
-    ['Delay to the robot', state.rtt !== undefined ? `${state.rtt} ms (there and back)` : ''],
-    ['Power', f.power === undefined ? '' : `${powerText(f)[0]} (${f.power}${f.sensors ? ', sensors on' : ', sensors off'})`],
-    ['Mode', s.mode],
-    ['Map', s.map],
-    ['Localization', `${s.certainty || '?'}${s.position_std >= 0 ? ` (±${(s.position_std * 100).toFixed(0)} cm, ±${deg(s.yaw_std)})` : ''}`],
-    ['Pose', s.x !== undefined ? `${s.x.toFixed(2)}, ${s.y.toFixed(2)}, ${deg(s.yaw)}` : ''],
-    ['Battery', s.battery ? `${s.battery.toFixed(2)} V (${age(s.battery_age)})` : 'no reading'],
-    ['Lidar', s.scan_age !== undefined ? age(s.scan_age) + ' (off at rest)' : ''],
-    ['Wheel odometry', s.odom_age !== undefined ? age(s.odom_age) : ''],
-    ['Nav2', s.nav2 ? 'ready' : 'down'],
-    ['Speech', s.speech ? 'ready' : 'down'],
-    ['Faces', s.faces ? 'ready' : 'down'],
-    ['Places', s.places],
-    ['Head', f.head_moving ? 'moving' : 'still'],
-    ['Tracker', t.active ? `${t.target}${t.seen ? ' (seen)' : t.lost ? ' (lost)' : ''}` : 'off'],
-    ['Lifted', f.lifted ? 'yes' : 'no'],
-    ['Pi CPU load', f.cpu !== undefined ? `${f.cpu} % (all 4 cores)` : ''],
-    ['Pi temperature', f.temperature !== undefined ? `${f.temperature} °C` : ''],
-    ['ESP firmware', f.firmware],
-    ['Last event', s.last_event],
-    ['Last command', s.last_command],
-    ['Brain uptime', s.uptime !== undefined ? `${Math.floor(s.uptime / 60)} min` : ''],
-  ];
-  if (s.agent) {
-    for (const [k, v] of Object.entries(s.agent)) rows.push([`Agent ${k.replace(/_/g, ' ')}`, String(v)]);
-  }
-  const dl = $('#status');
-  dl.replaceChildren();
-  for (const [k, v] of rows) {
-    if (v === undefined || v === '') continue;
-    const dt = document.createElement('dt');
-    dt.textContent = k;
-    const dd = document.createElement('dd');
-    dd.textContent = v;
-    dl.append(dt, dd);
-  }
-}
-
-/* ---------------------------------------------------------------- system tab */
 
 const level = (v, warn, bad) => (v < warn ? 'ok' : v < bad ? 'warn' : 'bad');
 
@@ -1791,12 +1751,20 @@ function drawBattery(log) {
   g.fillText(`battery, last ${Math.round(-t0 / 60)} min: ${volts[0]} → ${volts[volts.length - 1]} V`, 6, 22);
 }
 
-/* ---------------------------------------------------------------- places tab */
+/* ---------------------------------------------------------------- map tab: places */
 
 function renderPlaces() {
-  $('#places-map').textContent = state.placesMap ? `Map: ${state.placesMap}` : '';
+  $('#places-map').textContent = state.placesMap ? `on ${state.placesMap}` : '';
   const ul = $('#places');
   ul.replaceChildren();
+  $('#save-here').classList.toggle('hidden', newMapping());
+  if (newMapping()) {
+    const li = document.createElement('li');
+    li.className = 'muted';
+    li.textContent = 'Making a new map: places belong to a saved map. Save it, then add places on it.';
+    ul.append(li);
+    return;
+  }
   if (!state.places.length) {
     const li = document.createElement('li');
     li.className = 'muted';
@@ -1825,6 +1793,233 @@ function renderPlaces() {
   }
 }
 
+/* ---------------------------------------------------------------- map tab: mapping and maps */
+
+// The mapper (rainbow_brain mapper_node): SLAM on demand, the saved maps, auto map
+const newMapping = () => !!(state.maps && state.maps.mapping && state.maps.kind === 'new');
+const exploring = () => !!(state.maps && state.maps.explore && state.maps.explore.state === 'running');
+// a new map has a frame of its own: the saved map's places do not belong on it
+const placesShown = () => state.layers.places && !newMapping();
+
+function mapCmd(command, name = '', newName = '') {
+  return call('map', { command, name, new_name: newName });
+}
+
+function onMaps(m) {
+  const was = state.maps;
+  state.maps = m;
+  const n = m.notice || {};
+  if (state.noticeSeen === null) state.noticeSeen = n.id;    // not replayed on page load
+  else if (n.id !== state.noticeSeen) {
+    state.noticeSeen = n.id;
+    if (n.text) toast(n.text, n.bad);
+  }
+  if (!was || was.mapping !== m.mapping || was.kind !== m.kind || was.active !== m.active) {
+    renderPlaces();
+    mapView.dirty();
+  }
+  renderMaps();
+  renderExplore();
+  renderStatus();
+}
+
+function minutes(since) {
+  const s = Math.max(0, Date.now() / 1000 - since);
+  return s < 60 ? 'just now' : `${Math.floor(s / 60)} min`;
+}
+
+function renderMaps() {
+  const m = state.maps;
+  if (!m) return;
+  const busy = !!m.busy;
+  $('#mapping-idle').classList.toggle('hidden', m.mapping);
+  $('#mapping-on').classList.toggle('hidden', !m.mapping);
+  $('#mapping-busy').classList.toggle('hidden', !busy);
+  $('#mapping-busy').textContent = busy ? `⏳ ${m.busy}…` : '';
+  const active = (m.maps || []).find((x) => x.active);
+  const cont = $('#map-continue');
+  cont.textContent = active ? `Continue ${active.name}` : 'Continue this map';
+  cont.disabled = busy || !active || !active.can_continue || !m.sure;
+  cont.title = !active ? 'No map in use' : !active.can_continue
+    ? `${active.name} has no pose graph (only maps made with SLAM here can be continued)`
+    : !m.sure ? 'I must be sure where I am on it first' : `SLAM goes on from ${active.name}`;
+  $('#map-new').disabled = busy;
+  if (m.mapping) {
+    $('#mapping-what').textContent = (m.kind === 'continue' ? `Continuing ${m.base}` : 'Making a new map')
+      + ` · ${minutes(m.started)}`;
+    const input = $('#map-name');
+    const session = `${m.kind}:${m.base}:${m.started}`;
+    if (state.mapNameFor !== session) {     // a new session: its default name, once
+      state.mapNameFor = session;
+      input.value = m.kind === 'continue' ? m.base : '';
+    }
+    renderSaveButton();
+    $('#map-save-btn').disabled = busy;
+    $('#map-discard').disabled = busy;
+    const ex = m.explore || {};
+    const on = ex.state === 'running';
+    const eb = $('#explore-btn');
+    eb.textContent = on ? 'Stop auto map' : 'Auto map';
+    eb.classList.toggle('warn', on);
+    eb.disabled = busy || (!on && !m.nav2);
+    eb.title = !m.nav2 ? 'Navigation is not running' : '';
+    let text = ex.state && ex.state !== 'off' ? ex.text : '';
+    if (ex.goals) text += ` · ${ex.goals} reached`;
+    $('#explore-text').textContent = text;
+  }
+  const key = JSON.stringify([m.maps, busy, m.mapping]);
+  if (key === state.mapsKey) return;
+  state.mapsKey = key;
+  const ul = $('#maps');
+  ul.replaceChildren();
+  for (const x of m.maps || []) {
+    const li = document.createElement('li');
+    const img = document.createElement('img');
+    img.className = 'thumb';
+    img.alt = '';
+    img.loading = 'lazy';
+    img.src = `mapthumb/${encodeURIComponent(x.name)}.png?v=${encodeURIComponent(x.saved || '')}`;
+    img.addEventListener('click', () => openMapSheet(x));
+    const name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = x.name + (x.active ? ' · in use' : '');
+    const small = document.createElement('small');
+    small.textContent = [x.width_m ? `${x.width_m} × ${x.height_m} m` : '', x.saved,
+      `${x.places} place${x.places === 1 ? '' : 's'}`, x.can_continue ? '' : 'no pose graph',
+      x.broken ? 'unreadable' : ''].filter(Boolean).join(' · ');
+    name.append(small);
+    name.addEventListener('click', () => openMapSheet(x));
+    li.append(img, name);
+    if (!x.active) {
+      const use = button('Use', () => useMap(x));
+      use.disabled = busy || m.mapping;
+      li.append(use);
+    }
+    const more = button('⋯', () => openMapSheet(x));
+    more.disabled = busy || m.mapping;
+    li.append(more);
+    ul.append(li);
+  }
+  if (!(m.maps || []).length) {
+    const li = document.createElement('li');
+    li.className = 'muted';
+    li.textContent = 'No saved maps.';
+    ul.append(li);
+  }
+}
+
+function renderSaveButton() {
+  const m = state.maps;
+  const name = $('#map-name').value.trim().toLowerCase().replace(/\s+/g, '_');
+  $('#map-save-btn').textContent = m && m.kind === 'continue' && name === m.base ? 'Update' : 'Save';
+}
+
+/* While auto map runs, the goal banner says so (Cancel stops it: it cancels every goal) */
+function renderExplore() {
+  const banner = $('#nav-banner');
+  if (exploring()) {
+    if (!state.goal && !state.nav) {
+      $('#nav-text').textContent = '🗺️ ' + state.maps.explore.text;
+      banner.classList.remove('hidden');
+    }
+  } else if (!state.goal && !state.nav && $('#nav-text').textContent.startsWith('🗺️')) {
+    banner.classList.add('hidden');
+  }
+}
+
+function useMap(x) {
+  openSheet(`Use ${x.name}?`, 'Localization and the brain restart on it; I then work out where I am on it (turning if needed).', [
+    button('Use', () => { closeSheet(); mapCmd('use', x.name); }),
+    button('Cancel', closeSheet),
+  ]);
+  $('#sheet-buttons').firstChild.classList.add('on');
+}
+
+function openMapSheet(x) {
+  const m = state.maps || {};
+  const idle = !m.mapping && !m.busy;
+  const sub = [x.width_m ? `${x.width_m} × ${x.height_m} m` : '', `saved ${x.saved || '?'}`,
+    `${x.places} places`, x.backup ? 'previous version kept' : ''].filter(Boolean).join(' · ');
+  openSheet(x.name + (x.active ? ' (in use)' : ''), sub, [], (box) => {
+    const img = document.createElement('img');
+    img.className = 'thumb-big sheet-extra';
+    img.src = `mapthumb/${encodeURIComponent(x.name)}.png?v=${encodeURIComponent(x.saved || '')}`;
+    box.before(img);
+    if (idle && !x.active) {
+      const use = button('Use', () => { closeSheet(); useMap(x); });
+      use.classList.add('on');
+      box.append(use);
+    }
+    if (idle) {
+      box.append(button('Rename', () => renameMap(x)));
+      if (!x.active) {
+        const del = button('Delete', () => {
+          openSheet(`Delete ${x.name}?`, `The map, its ${x.places} places and its photos are deleted for good.`, [
+            button('Delete', () => { closeSheet(); mapCmd('delete', x.name); }),
+            button('Keep', closeSheet),
+          ]);
+          $('#sheet-buttons').firstChild.classList.add('warn');
+        });
+        del.classList.add('warn');
+        box.append(del);
+      }
+    }
+    box.append(button('Close', closeSheet));
+  });
+}
+
+function renameMap(x) {
+  openSheet(`Rename ${x.name}`, 'Its places and photos go with it.', [], (box) => {
+    const input = document.createElement('input');
+    input.value = x.name;
+    input.autocapitalize = 'none';
+    box.before(input);
+    setTimeout(() => input.focus(), 50);
+    const ok = button('Rename', () => {
+      const name = input.value.trim();
+      if (!name || name === x.name) { input.focus(); return; }
+      closeSheet();
+      mapCmd('rename', x.name, name);
+    });
+    ok.classList.add('on');
+    box.append(ok, button('Cancel', closeSheet));
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); });
+  });
+}
+
+function setupMapTab() {
+  $('#map-new').addEventListener('click', () => {
+    openSheet('Start a new map?', 'Localization stops while mapping (the places return when you save or discard). Drive around, or press Auto map, then save it with a name.', [
+      button('Start', () => { closeSheet(); mapCmd('start'); }),
+      button('Cancel', closeSheet),
+    ]);
+    $('#sheet-buttons').firstChild.classList.add('on');
+  });
+  $('#map-continue').addEventListener('click', () => {
+    const active = ((state.maps || {}).maps || []).find((x) => x.active);
+    if (active) mapCmd('start', active.name);
+  });
+  $('#map-name').addEventListener('input', renderSaveButton);
+  $('#map-save').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('#map-name').value.trim();
+    if (name) mapCmd('save', name);
+  });
+  $('#map-discard').addEventListener('click', () => {
+    openSheet('Discard this map?', 'Mapping stops without saving; back to localization on the map in use.', [
+      button('Discard', () => { closeSheet(); mapCmd('discard'); }),
+      button('Keep mapping', closeSheet),
+    ]);
+    $('#sheet-buttons').firstChild.classList.add('warn');
+  });
+  $('#explore-btn').addEventListener('click', () => {
+    if (exploring()) mapCmd('explore_stop');
+    else mapCmd('explore');
+  });
+  // the session's elapsed time
+  setInterval(() => { if (state.maps && state.maps.mapping && tabOpen('maps')) renderMaps(); }, 30000);
+}
+
 /* ---------------------------------------------------------------- log */
 
 function addLog(m) {
@@ -1848,9 +2043,8 @@ function tabOpen(name) {
 function showTab(name) {
   $$('.tabs [data-tab]').forEach((x) => x.classList.toggle('on', x.dataset.tab === name));
   $$('.tab').forEach((t) => t.classList.toggle('on', t.id === `tab-${name}`));
-  if (name === 'status') renderStatusTab();
   if (name === 'system') renderSystemTab();
-  if (name === 'places') call('places', {}, true);
+  if (name === 'maps') call('places', {}, true);
   sendWant();
 }
 // the page shrinks to the drawer's left (CSS --dw); re-place what is laid out in
@@ -1863,7 +2057,6 @@ function openDrawer(tab) {
   document.body.classList.add('drawer-open');
   drawerMoved();
   if (typeof tab === 'string') showTab(tab);
-  renderStatusTab();
   renderSystemTab();
   sendWant();
 }
@@ -2066,6 +2259,7 @@ function setup() {
     call(b.dataset.call, b.dataset.args ? JSON.parse(b.dataset.args) : {});
   }));
 
+  setupMapTab();
   $('#save-here').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('#save-name').value.trim();

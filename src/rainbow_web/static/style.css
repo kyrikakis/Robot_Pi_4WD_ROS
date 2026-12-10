@@ -133,6 +133,7 @@ button.icon {
   width: 38px; height: 34px; padding: 0; font-size: 18px; flex: none;
   background: var(--panel);
 }
+button:disabled { opacity: 0.4; }
 button.icon:disabled { opacity: 0.35; }
 /* the top bar's buttons: a bigger touch area than they look (into the gaps between them
    and the bar's height), and a tap acts at once (no wait for a double tap) */
@@ -379,3 +380,16 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
   .chip { font-size: 11px; padding: 2px 5px; }
   button.icon { width: 32px; height: 32px; font-size: 16px; }
 }
+
+/* Map tab: mapping and the saved maps */
+.mapping-what { font-weight: 600; margin: 4px 0 8px; }
+.busy { margin: 8px 0; color: var(--accent); font-size: 13px; }
+.list.maps li .thumb {
+  width: 72px; height: 54px; object-fit: contain; flex: none; border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line);
+}
+.thumb-big {
+  display: block; max-width: 100%; max-height: 45vh; margin: 6px auto 10px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+}
+#explore-text { flex: 1; min-width: 0; }

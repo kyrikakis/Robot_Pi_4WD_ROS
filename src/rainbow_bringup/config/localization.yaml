@@ -2,8 +2,11 @@
 # nothing can change it) and AMCL localizes the robot on it with the lidar.
 # Used by localization.launch.py (supervisor program rainbow_localization).
 #
-# The map comes from a slam_toolbox mapping session (rainbow_slam), saved
-# with map_saver_cli into maps/. To use another map, change yaml_filename.
+# The maps are made, saved and chosen on the phone page's Map tab (the mapper,
+# rainbow_brain): they live on the data volume, /data/rainbow/maps/, and
+# localization.launch.py overrides yaml_filename with the one in use there.
+# yaml_filename below is only the default and the repo's maps/ seeds an empty
+# volume (rainbow_brain.maps).
 
 map_server:
   ros__parameters:

@@ -21,6 +21,7 @@ setup(
         'console_scripts': [
             'brain = rainbow_brain.brain_node:main',
             'tracker = rainbow_brain.tracker_node:main',
+            'mapper = rainbow_brain.mapper_node:main',
         ],
     },
 )

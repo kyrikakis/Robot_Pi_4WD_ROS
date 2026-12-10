@@ -1,0 +1,19 @@
+# Mapping and the saved maps (the mapper, rainbow_brain; its state is on /maps/state).
+#   start         mapping: name empty for a new map, or the active map's name to go on
+#                 mapping it (the robot must be sure where it is on it)
+#   save          the map being made, as name (the continued map's name updates it;
+#                 another name saves a new map), then localization on it
+#   discard       stop mapping without saving, back to localization on the active map
+#   use           localize on the saved map name from now on
+#   rename        the saved map name to new_name (with its places and photos)
+#   delete        the saved map name (not the active one), its places and photos
+#   explore       auto map: drive to unexplored edges until none is left (while mapping)
+#   explore_stop  stop auto map
+# Long steps (switching programs, saving) go on after the answer; their progress and
+# failures are in /maps/state.
+string command
+string name
+string new_name
+---
+bool success
+string message

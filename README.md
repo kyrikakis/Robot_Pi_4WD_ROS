@@ -99,13 +99,13 @@ Supervisor starts these when the container starts (`supervisor/rainbow.conf`):
 | `rainbow_base` | `base.launch.py` | description, BNO055, EKF, eyes, velocity watchdog, IP publisher |
 | `rainbow_tof` | `tof.launch.py` | ToF camera |
 | `rainbow_head` | `head.launch.py` | Pan/tilt head (smooth moves) |
-| `rainbow_localization` | `localization.launch.py` | map_server + AMCL on the saved map in `maps/` |
-| `rainbow_slam` | `slam.launch.py` | slam_toolbox, for mapping (not started by default) |
+| `rainbow_localization` | `localization.launch.py` | map_server + AMCL on the map in use (`/data/rainbow/maps/`) |
+| `rainbow_slam` | `slam.launch.py` | slam_toolbox, for mapping (started from the phone's Map tab) |
 | `rainbow_navigation` | `navigation.launch.py` | Nav2 |
 | `rainbow_foxglove` | `foxglove.launch.py` | Foxglove bridge on port 8765 (not started by default) |
 | `rainbow_voice` | `voice.launch.py` | Text to speech, wake word and listening (ReSpeaker Lite) |
 | `rainbow_brain` | `brain.launch.py` | Local brain, places, link to the Mac agent (port 8766), head tracker |
-| `rainbow_web` | `web.launch.py` | Phone remote on port 80 (`http://rainbow.local/`) |
+| `rainbow_web` | `web.launch.py` | Phone remote on port 80 (`http://rainbow.local/`), the mapper (mapping, maps, auto map) |
 
 ```
 supervisorctl status
@@ -113,10 +113,18 @@ supervisorctl restart rainbow_navigation
 supervisorctl tail -f rainbow_base
 ```
 
-Mapping a new place: `supervisorctl stop rainbow_localization; supervisorctl
-start rainbow_slam`, drive around, save with `ros2 run nav2_map_server
-map_saver_cli -f maps/<name>`, set `yaml_filename` in
-`config/localization.yaml`, then swap the two programs back.
+Maps are made and managed on the phone page's Map tab: New map (or Continue the
+map in use), drive around or press Auto map, then Save with a name; localization
+then runs on it. The tab also lists the saved maps (use, rename, delete). They
+live on the data volume in `/data/rainbow/maps/` (`active` names the one in use;
+the repo's `maps/` only seeds an empty volume), with the places and photos of each
+map under its name. The same by ROS:
+
+```
+ros2 service call /maps/command rainbow_interfaces/srv/MapCommand "{command: start}"
+ros2 service call /maps/command rainbow_interfaces/srv/MapCommand "{command: save, name: upstairs}"
+ros2 topic echo /maps/state
+```
 
 To run everything by hand instead: `scripts/rainbow_launch.sh rainbow.launch.py`
 (arguments `localization`, `navigation`, `foxglove`, `voice`, `tof`, `head`,
@@ -184,9 +192,10 @@ camera (or the map, ⇄ or tap the small view to swap) fills the screen; the rig
 stick drives, the left one moves the head (double-tap it to centre). The map
 shows the lidar, the planned path and the places; its tools follow the robot,
 turn the map heading-up, send a goal (🏁), set the pose estimate (📍) or save a
-place (⭐): tap, then drag the direction. The ☰ menu has the places (go, delete,
-save here), the top speed, camera quality, costmap layers, head and eyes,
-speech, relocalize, the full status and the log. STOP cancels everything.
+place (⭐): tap, then drag the direction. The ☰ menu has the top speed, camera
+quality, costmap layers, head and eyes, speech and relocalize (Robot), the Pi and
+programs (System), mapping, the saved maps and the places (Map) and the log.
+STOP cancels everything.
 Anyone on the Wi-Fi can open it, as with Foxglove.
 
 `rainbow.local` is an extra mDNS name for the Pi (its hostname stays

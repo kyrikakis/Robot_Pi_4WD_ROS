@@ -1,0 +1,86 @@
+"""Tests for auto map's frontier goals (no ROS needed; needs cv2):
+python3 -m pytest src/rainbow_brain/test."""
+
+import math
+
+import numpy as np
+import pytest
+
+cv2 = pytest.importorskip('cv2')
+from rainbow_brain.frontiers import frontier_near, plan  # noqa: E402
+
+RES = 0.02
+
+
+def room(gap_m, size=260, corridor=30):
+    """A 2.4 m room (walls 100), known free inside, unknown outside; a doorway of gap_m
+    in its east wall, with corridor cells (0.6 m) of known corridor beyond it."""
+    g = np.full((size, size), -1, dtype=np.int8)
+    lo, hi = 40, 160                      # 0.8 .. 3.2 m
+    g[lo:hi + 1, lo:hi + 1] = 100
+    g[lo + 1:hi, lo + 1:hi] = 0
+    if gap_m:
+        half = int(round(gap_m / RES / 2))
+        mid = (lo + hi) // 2
+        g[mid - half:mid + half, hi] = 0               # the doorway
+        g[mid - half - 1, hi:hi + corridor] = 100            # corridor walls
+        g[mid + half, hi:hi + corridor] = 100
+        g[mid - half:mid + half, hi:hi + corridor] = 0       # the corridor, unknown beyond
+    return g
+
+
+def run(g, robot=(2.0, 2.0), **kw):
+    h, w = g.shape
+    return plan(g.ravel(), w, h, RES, (0.0, 0.0), robot, **kw)
+
+
+def test_wide_doorway_gets_a_goal_towards_the_unknown():
+    goals, summary = run(room(0.5))
+    assert summary['frontiers'] == 1 and len(goals) == 1
+    g = goals[0]
+    assert 3.1 < g['x'] < 3.85 and abs(g['y'] - 2.0) < 0.15
+    assert abs(math.atan2(math.sin(g['yaw']), math.cos(g['yaw']))) < 0.3   # facing east
+    assert g['distance'] == pytest.approx(math.hypot(g['x'] - 2.0, g['y'] - 2.0), abs=0.01)
+
+
+def test_gap_narrower_than_the_passage_is_left_alone():
+    # seen through the gap from the room when near enough; beyond reach_m, not at all
+    near, _ = run(room(0.22), min_frontier_m=0.2)
+    assert len(near) == 1 and near[0]['x'] < 3.2
+    goals, summary = run(room(0.22, corridor=60), min_frontier_m=0.2)
+    assert goals == [] and summary['frontiers'] == 1 and summary['blocked'] == 1
+
+
+def test_closed_room_has_nothing_left():
+    goals, summary = run(room(0))
+    assert goals == [] and summary == {'frontiers': 0, 'blocked': 0, 'why': ''}
+
+
+def test_tried_goals_are_avoided():
+    first, _ = run(room(0.5))
+    goals, summary = run(room(0.5), avoid=[(first[0]['x'], first[0]['y'])], avoid_m=1.0)
+    assert goals == [] and summary['blocked'] == 1
+
+
+def test_robot_near_a_wall_starts_from_the_nearest_room():
+    goals, _ = run(room(0.5), robot=(0.86, 2.0))   # 4 cm from the west wall
+    assert len(goals) == 1
+
+
+def test_robot_off_the_map():
+    goals, summary = run(room(0.5), robot=(9.0, 9.0))
+    assert goals == [] and 'off the map' in summary['why']
+
+
+def test_tiny_frontier_specks_are_ignored():
+    g = room(0)
+    g[100, 100] = -1                       # one unknown cell in the middle of the room
+    goals, summary = run(g)
+    assert goals == [] and summary['frontiers'] == 0
+
+
+def test_frontier_near():
+    g = room(0.5)
+    h, w = g.shape
+    assert frontier_near(g.ravel(), w, h, RES, (0.0, 0.0), (3.6, 2.0), 0.5)
+    assert not frontier_near(g.ravel(), w, h, RES, (0.0, 0.0), (1.5, 2.0), 0.5)

@@ -93,9 +93,19 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
   agent (`rainbow_microros`), the ToF (`rainbow_tof`) and the head
   (`rainbow_head`) are separate programs: restarting the base disconnects
   neither the ESP nor the ToF, and the head can be tuned without touching the EKF.
-- Localization is map_server + AMCL (`rainbow_localization`) on a saved map in
-  `maps/`, read-only. slam_toolbox (`rainbow_slam`, autostart off) is only for
-  mapping a new place; never run both (both publish map -> odom). Its
+- Localization is map_server + AMCL (`rainbow_localization`) on a saved map,
+  read-only: the one in use on the data volume (`/data/rainbow/maps/`, `active`
+  names it; `rainbow_brain.maps`; the repo's `maps/` only seeds an empty volume).
+  slam_toolbox (`rainbow_slam`, autostart off) is only for mapping; never run both
+  (both publish map -> odom). The mapper (`rainbow_brain/mapper_node.py`, in
+  `web.launch.py`, 2026-12-10; the phone page's Map tab) swaps them: a new map, or
+  continuing the map in use from its pose graph (`map_file_name` and
+  `map_start_pose` in `maps/slam_session.yaml`, so AMCL must be sure), save (image +
+  pose graph, the old version in `maps/backup/`, the pose for `pose_keeper`), then
+  localization on it and a restart of the brain (per-map places, photos,
+  relocalization); use, rename, delete; auto map (frontier goals for Nav2, only
+  through gaps of 26 cm or more, goals with room to turn, `rainbow_brain.frontiers`).
+  Mapping follows supervisor: rainbow_slam running means mapping. Its
   localization mode was dropped: it adds its scans to the map and damaged it
   whenever it lost track. AMCL starts from the last pose it was sure of
   (`pose_keeper`, rainbow_drivers, in `localization.launch.py`: saved to
@@ -700,6 +710,13 @@ when new work comes up, add it here.
   Hailo's GStreamer pipeline (a leaky branch after the box overlay, on only while a
   page watches, per quality) would cost ~8-9% / ~15-16% there and spare rainbow_web
   the 225 KB frames. Needs a change in `hailo_tappas_ros2` and its image rebuilt.
+- Mapping on demand (the owner, 2026-12-10): the phone page's Map tab replaces the
+  Places and Status tabs (places at its bottom): New map / Continue, Auto map, Save
+  (name; the continued map's name updates it), Discard, the saved maps with pictures
+  (`/mapthumb/<name>.png`), use / rename / delete. The mapper and its unit tests
+  (`test_maps.py`, `test_frontiers.py`) are built; still to see on the robot: a new
+  map driven by hand and saved, continuing home_live, auto map with the owner
+  watching (it drives by itself), and Nav2 taking the new map after a switch.
 - Relocalization (`docs/brain.md` "Relocalization"; built 2026-12-10): the brain finds
   the pose that fits one lidar scan anywhere on the map (`rainbow_brain/relocalize.py`)
   and sends it to AMCL; at rest when AMCL is not sure for 10 s (no motion), and with a
