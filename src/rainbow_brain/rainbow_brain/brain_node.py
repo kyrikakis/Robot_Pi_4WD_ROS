@@ -353,6 +353,18 @@ class BrainNode(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self.inputs)
 
         self.amcl = None
+        # Put down since AMCL's last pose: its global reset publishes nothing until it next
+        # updates, so that pose (and "sure") stayed, at the floor spot, on a desk (2026-12-10).
+        # A marker file keeps it across restarts of the brain
+        # (the put-down time: AMCL's latched old pose, received at start, does not count)
+        self.stale_marker = os.path.join(self.data_dir, 'amcl_stale')
+        self.stale_since = None         # ROS time (s) of the put-down
+        try:
+            with open(self.stale_marker) as f:
+                self.stale_since = float(f.read().split()[0])
+        except (OSError, ValueError, IndexError):
+            pass
+        self.amcl_stale = self.stale_since is not None
         self.battery = None
         param = self.declare_parameter
         self.battery_monitor = BatteryMonitor(
@@ -659,6 +671,9 @@ class BrainNode(Node):
 
     def on_amcl(self, msg):
         self.amcl = msg
+        if self.amcl_stale and Time.from_msg(msg.header.stamp).nanoseconds * 1e-9 > (
+                self.stale_since or 0.0):
+            self.set_amcl_stale(False)
         self.amcl_updates += 1
         self.amcl_at = time.monotonic()
         if self.amcl_updates > 5:
@@ -708,6 +723,7 @@ class BrainNode(Node):
 
     def on_put_down(self, why=''):
         self.lifted = False
+        self.set_amcl_stale(True)       # lost wherever it was put (a desk?) until AMCL says
         self.lifted_pub.publish(Bool(data=False))
         relocalizing = self.global_localization_client.service_is_ready()
         if relocalizing:
@@ -718,6 +734,18 @@ class BrainNode(Node):
         self.say_playful(self.put_down_phrases)
         self.emit({'kind': 'put_down', 'relocalizing': relocalizing})
         self.state_changed()
+
+    def set_amcl_stale(self, stale):
+        self.amcl_stale = stale
+        self.stale_since = self.get_clock().now().nanoseconds * 1e-9 if stale else None
+        try:
+            if stale:
+                with open(self.stale_marker, 'w') as f:
+                    f.write(f'{self.stale_since:.3f} put down since AMCL last published a pose\n')
+            elif os.path.exists(self.stale_marker):
+                os.remove(self.stale_marker)
+        except OSError as e:
+            self.get_logger().warning(f'cannot update {self.stale_marker}: {e}')
 
     def say_playful(self, phrases):
         phrase = pick_phrase(phrases, self.last_phrase)
@@ -895,6 +923,9 @@ class BrainNode(Node):
         """(word, position std m, yaw std rad) from AMCL's covariance."""
         if self.amcl is None:
             return 'unknown', -1.0, -1.0
+        if self.amcl_stale:
+            # Put down since AMCL's last pose: lost until AMCL publishes again
+            return 'lost', 99.0, 9.9
         c = self.amcl.pose.covariance
         pos_std = math.sqrt(max(c[0], c[7], 0.0))
         yaw_std = math.sqrt(max(c[35], 0.0))
@@ -1030,7 +1061,7 @@ class BrainNode(Node):
         word, pos_std, yaw_std = self.certainty()
         if word == 'sure':
             return None
-        off = f' (about {pos_std:.1f} m off)' if pos_std >= 0 else ''
+        off = f' (about {pos_std:.1f} m off)' if 0 <= pos_std < 50 else ''
         return (f'I only know {word} where I am{off}, and driving to a place from a wrong '
                 'position could crash me into things. I must be sure first: turn in place '
                 'or drive forward a little so I can find myself, or someone sets my '

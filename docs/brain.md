@@ -184,7 +184,10 @@ standby, the brain says something playful ("Hey!", "Wheee!", "I can fly!"; a
 random one of `lift_phrases`, never the last one again) and the agent gets a
 `lifted` event (it does not speak on it). Put down: the brain says one of
 `put_down_phrases` ("Phew, solid ground!"), AMCL restarts global localization
-(the location is lost) and the agent gets `put_down`; the robot never moves by itself after that, the next move or "look
+(the location is lost; the brain counts itself lost until AMCL publishes a pose newer
+than the put-down, kept in `/data/rainbow/amcl_stale` across restarts: the reset
+publishes nothing, so AMCL's last pose and its "sure" stayed, and a trip from the desk
+was allowed, 2026-12-10) and the agent gets `put_down`; the robot never moves by itself after that, the next move or "look
 around" relocalizes. The lidar is frugal (`lidar_power`, see AGENTS.md): every
 move asks for it on `/lidar/wanted` and waits for the first scan (<= 8 s) before
 Nav2 gets the goal. The detector's IMU, with `/tf`, `/cmd_vel` and `/odom_raw`,

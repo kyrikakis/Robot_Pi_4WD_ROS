@@ -707,8 +707,11 @@ when new work comes up, add it here.
   spin refused the confirming turn ("Collision Ahead", the passage) and the search took
   15-17 s (fixed: 3-5 s; the other turn direction, then 15 deg, are tried). After the
   fixes "look around" found it (6 s), turned 30 deg there and back, AMCL sure; a stop 3 s
-  in had not stopped it (fixed). Still to see: that the lidar is not woken too often at
-  rest, and the stop. Next: pick-up detection while the motors
+  in had not stopped it (fixed). Put on the desk, the brain still said "sure" at the
+  floor spot (AMCL's global reset publishes no pose, the old one stayed): trips were
+  allowed (fixed: lost after a put-down until AMCL publishes again, marker
+  `/data/rainbow/amcl_stale`). Still to see: the desk again, that the lidar is not woken
+  too often at rest, and the stop. Next: pick-up detection while the motors
   are off (then automatic relocalization never turns after a pick-up), later "not
   floor" zones on the map (desk, bed, sofa). Then the photo fallback
   (v2) for furnished rooms like the living room. A 30 deg Nav2 turn moved AMCL's
