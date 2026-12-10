@@ -327,6 +327,7 @@ class BrainNode(Node):
         self.reloc_last = -1e9          # the last relocalization started
         self.reloc_backoff = self.reloc_retry
         self.reloc_rest_pose = False    # a pose sent at rest, waiting for the robot to move
+        self.reloc_stopped = False      # stop asked during a relocalization
         self.laser_offsets = {}         # scan frame: its pose (x, y, yaw) on base_frame
         # /brain/status every this many seconds (and on every change)
         status_period = self.declare_parameter('status_period', 1.0).value
@@ -1093,6 +1094,7 @@ class BrainNode(Node):
         return await self.run_nav2('driving', self.drive_client, goal, goal_handle, feedback)
 
     def stop(self):
+        self.reloc_stopped = True       # a relocalization running turns and sends no more
         self.attention.dismiss()        # "stop" also stops watching faces, and it stays so
         with self.roster_lock:
             self.roster.end()
@@ -2115,9 +2117,12 @@ class BrainNode(Node):
         turned = False
         half = self.reloc_confirm_turn / 2.0
         for angle in (self.reloc_confirm_turn, -self.reloc_confirm_turn, half, -half):
+            if self.reloc_stopped:
+                return False, 'stopped'
             ok, message = await self.turn(angle)
             if ok:
-                await self.turn(-angle)     # back; AMCL has its new scans either way
+                if not self.reloc_stopped:
+                    await self.turn(-angle)     # back; AMCL has its new scans either way
                 turned = True
                 break
             if message in ('cancelled', 'replaced by a new goal'):
@@ -2157,6 +2162,7 @@ class BrainNode(Node):
         if self.localizing:
             return False, 'already working out where I am'
         self.localizing = True
+        self.reloc_stopped = False
         self.reloc_last = time.monotonic()
         self.get_logger().info(f'relocalization ({reason})' + (', may turn' if move else ''))
         self.state_changed()
@@ -2168,6 +2174,9 @@ class BrainNode(Node):
                 if scan is None:
                     return False, 'no lidar scan'
                 result = await self.search_pose(scan)
+                if self.reloc_stopped:
+                    self.get_logger().info('relocalization: stopped')
+                    return False, 'stopped'
                 if result.status == 'found':
                     x, y, yaw = result.best.pose
                     await self.send_pose_estimate(x, y, yaw, self.reloc_pose_std,
@@ -2181,13 +2190,15 @@ class BrainNode(Node):
                         self.emit({'kind': 'relocalized', 'confirmed': True})
                         return True, 'found where I am'
                     self.get_logger().info(f'relocalization: not confirmed: {why}')
-                    if why in ('blocked', 'cancelled', 'replaced by a new goal'):
+                    if why in ('blocked', 'stopped', 'cancelled', 'replaced by a new goal'):
                         # Something too close to turn (a 45 deg look again would be refused
                         # too): the pose stays sent, unconfirmed, so trips stay refused
                         return False, ('blocked: found where I probably am, but something is '
                                        'too close for me to turn and check' if why == 'blocked'
                                        else why)
                 if round_ + 1 < rounds:
+                    if self.reloc_stopped:
+                        return False, 'stopped'
                     ok, message = await self.turn(self.reloc_retry_turn)
                     if not ok:
                         return False, f'could not turn to look again: {message}'
@@ -2214,7 +2225,9 @@ class BrainNode(Node):
             return
         self.say('Let me look around.')
         found, how = await self.relocalize('asked to look around', move=True)
-        if found:
+        if how in ('stopped', 'cancelled', 'replaced by a new goal'):
+            self.get_logger().info(f'look around: {how}')    # "stop" already answered
+        elif found:
             self.say('Got it, I know where I am now.')
             self.emit({'kind': 'localized'})
         elif how.startswith('blocked'):

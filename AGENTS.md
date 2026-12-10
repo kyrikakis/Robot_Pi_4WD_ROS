@@ -705,8 +705,10 @@ when new work comes up, add it here.
   put-down detected, AMCL reset, then the at-rest search got an empty scan (spinning
   up; fixed: >= 100 returns); "look around" and the button found the pose but Nav2's
   spin refused the confirming turn ("Collision Ahead", the passage) and the search took
-  15-17 s (fixed: 3-5 s; the other turn direction, then 15 deg, are tried). Still to see:
-  those fixes on the robot, and that the lidar is not woken too often at rest. Next: pick-up detection while the motors
+  15-17 s (fixed: 3-5 s; the other turn direction, then 15 deg, are tried). After the
+  fixes "look around" found it (6 s), turned 30 deg there and back, AMCL sure; a stop 3 s
+  in had not stopped it (fixed). Still to see: that the lidar is not woken too often at
+  rest, and the stop. Next: pick-up detection while the motors
   are off (then automatic relocalization never turns after a pick-up), later "not
   floor" zones on the map (desk, bed, sofa). Then the photo fallback
   (v2) for furnished rooms like the living room. A 30 deg Nav2 turn moved AMCL's

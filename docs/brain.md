@@ -638,7 +638,8 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   something close, seen in the passage) is tried the other way and then half as far;
   none goes: the pose stays sent, unconfirmed, and it asks to be moved a little.
   Nothing fits: a 45 deg turn and another look, 3 rounds, then AMCL's global
-  localization and "I'm not sure where I am". Nothing else turns to
+  localization and "I'm not sure where I am". "Stop" (any of them) ends it before its
+  next turn or pose (2026-12-10: a stop 3 s into a look around did not, and it turned). Nothing else turns to
   relocalize, and trips while not sure stay refused: the robot may have been put on a
   desk or a bed, where the lidar sees the walls just as well and only a person can
   tell it is safe to move (the owner, 2026-12-10).
