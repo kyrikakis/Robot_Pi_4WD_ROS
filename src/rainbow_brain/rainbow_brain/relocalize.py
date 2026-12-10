@@ -232,17 +232,18 @@ def with_earlier_look(matcher, candidates, earlier, motion, span=0.10,
 
 def local_candidates(matcher, r, a, poses, laser=(0.0, 0.0, 0.0)):
     """Candidates near given poses only (the earlier looks' candidates, where they are now
-    after the turn): ~1 s on the Pi instead of a whole-map search's 5-6 s."""
+    after the turn), fitted on every second beam: a fraction of a whole-map search."""
     out = []
     for pose in poses:
-        s, fine = matcher.refine(r, a, pose, laser, span=0.15, step=0.03,
+        _, fine = matcher.refine(r[::2], a[::2], pose, laser, span=0.15, step=0.03,
                                  aspan=math.radians(8), astep=math.radians(1))
+        s = float(matcher.fit(r, a, *(np.array([v]) for v in fine), laser)[0])
         out.append(Candidate(s, matcher.through_walls(r, a, fine, laser), fine))
     out.sort(key=lambda c: -(c.on_walls - 2.0 * c.through))
     return out
 
 
-def with_views(matcher, candidates, views, span=0.10, aspan=math.radians(5)):
+def with_views(matcher, candidates, views, span=0.04, aspan=math.radians(2)):
     """The candidates scored on every earlier look as well, averaged: views is a list of
     ((ranges, angles, laser), motion since that look, by the odometry). One look spoiled
     (legs right in front) no longer decides alone; a spot that fits only one look loses

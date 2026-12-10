@@ -2317,7 +2317,9 @@ class BrainNode(Node):
                 return (*decide(candidates, self.reloc_min_on_walls, self.reloc_max_through,
                                 self.reloc_margin), candidates)
             seen = [((v[0], v[1], v[2]), compose(inverse(v[3]), odom)) for v in views[-3:]]
-            both = await self.in_thread(with_views, self.matcher, candidates, seen)
+            # The best 8 only, closely (the odometry is good over a turn in place): 15 with
+            # a wide search took 7-12 s a look on the Pi (2026-12-10)
+            both = await self.in_thread(with_views, self.matcher, candidates[:8], seen)
             return (*decide(both, self.reloc_min_on_walls - 0.05,
                             self.reloc_max_through + 0.05, self.reloc_margin), both)
 
@@ -2335,7 +2337,7 @@ class BrainNode(Node):
             status, best, candidates = await scored(whole.candidates)
             how = 'whole map'
         if odom is not None:
-            self.reloc_pool = [(c.pose, odom, now) for c in candidates[:15]]
+            self.reloc_pool = [(c.pose, odom, now) for c in candidates[:8]]
             self.reloc_views = (views + [(r, a, laser, odom, now)])[-4:]
         result = Result(status, best, candidates, time.monotonic() - started)
         self.get_logger().info(
