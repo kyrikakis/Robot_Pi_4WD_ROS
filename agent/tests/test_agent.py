@@ -420,14 +420,14 @@ def test_wants_where():
     assert not wants_where('What do you see?')
 
 
-def test_where_question_answered_from_a_photo_checks_where_am_i():
-    conv, llm, robot = make(message(calls=[tool_call('capture_photo')]),
-                            message('I am in the living room.'),
-                            message(calls=[tool_call('where_am_i')]),
-                            message("I'm near summer's room."))
+def test_where_question_calls_where_am_i_before_the_model():
+    conv, llm, robot = make(message("I'm near summer's room."))
     assert run(conv.user_says('Where are you now?')) == "I'm near summer's room."
-    assert [c[0] for c in robot.calls] == ['capture_photo', 'where_am_i']
-    assert 'where_am_i' in llm.requests[2]['messages'][-1]['content']
+    assert [c[0] for c in robot.calls] == ['where_am_i']
+    assert len(llm.requests) == 1                          # the model only words it
+    sent = llm.requests[0]['messages']
+    assert sent[-1]['role'] == 'tool' and sent[-2]['tool_calls'][0]['function']['name'] \
+        == 'where_am_i'
 
 
 def test_relocalize_only_after_asking_to_turn():

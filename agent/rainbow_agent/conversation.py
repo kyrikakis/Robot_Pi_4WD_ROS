@@ -515,6 +515,25 @@ class Conversation:
                             tool_calls=self.turn_calls, prompt_tokens=self.tokens[0],
                             completion_tokens=self.tokens[1], session_turns=self.turns)
 
+    async def _call_first(self, name, called):
+        """Call a skill before the model, as if it had (a tool call and its result in the
+        session), for questions whose tool is certain."""
+        call_id = f'first-{name}-{self.turns}'
+        self.messages.append({'role': 'assistant', 'content': '', 'tool_calls': [
+            {'id': call_id, 'type': 'function',
+             'function': {'name': name, 'arguments': '{}'}}]})
+        self.status.set(phase='calling_skill', skill=name)
+        result = await self.robot.call(name, {})
+        self.status.set(phase='thinking', skill='', last_skill=skill_line(name, {}, result))
+        if name == 'where_am_i' and result.get('ask_to_turn'):
+            self.offer_relocalize = 2
+        if self.on_tool:
+            self.on_tool(name, {}, result)
+        self.messages.append({'role': 'tool', 'tool_call_id': call_id,
+                              'content': json.dumps(result)})
+        called.add(name)
+        self.turn_calls += 1
+
     async def _turn(self, said=None):
         """said: the person's words that started this turn (None for robot events)."""
         calls = 0
@@ -527,6 +546,12 @@ class Conversation:
             # Their answer to "may I turn?", or asked outright ("find where you are")
             self.allowed.add('relocalize')
         self.offer_relocalize = max(0, self.offer_relocalize - 1)
+        if said and wants_where(said) and not wants_relocalize(said):
+            # "Where are you?": asked at once, before the model (it took ~3 s to decide;
+            # the brain's lidar look and its "Let me check." start ~0.5 s after they
+            # stopped talking now); the model then only words the answer
+            await self._call_first('where_am_i', called)
+            calls += 1
         while True:
             message = await self._complete(tools=calls < self.cfg.max_tool_calls)
             tool_calls = message.tool_calls or []
