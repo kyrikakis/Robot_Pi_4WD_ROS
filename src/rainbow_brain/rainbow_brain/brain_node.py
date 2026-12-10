@@ -337,6 +337,10 @@ class BrainNode(Node):
         param_ = self.declare_parameter
         self.map_yaml = param_('map_yaml', '').value
         self.reloc_after = param_('relocalize_after_s', 10.0).value
+        # Lost outright (AMCL's global localization: a map switch, no saved pose) there is
+        # nothing to wait for: this soon instead, with the lidar woken meanwhile
+        self.reloc_after_lost = param_('relocalize_after_lost_s', 2.0).value
+        self.reloc_soon = False         # about to relocalize at rest: the lidar spins up
         self.reloc_retry = param_('relocalize_retry_s', 60.0).value
         # Looks, 45 deg apart: a full circle (3 gave up too easily, 2026-12-10)
         self.reloc_rounds = param_('relocalize_rounds', 8).value
@@ -869,7 +873,7 @@ class BrainNode(Node):
     # The lidar for moves
 
     def publish_lidar_wanted(self):
-        wanted = (self.lidar_users > 0 or self.localizing) and not self.lifted
+        wanted = (self.lidar_users > 0 or self.localizing or self.reloc_soon) and not self.lifted
         self.lidar_wanted_pub.publish(Bool(data=wanted))
 
     async def wait_for_lidar(self):
@@ -2266,18 +2270,25 @@ class BrainNode(Node):
     def check_relocalize(self):
         """AMCL not sure for relocalize_after_s at rest: relocalize without moving."""
         now = time.monotonic()
-        if self.amcl is None or self.certainty()[0] == 'sure':
+        word = self.certainty()[0] if self.amcl is not None else ''
+        if self.amcl is None or word == 'sure':
             self.unsure_since = None
+            self.reloc_soon = False
             self.reloc_backoff = self.reloc_retry
             if self.amcl is not None:
                 self.set_carried(False)
             return
         if self.unsure_since is None:
             self.unsure_since = now
-        if (not self.can_relocalize() or self.localizing or self.reloc_rest_pose or self.carried
-                or self.power_state not in (None, 'awake') or self.driving()
-                or now - self.unsure_since < self.reloc_after
-                or now - self.reloc_last < self.reloc_backoff):
+        wait = self.reloc_after_lost if word == 'lost' else self.reloc_after
+        blocked = (not self.can_relocalize() or self.localizing or self.reloc_rest_pose
+                   or self.carried or self.power_state not in (None, 'awake') or self.driving()
+                   or now - self.reloc_last < self.reloc_backoff)
+        soon = not blocked and now - self.unsure_since >= wait - 3.0
+        if soon != self.reloc_soon:
+            self.reloc_soon = soon      # the lidar spins up (~2.5 s) before the search
+            self.publish_lidar_wanted()
+        if blocked or now - self.unsure_since < wait:
             return
         self.executor.create_task(self.relocalize_at_rest)
 

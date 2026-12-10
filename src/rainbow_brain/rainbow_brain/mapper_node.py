@@ -551,9 +551,13 @@ class Mapper(Node):
     def restart_localization(self, text):
         """Localization and the brain on the active map (both read it at start)."""
         self.set_busy('Starting localization')
+        # side by side: one after the other took ~17 s before the brain could look
+        brain = threading.Thread(target=self.supervisorctl,
+                                 args=('restart', self.brain_program), daemon=True)
+        brain.start()
         self.supervisorctl('stop', self.loc_program)
         self.supervisorctl('start', self.loc_program)
-        self.supervisorctl('restart', self.brain_program)
+        brain.join(timeout=90.0)
         self.tell(text)
 
     # Auto map
