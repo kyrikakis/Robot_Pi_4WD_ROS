@@ -2129,6 +2129,9 @@ function setup() {
   // Sleep: this page's camera view off for the sleep (it would wake the robot straight
   // away), not saved; back on once the robot is awake again (renderStatus)
   $('#btn-sleep').addEventListener('click', () => {
+    // Not asleep yet: a "slept" left from an earlier sleep turned the camera straight back
+    // on while still awake, and its view woke the robot 2 s after it fell asleep (2026-12-10)
+    state.sawSleep = false;
     if (state.cameraOn) {
       state.cameraOffForSleep = true;
       setCameraOn(false, false);
