@@ -344,6 +344,7 @@ class BrainNode(Node):
         self.reloc_rest_pose = False    # a pose sent at rest, waiting for the robot to move
         self.reloc_stopped = False      # stop asked during a relocalization
         self.laser_offsets = {}         # scan frame: its pose (x, y, yaw) on base_frame
+        self.reloc_found = None         # the pose the last search found (x, y, yaw)
         # /brain/status every this many seconds (and on every change)
         status_period = self.declare_parameter('status_period', 1.0).value
         if not self.map_name:
@@ -980,13 +981,21 @@ class BrainNode(Node):
             return 'roughly', pos_std, yaw_std
         return 'lost', pos_std, yaw_std
 
-    def where_am_i(self):
-        """Return where the robot is, for the agent and the WhereAmI service."""
-        pose = self.pose()
-        word = self.certainty()[0]
+    def where_am_i(self, found=None):
+        """Return where the robot is, for the agent and the WhereAmI service. found: a pose
+        the lidar just found (relocalization at rest), described as a good guess."""
+        if found is not None:
+            pose, word = found, 'roughly'
+        else:
+            pose, word = self.pose(), self.certainty()[0]
         if pose is None:
             return {'ok': True, 'localized': False, 'certainty': word,
                     'description': "I don't know where I am: there is no map position yet."}
+        if word in ('lost', 'unknown'):
+            # No "best guess" from the old pose: after a pick-up it is wherever it was picked
+            # up ("I think I am in the bedroom" from the living room, 2026-12-10)
+            return {'ok': True, 'localized': False, 'certainty': word,
+                    'description': "I'm not sure where I am."}
         x, y, yaw = pose
         with self.places_lock:
             matcher = self.matcher     # a place behind a wall is not near (the map's walls)
@@ -1004,6 +1013,24 @@ class BrainNode(Node):
             out['room'] = near.room
         if ahead is not None:
             out['facing_place'] = ahead.name
+        return out
+
+    async def where_am_i_looking(self):
+        """where_am_i, looking with the lidar first when not sure (no motion: it may stand on
+        a desk). Still unknown: the agent is told to ask whether it may turn."""
+        found = None
+        if self.certainty()[0] != 'sure' and self.can_relocalize() and not self.localizing:
+            self.reloc_found = None
+            ok, _ = await self.relocalize('asked where I am', move=False)
+            if ok:
+                found = self.reloc_found
+        out = self.where_am_i(found)
+        if found is None and out['certainty'] != 'sure' and self.can_relocalize():
+            out['description'] += ' My lidar could not tell from here.'
+            out['ask_to_turn'] = True
+            out['next'] = ('ask them if it is safe for you to turn a little to find out (on '
+                           'the floor, with some room around you); only if they say yes, call '
+                           'relocalize')
         return out
 
     def state(self):
@@ -2334,11 +2361,14 @@ class BrainNode(Node):
         self.get_logger().info(f'relocalization ({reason})' + (', may turn' if move else ''))
         self.state_changed()
         found, how = False, ''
+        start = self.odom_yaw() if move else None
         try:
             if move and self.certainty()[0] == 'sure':
                 found, how = await self._check_when_sure()
             else:
                 found, how = await self._relocalize(move)
+            if start is not None:
+                await self.face_back(start)
             return found, how
         finally:
             self.localizing = False
@@ -2347,6 +2377,26 @@ class BrainNode(Node):
                 'stopped', 'cancelled', 'replaced by a new goal') else 'failed')
             self.reloc_status(state, how[0].upper() + how[1:] if how and how != 'found where I am'
                               else 'I know where I am' if found else state, move=move)
+
+    def odom_yaw(self):
+        """The robot's heading in the odometry frame (steady: the map frame jumps with each
+        pose estimate), or None."""
+        try:
+            t = self.tf_buffer.lookup_transform(self.odom_frame, self.base_frame, Time())
+        except TransformException:
+            return None
+        return yaw_of(t.transform.rotation)
+
+    async def face_back(self, start, tolerance=math.radians(8)):
+        """Turn back to the heading a relocalization started from (the owner: it ends where
+        it was, not turned); not after a stop or a pick-up."""
+        now = self.odom_yaw()
+        if now is None or self.reloc_stopped or self.lifted or self.low_battery:
+            return
+        left = angle_diff(start, now)
+        if abs(left) > tolerance:
+            self.reloc_status('active', 'Turning back to where I was facing', move=True)
+            await self.turn(left)
 
     async def _check_when_sure(self):
         """Asked to relocalize while sure (the phone's button): look, but never turn (the
@@ -2383,6 +2433,7 @@ class BrainNode(Node):
                 return False, 'stopped'
             if result.status == 'found':
                 x, y, yaw = result.best.pose
+                self.reloc_found = (x, y, yaw)
                 here = self.pose()
                 agrees = (here is not None and self.certainty()[1] < 1.0
                           and math.hypot(here[0] - x, here[1] - y) < 0.4
@@ -2800,8 +2851,19 @@ class LinkHandler:
              'headers': headers if isinstance(headers, dict) else {}})))
         return {'ok': True, 'message': f'playing {title or "the song"}'}
 
-    def skill_where_am_i(self):
-        return self.node.where_am_i()
+    async def skill_where_am_i(self):
+        return await self.node.where_am_i_looking()
+
+    async def skill_relocalize(self):
+        """Turn in place to find where it is: only offered after where_am_i asked whether
+        it may turn and the person said yes (agent side)."""
+        node = self.node
+        found, how = await node.relocalize('asked by the agent: a person said it may turn',
+                                           move=True)
+        out = {'ok': found, 'message': how}
+        if found:
+            out['now'] = node.where_am_i()['description']
+        return out
 
     def skill_get_state(self):
         return self.node.state()

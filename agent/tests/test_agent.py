@@ -429,6 +429,19 @@ def test_where_question_answered_from_a_photo_checks_where_am_i():
     assert 'where_am_i' in llm.requests[2]['messages'][-1]['content']
 
 
+def test_relocalize_only_after_asking_to_turn():
+    conv, llm, robot = make(message(calls=[tool_call('relocalize')]), message('Done.'))
+    run(conv.user_says('Turn around and find yourself.'))
+    assert 'relocalize' not in [c[0] for c in robot.calls]      # refused: not offered
+    tools = llm.requests[0]['tools']
+    assert 'relocalize' not in [t['function']['name'] for t in tools]
+    conv.offer_relocalize = True                               # where_am_i asked
+    llm.script[:] = [message(calls=[tool_call('relocalize')]), message('Found it!')]
+    run(conv.user_says('Yes, go ahead.'))
+    assert 'relocalize' in [c[0] for c in robot.calls]
+    assert 'relocalize' in [t['function']['name'] for t in llm.requests[-2]['tools']]
+
+
 def test_questions_about_itself_want_a_tool():
     assert wants_action('Which places do you know?')
     assert wants_action('Where are you right now?')

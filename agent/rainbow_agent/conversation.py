@@ -199,6 +199,7 @@ class Conversation:
         self.on_tool = on_tool          # callback(name, args, result), for display
         self.web = web                  # rainbow_agent.web.Web (None: no internet)
         self.allowed = set()            # on-request tools offered in this turn
+        self.offer_relocalize = False   # where_am_i asked whether it may turn: next turn
         self.lock = asyncio.Lock()
         self.messages = []
         self.pending_events = []
@@ -522,6 +523,9 @@ class Conversation:
         photo_nudged = False
         where_nudged = False
         self.allowed = self.on_request(said) if said else set()
+        if said and self.offer_relocalize:
+            self.allowed.add('relocalize')      # their answer to "may I turn?"
+        self.offer_relocalize = False
         while True:
             message = await self._complete(tools=calls < self.cfg.max_tool_calls)
             tool_calls = message.tool_calls or []
@@ -611,6 +615,9 @@ class Conversation:
                     result = {'ok': False, 'message': problem}
                 elif name in ON_REQUEST:
                     result = await self.internet(name, args)
+                elif name == 'relocalize' and 'relocalize' not in self.allowed:
+                    result = {'ok': False, 'message': 'only after where_am_i asked whether you '
+                              'may turn and the person said yes'}
                 elif name == 'end_conversation':
                     self.go_on = False
                     result = {'ok': True, 'message': 'I stop listening after this reply'}
@@ -626,6 +633,8 @@ class Conversation:
                     if dropped:
                         result['note'] = (f'{" and ".join(dropped)} left out: only save what '
                                           'the person said')
+                    if name == 'where_am_i' and result.get('ask_to_turn'):
+                        self.offer_relocalize = True
                     if name == 'remember_face':
                         # Said yes to it: it stays confirmed (e.g. for after a forget_face)
                         said_name = str(args.get('name', '')).strip()

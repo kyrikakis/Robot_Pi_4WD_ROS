@@ -48,8 +48,14 @@ TOOLS = [
     _tool('where_am_i',
           'Where the robot is, in words: room, nearest known place, what it faces, and '
           'how sure it is. Call it every time you are asked where you are (you may have '
-          'moved). "1.2 m from the place called living room" means near it, not in it; a '
-          'photo shows what is in view, which can be another room through a door.'),
+          'moved); not sure, it looks with its lidar first (a few seconds). "1.2 m from the '
+          'place called living room" means near it, not in it; a photo shows what is in '
+          'view, which can be another room through a door.'),
+    # Offered only on the turn after where_am_i asked to turn (Conversation)
+    _tool('relocalize',
+          'Turn in place a little to find out where you are (30 degrees there and back, '
+          'maybe more; it ends facing the way it started). Only after you asked whether it '
+          'is safe to turn and they said yes.'),
     _tool('get_state',
           "The robot's state: what it is doing, battery voltage, whether it knows where "
           'it is.'),
@@ -153,7 +159,10 @@ ON_REQUEST = {'web_search', 'weather', 'play_music'}
 # Offered only while several people are in view: one more tool made the local model
 # worse at unrelated requests (it drove with an empty battery, ended no goodbye)
 SITUATIONAL = {'switch_face'}
-EVERYDAY_TOOLS = [t for t in TOOLS if t['function']['name'] not in SITUATIONAL | ON_REQUEST]
+# Offered only right after where_am_i asked whether it may turn (the person's answer)
+OFFERED = {'relocalize'}
+EVERYDAY_TOOLS = [t for t in TOOLS
+                  if t['function']['name'] not in SITUATIONAL | ON_REQUEST | OFFERED]
 
 
 def tools_for(several_people=False, extra=()):

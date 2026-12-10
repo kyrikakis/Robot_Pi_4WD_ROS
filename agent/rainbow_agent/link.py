@@ -18,7 +18,8 @@ import json
 import websockets
 
 # Moves can take a while (a full turn, a 1 m drive); questions should be quick
-SLOW = {'turn': 40.0, 'drive_forward': 40.0}
+# where_am_i may look with the lidar first (~5-15 s); relocalize turns, maybe 3 times
+SLOW = {'turn': 40.0, 'drive_forward': 40.0, 'where_am_i': 30.0, 'relocalize': 150.0}
 TIMEOUT = 10.0
 
 

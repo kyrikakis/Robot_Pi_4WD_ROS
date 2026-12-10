@@ -228,6 +228,10 @@ class SimRobot:
         self.tracking = ''
         return {'ok': True, 'message': STOP_TRACKING}
 
+    async def _relocalize(self):
+        self.certainty = 'sure'
+        return {'ok': True, 'message': 'found where I am (simulated)'}
+
     async def _capture_photo(self):
         return {'ok': False, 'message': 'my camera is off (simulated robot)'}
 
