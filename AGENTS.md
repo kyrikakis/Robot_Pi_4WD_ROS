@@ -715,8 +715,12 @@ when new work comes up, add it here.
   sure again (`/data/rainbow/carried`). A look around from the floor took 3 looks (one
   ambiguous, one AMCL at 0.42 m) before sure; since then one more confirming turn
   before a new look, and the steps show in a banner on the phone page
-  (`/relocalize/status`). Still to see: those, that the lidar is not woken too often at
-  rest, and the stop. Next: pick-up detection while the motors
+  (`/relocalize/status`). The next look around: AMCL sure on the third look, then my
+  check of the scan at its pose failed by a hair (0.70 < 0.7) and global localization
+  threw the right pose away (fixed: up to 3 settling turns, no new pose where AMCL
+  agrees, a looser check once AMCL is sure, global localization only when nothing fit).
+  The pick-up lines were spoken while quiet (the answer window); never now. Still to
+  see: those, that the lidar is not woken too often at rest, and the stop. Next: pick-up detection while the motors
   are off (then automatic relocalization never turns after a pick-up), later "not
   floor" zones on the map (desk, bed, sofa). Then the photo fallback
   (v2) for furnished rooms like the living room. A 30 deg Nav2 turn moved AMCL's

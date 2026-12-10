@@ -183,7 +183,8 @@ refused ("someone is holding me"), `/lifted` is true, so the lidar goes to
 standby, the brain says something playful ("Hey!", "Wheee!", "I can fly!"; a
 random one of `lift_phrases`, never the last one again) and the agent gets a
 `lifted` event (it does not speak on it). Put down: the brain says one of
-`put_down_phrases` ("Phew, solid ground!"), AMCL restarts global localization
+`put_down_phrases` ("Phew, solid ground!"; neither ever while quiet, not even within
+the answer window), AMCL restarts global localization
 (the location is lost; the brain counts itself lost until AMCL publishes a pose newer
 than the put-down, kept in `/data/rainbow/amcl_stale` across restarts: the reset
 publishes nothing, so AMCL's last pose and its "sure" stayed, and a trip from the desk
@@ -642,8 +643,12 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   AMCL's pose, best within 10 cm and 3 deg); a turn Nav2 refuses ("Collision Ahead":
   something close, seen in the passage) is tried the other way and then half as far;
   none goes: the pose stays sent, unconfirmed, and it asks to be moved a little. AMCL
-  close but not yet sure after it (0.42 m, 2026-12-10): one more turn there and back
-  (a new search sent a new pose, which reset AMCL to 0.3 m: sure, rough, sure again).
+  close but not yet sure after it: up to 3 turns there and back (sides alternating),
+  and a new look sends no new pose where AMCL already agrees (each new pose reset AMCL
+  to 0.3 m: on 2026-12-10 sure, rough, sure again). AMCL sure, the scan at its pose
+  needs only 0.6 on walls and 25 % through walls (a right pose in the passage scored
+  0.70 and failed the search's 0.7, and the global localization that followed threw it
+  away; global localization now only when nothing fit and AMCL is lost too).
   Each step is on `/relocalize/status`, shown in a banner on the phone page (with Stop).
   Nothing fits: a 45 deg turn and another look, 3 rounds, then AMCL's global
   localization and "I'm not sure where I am". "Stop" (any of them) ends it before its

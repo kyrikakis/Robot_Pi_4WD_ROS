@@ -171,7 +171,7 @@ from rainbow_brain.lift import LIFT_PHRASES, LiftDetector, pick_phrase, PUT_DOWN
 from rainbow_brain.link import LinkServer, load_token
 from rainbow_brain.people import People
 from rainbow_brain.places import PlaceStore
-from rainbow_brain.relocalize import MapMatcher, scan_points
+from rainbow_brain.relocalize import angle_diff, MapMatcher, scan_points
 from rainbow_interfaces.action import Drive, GoToPlace, MoveHead, Turn
 from rainbow_interfaces.msg import (AgentStatus, BrainStatus, Place as PlaceMsg, TrackerStatus,
                                     Utterance)
@@ -775,7 +775,7 @@ class BrainNode(Node):
         phrase = pick_phrase(phrases, self.last_phrase)
         if phrase:
             self.last_phrase = phrase
-            self.say(phrase)
+            self.say(phrase, chatter=True)      # quiet: not even in the answer window
 
     # The lidar for moves
 
@@ -1187,10 +1187,11 @@ class BrainNode(Node):
             self.hush_until = now + 8.0
         self.last_asked = -1e9          # quiet mode: a stop asked for nothing to be said
 
-    def say(self, text, answer=False, listen=None):
+    def say(self, text, answer=False, listen=None, chatter=False):
         """Speak; while quiet only an answer (or within answer_window of being asked).
 
         listen: the agent's decision, passed to the voice node once spoken (None: none).
+        chatter: never an answer (the pick-up lines): never said while quiet.
         """
         if listen and time.monotonic() < self.end_until:
             listen = False              # after "stop" the conversation is over
@@ -1198,8 +1199,8 @@ class BrainNode(Node):
             if listen is not None:      # nothing to say, but a decision (ended in silence)
                 self.listen_pub.publish(Bool(data=listen))
             return
-        if self.quiet and not answer and \
-                time.monotonic() - self.last_asked > self.answer_window:
+        if self.quiet and (chatter or not answer and
+                           time.monotonic() - self.last_asked > self.answer_window):
             self.get_logger().info(f'quiet, not saying: {text}')
             return
         self.get_logger().info(f'say: {text}')
@@ -2172,46 +2173,52 @@ class BrainNode(Node):
         return result
 
     async def confirm_pose(self):
-        """Turn there and back so AMCL takes in new scans; (ok, why not). A turn Nav2
-        refuses (its collision check: something close to the footprint, 2026-12-10 in the
-        passage) is tried the other way, then half as far; 'blocked' if none goes."""
+        """Turn there and back so AMCL takes in new scans, up to 3 times while it closes in;
+        (ok, why not). A turn Nav2 refuses (its collision check: something close to the
+        footprint, 2026-12-10 in the passage) is tried the other way, then half as far;
+        'blocked' if none goes. Sure, the scan must still roughly fit at AMCL's pose."""
         self.reloc_status('active', 'Turning 30° there and back to check', move=True)
-        turned = False
         half = self.reloc_confirm_turn / 2.0
-        for angle in (self.reloc_confirm_turn, -self.reloc_confirm_turn, half, -half):
+        angle = None
+        for angle_ in (self.reloc_confirm_turn, -self.reloc_confirm_turn, half, -half):
             if self.reloc_stopped:
                 return False, 'stopped'
-            ok, message = await self.turn(angle)
+            ok, message = await self.turn(angle_)
             if ok:
-                if not self.reloc_stopped:
-                    await self.turn(-angle)     # back; AMCL has its new scans either way
-                turned = True
+                angle = angle_
                 break
             if message in ('cancelled', 'replaced by a new goal'):
                 return False, message
-            self.get_logger().info(f'relocalization: a {math.degrees(angle):.0f} deg turn '
+            self.get_logger().info(f'relocalization: a {math.degrees(angle_):.0f} deg turn '
                                    f'failed ({message})')
-        if not turned:
+        if angle is None:
             return False, 'blocked'
-        await self.sleep(1.0)
-        word, pos_std, yaw_std = self.certainty()
-        if word != 'sure' and pos_std < 1.0 and not self.reloc_stopped:
-            # Close (0.42 m on 2026-12-10): one more turn lets AMCL settle; a new search
-            # would send a new pose and reset it to 0.3 m again
-            self.reloc_status('active', 'Not sure yet: one more turn', move=True)
-            if (await self.turn(angle))[0] and not self.reloc_stopped:
-                await self.turn(-angle)
+        word = pos_std = yaw_std = None
+        for settle in range(3):         # out (done the first time) and back, sides alternating
+            if self.reloc_stopped:
+                return False, 'stopped'
+            if settle:
+                # Close but not sure (0.18 m / 0.22 rad, 0.42 m on 2026-12-10): more turns let
+                # AMCL settle; a new search sent a new pose, which reset it (sure, rough, lost)
+                self.reloc_status('active', 'Not sure yet: one more turn', move=True)
+                angle = -angle
+                if not (await self.turn(angle))[0]:
+                    break
+            await self.turn(-angle)
             await self.sleep(1.0)
             word, pos_std, yaw_std = self.certainty()
+            if word == 'sure' or pos_std >= 1.0:
+                break
         if word != 'sure':
             return False, f'AMCL is not sure (+-{pos_std:.2f} m, +-{yaw_std:.2f} rad)'
         pose, scan = self.pose(), await self.take_scan()
         if pose is None or scan is None:
             return False, 'no pose or no scan to check it'
-        # Near AMCL's pose (it is never exactly the best fit: 0.68 at it on 2026-12-10)
+        # AMCL sure is evidence of its own: a looser check than the search's, to catch
+        # "sure but wrong" (0.70 at a right pose in the passage failed 0.7, 2026-12-10)
         check = await self.in_thread(self.matcher.check, scan[0], scan[1], pose, scan[2],
                                      0.10, math.radians(3))
-        if not check.passes(self.reloc_min_on_walls, self.reloc_max_through):
+        if not check.passes(self.reloc_min_on_walls - 0.1, self.reloc_max_through + 0.05):
             return False, (f'the scan does not fit where AMCL says (on walls '
                            f'{check.on_walls:.2f}, through walls {check.through:.0%})')
         return True, ''
@@ -2264,10 +2271,19 @@ class BrainNode(Node):
                 return False, 'stopped'
             if result.status == 'found':
                 x, y, yaw = result.best.pose
-                self.reloc_status('active', f'Found: x {x:.1f} y {y:.1f}, telling the map',
-                                  **look)
-                await self.send_pose_estimate(x, y, yaw, self.reloc_pose_std,
-                                              self.reloc_yaw_std)
+                here = self.pose()
+                agrees = (here is not None and self.certainty()[1] < 1.0
+                          and math.hypot(here[0] - x, here[1] - y) < 0.4
+                          and abs(angle_diff(here[2], yaw)) < 0.35)
+                if agrees and move:
+                    # AMCL already has it: a new pose would only reset it to 0.3 m
+                    self.reloc_status('active', f'Found: x {x:.1f} y {y:.1f}, as the map thinks',
+                                      **look)
+                else:
+                    self.reloc_status('active', f'Found: x {x:.1f} y {y:.1f}, telling the map',
+                                      **look)
+                    await self.send_pose_estimate(x, y, yaw, self.reloc_pose_std,
+                                                  self.reloc_yaw_std)
                 if not move:
                     self.reloc_rest_pose = True
                     self.emit({'kind': 'relocalized', 'confirmed': False})
@@ -2301,8 +2317,14 @@ class BrainNode(Node):
                                        'on_walls': round(c.on_walls, 2),
                                        'through_walls': round(c.through, 2)}
                                       for c in (result.candidates or [])[:5]]})
-        if move and self.global_localization_client.service_is_ready():
+        if (move and result is not None and result.status != 'found'
+                and self.certainty()[1] >= 1.0
+                and self.global_localization_client.service_is_ready()):
+            # Nothing fit and AMCL has nothing either; a found pose AMCL could not yet
+            # confirm stays (global localization threw a right one away, 2026-12-10)
             self.global_localization_client.call_async(EmptySrv.Request())
+        if result is not None and result.status == 'found':
+            return False, 'found where I probably am, but could not confirm it'
         return False, ('the lidar fits more than one place' if result is not None
                        and result.status == 'ambiguous' else 'the lidar fits no place')
 
