@@ -1436,8 +1436,9 @@ def map_thumb_png(path, size):
         pad = 4
         img = img[max(rows.min() - pad, 0):rows.max() + pad + 1,
                   max(cols.min() - pad, 0):cols.max() + pad + 1]
-    out = np.zeros(img.shape + (4,), dtype=np.uint8)   # BGRA, unknown: clear
-    out[img > 230] = (232, 232, 232, 255)               # free, as grids.map_rgba
+    out = np.zeros(img.shape + (4,), dtype=np.uint8)   # BGRA, as grids.map_rgba
+    out[...] = grids.UNKNOWN_BGR + (255,)               # unexplored
+    out[img > 230] = (232, 232, 232, 255)               # explored, free
     out[img < 100] = (24, 24, 24, 255)                  # walls
     h, w = img.shape
     scale = min(1.0, size / max(h, w))

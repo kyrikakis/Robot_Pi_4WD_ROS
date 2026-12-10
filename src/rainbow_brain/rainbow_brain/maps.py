@@ -24,8 +24,12 @@ import yaml
 
 EXTS = ('.yaml', '.pgm', '.posegraph', '.data')
 NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,39}$')
-# map_saver's defaults (trinary): occupied from 65 %, free up to 25 %
+# Cells (0-100) written as occupied from 65 %, free up to 25 % (map_saver's)
 OCCUPIED, FREE = 65, 25
+# The yaml's free_thresh must stay under unknown's 205 grey (occupancy 0.19608), as
+# map_saver writes it: at 0.25 map_server loaded every unknown pixel as free (the first
+# maps saved here, 2026-12-10: unexplored space was free for the page, AMCL and Nav2)
+FREE_THRESH = 0.196
 
 
 def clean_name(text):
@@ -195,7 +199,7 @@ class MapStore:
         meta = {'image': os.path.basename(stem) + '.pgm', 'mode': 'trinary',
                 'resolution': float(resolution),
                 'origin': [float(round(v, 4)) for v in origin],
-                'negate': 0, 'occupied_thresh': OCCUPIED / 100.0, 'free_thresh': FREE / 100.0}
+                'negate': 0, 'occupied_thresh': OCCUPIED / 100.0, 'free_thresh': FREE_THRESH}
         atomic_write(stem + '.yaml', yaml.safe_dump(meta, sort_keys=False))
 
     def install(self, tmp_stem, name):

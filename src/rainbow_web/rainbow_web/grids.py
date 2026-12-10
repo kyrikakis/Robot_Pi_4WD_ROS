@@ -31,10 +31,15 @@ def compose(a, b):
     return ax + c * bx - s * by, ay + s * bx + c * by, ayaw + byaw
 
 
+UNKNOWN_BGR = (105, 99, 94)   # unexplored on the map: mid grey, a little blue (BGR)
+
+
 def map_rgba(data, width, height):
     """Turn an OccupancyGrid into an RGBA image, row 0 at the top (the grid's last row).
 
-    Unknown cells are transparent, free cells light, occupied ones dark.
+    Free cells (explored) light, occupied ones (walls, things) near black, unknown cells
+    (unexplored) a mid grey, so walls show against both and the map's own unknown is
+    not the page's background.
     """
     grid = np.asarray(data, dtype=np.int16).reshape(height, width)[::-1]
     known = grid >= 0
@@ -45,7 +50,8 @@ def map_rgba(data, width, height):
     img[..., 0] = grey
     img[..., 1] = grey
     img[..., 2] = grey
-    img[..., 3] = np.where(known, 255, 0).astype(np.uint8)
+    img[~known, :3] = UNKNOWN_BGR
+    img[..., 3] = 255
     return img
 
 

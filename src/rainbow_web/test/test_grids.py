@@ -3,7 +3,7 @@ import math
 import numpy as np
 from rainbow_web.grids import (clamp, compact_scan, compose, costmap_rgba, drive_command,
                                jpeg_from_cdr, map_rgba, quaternion_from_yaw, strafe_command,
-                               thin_path, voxel_columns, yaw_from_quaternion)
+                               thin_path, UNKNOWN_BGR, voxel_columns, yaw_from_quaternion)
 
 
 def test_yaw_round_trip():
@@ -24,7 +24,7 @@ def test_map_rgba_flips_and_colours():
     assert img.shape == (2, 2, 4)
     assert tuple(img[0, 0]) == (24, 24, 24, 255)     # top-left: occupied
     assert tuple(img[1, 0]) == (232, 232, 232, 255)  # bottom-left: free
-    assert img[1, 1, 3] == 0                         # unknown: transparent
+    assert img[1, 1, 3] == 255 and tuple(img[1, 1, :3]) == UNKNOWN_BGR    # unknown: grey
 
 
 def test_costmap_rgba():

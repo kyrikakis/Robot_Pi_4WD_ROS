@@ -69,6 +69,8 @@ def test_save_new_map_update_with_backup_and_use(store):
     assert store.names() == ['flat', 'home_live']
     meta = yaml.safe_load(open(store.path('flat')))
     assert meta['image'] == 'flat.pgm' and meta['origin'] == [1.0, 2.0, 0.0]
+    # unknown (205: occupancy 0.19608) must load as unknown, not free
+    assert meta['free_thresh'] < (255 - 205) / 255.0 < meta['occupied_thresh']
     assert not os.path.exists(stem + '.yaml')
     # an update keeps the old one
     store.write_grid(stem, [0] * 6, 3, 2, 0.05, (0.0, 0.0, 0.0))
