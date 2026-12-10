@@ -594,6 +594,9 @@ class BrainNode(Node):
         # feedback message of every goal (navigate_to_pose: 100 a second), see goal_client
         self.nav_client = GoalClient(self, NavigateToPose, 'navigate_to_pose', **g)
         self.spin_client = GoalClient(self, Spin, 'spin', **g)
+        # Nav2's second behaviour server (nav2.yaml): no collision check, past the collision
+        # monitor; for relocalization's small turns, which a person asked for
+        self.free_spin_client = GoalClient(self, Spin, 'free_spin', **g)
         self.drive_client = GoalClient(self, DriveOnHeading, 'drive_on_heading', **g)
         self.head_client = ActionClient(self, MoveHead, '/head/move', **g)
         self.track_client = self.create_client(Track, '/tracker/start', **g)
@@ -1263,6 +1266,13 @@ class BrainNode(Node):
         # 0.2 rad/s: worn wheels turn the robot at a third of the wheel rate (AGENTS.md)
         goal.time_allowance.sec = int(abs(angle) / 0.2) + 5
         return await self.run_nav2('turning', self.spin_client, goal, goal_handle, feedback)
+
+    async def free_turn(self, angle):
+        """A small turn in place without Nav2's collision check (relocalization, asked by a
+        person: feet beside the robot refused every turn, 2026-12-10); (success, message)."""
+        goal = Spin.Goal(target_yaw=float(angle))
+        goal.time_allowance.sec = int(abs(angle) / 0.2) + 5
+        return await self.run_nav2('turning', self.free_spin_client, goal)
 
     async def drive(self, distance, goal_handle=None, feedback=None):
         """Drive straight ahead (m, forward only); returns (success, message)."""
@@ -2323,7 +2333,7 @@ class BrainNode(Node):
         for angle_ in (self.reloc_confirm_turn, -self.reloc_confirm_turn, half, -half):
             if self.reloc_stopped:
                 return False, 'stopped'
-            ok, message = await self.turn(angle_)
+            ok, message = await self.free_turn(angle_)
             if ok:
                 angle = angle_
                 break
@@ -2342,9 +2352,9 @@ class BrainNode(Node):
                 # AMCL settle; a new search sent a new pose, which reset it (sure, rough, lost)
                 self.reloc_status('active', 'Not sure yet: one more turn', move=True)
                 angle = -angle
-                if not (await self.turn(angle))[0]:
+                if not (await self.free_turn(angle))[0]:
                     break
-            await self.turn(-angle)
+            await self.free_turn(-angle)
             await self.sleep(1.0)
             word, pos_std, yaw_std = self.certainty()
             if word == 'sure' or pos_std >= 1.0:
@@ -2428,7 +2438,7 @@ class BrainNode(Node):
         left = angle_diff(start, now)
         if abs(left) > tolerance:
             self.reloc_status('active', 'Turning back to where I was facing', move=True)
-            await self.turn(left)
+            await self.free_turn(left)
 
     async def _check_when_sure(self):
         """Asked to relocalize while sure (the phone's button): look, but never turn (the
@@ -2501,7 +2511,7 @@ class BrainNode(Node):
                     'Two places fit' if result.status == 'ambiguous' else
                     'Not confirmed' if result.status == 'found' else 'Nothing fits')
                     + ': turning 45° to look again', **look)
-                ok, message = await self.turn(self.reloc_retry_turn)
+                ok, message = await self.free_turn(self.reloc_retry_turn)
                 if not ok:
                     return False, f'could not turn to look again: {message}'
         if result is not None and self.mode == 'remote':

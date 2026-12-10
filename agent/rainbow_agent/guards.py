@@ -91,15 +91,27 @@ def wants_other_first(text):
     return bool(_OTHER_FIRST.search(text or ''))
 
 
+# "Find where you are" means "where are you" (the owner): look first, ask before turning
 _WHERE = re.compile(r"""
     \bwhere\s+(are|r)\s+(you|we)\b | \bwhere\s+(you|we)\s+are\b | \bwhich\s+room\b
-  | \bwhat\s+room\b | \bwhere\s+is\s+rainbow\b
+  | \bwhat\s+room\b | \bwhere\s+is\s+rainbow\b | \bfind\s+yourself\b
 """, re.IGNORECASE | re.VERBOSE)
 
 
 def wants_where(text):
     """The person asked where the robot is: only where_am_i knows (it may have moved)."""
     return bool(_WHERE.search(text or ''))
+
+
+# Asking it to turn to find itself, like the voice command "look around" or the button
+_RELOCALIZE = re.compile(r"""
+    \blook\s+around\b | \brelocali[sz]e\b
+""", re.IGNORECASE | re.VERBOSE)
+
+
+def wants_relocalize(text):
+    """The person asked it to turn to find where it is ("look around", "relocalize")."""
+    return bool(_RELOCALIZE.search(text or ''))
 
 
 def wants_photo(text):

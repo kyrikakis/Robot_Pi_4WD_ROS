@@ -413,7 +413,8 @@ def test_wants_photo():
 def test_wants_where():
     from rainbow_agent.guards import wants_where
     for text in ('Where are you now?', 'Which room are you in?', 'Do you know where you are?',
-                 'Where are we?'):
+                 'Where are we?', 'Just find where you are.', 'Find yourself',
+                 'Can you work out where you are?'):
         assert wants_where(text), text
     assert not wants_where('Where is the kitchen?')
     assert not wants_where('What do you see?')
@@ -431,15 +432,28 @@ def test_where_question_answered_from_a_photo_checks_where_am_i():
 
 def test_relocalize_only_after_asking_to_turn():
     conv, llm, robot = make(message(calls=[tool_call('relocalize')]), message('Done.'))
-    run(conv.user_says('Turn around and find yourself.'))
+    run(conv.user_says('Spin around a bit.'))
     assert 'relocalize' not in [c[0] for c in robot.calls]      # refused: not offered
     tools = llm.requests[0]['tools']
     assert 'relocalize' not in [t['function']['name'] for t in tools]
-    conv.offer_relocalize = True                               # where_am_i asked
+    conv.offer_relocalize = 2                                  # where_am_i asked
     llm.script[:] = [message(calls=[tool_call('relocalize')]), message('Found it!')]
     run(conv.user_says('Yes, go ahead.'))
     assert 'relocalize' in [c[0] for c in robot.calls]
     assert 'relocalize' in [t['function']['name'] for t in llm.requests[-2]['tools']]
+
+
+def test_look_around_offers_relocalize():
+    from rainbow_agent.guards import wants_relocalize
+    for text in ('Look around.', 'Please relocalize.'):
+        assert wants_relocalize(text), text
+    for text in ('Where are you?', 'Just find where you are.'):    # look first, then ask
+        assert not wants_relocalize(text), text
+    # Said "I am turning" but called nothing: nudged, and the tool is offered
+    conv, llm, robot = make(message('I am turning to find out.'),
+                            message(calls=[tool_call('relocalize')]), message('Found it!'))
+    run(conv.user_says('Look around, please.'))
+    assert 'relocalize' in [c[0] for c in robot.calls]
 
 
 def test_questions_about_itself_want_a_tool():

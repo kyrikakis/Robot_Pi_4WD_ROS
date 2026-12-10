@@ -35,8 +35,8 @@ import time
 
 from rainbow_agent.guards import (asked_to_play, check_remember_face, ground_args, MOVES,
                                   said_no, said_yes, wants_action, wants_music,
-                                  wants_other_first, wants_photo, wants_search, wants_weather,
-                                  wants_where)
+                                  wants_other_first, wants_photo, wants_relocalize, wants_search,
+                                  wants_weather, wants_where)
 from rainbow_agent.persona import last_here, system_prompt, when
 from rainbow_agent.skills import ON_REQUEST, tools_for
 from rainbow_agent.status import Status
@@ -199,7 +199,7 @@ class Conversation:
         self.on_tool = on_tool          # callback(name, args, result), for display
         self.web = web                  # rainbow_agent.web.Web (None: no internet)
         self.allowed = set()            # on-request tools offered in this turn
-        self.offer_relocalize = False   # where_am_i asked whether it may turn: next turn
+        self.offer_relocalize = 0       # where_am_i asked whether it may turn: next 2 turns
         self.lock = asyncio.Lock()
         self.messages = []
         self.pending_events = []
@@ -523,14 +523,16 @@ class Conversation:
         photo_nudged = False
         where_nudged = False
         self.allowed = self.on_request(said) if said else set()
-        if said and self.offer_relocalize:
-            self.allowed.add('relocalize')      # their answer to "may I turn?"
-        self.offer_relocalize = False
+        if said and (self.offer_relocalize or wants_relocalize(said)):
+            # Their answer to "may I turn?", or asked outright ("find where you are")
+            self.allowed.add('relocalize')
+        self.offer_relocalize = max(0, self.offer_relocalize - 1)
         while True:
             message = await self._complete(tools=calls < self.cfg.max_tool_calls)
             tool_calls = message.tool_calls or []
             if not tool_calls and calls == 0 and said and (
                     wants_action(said, self._last_reply()) or 'web_search' in self.allowed
+                    or wants_relocalize(said)
                     or ('play_music' in self.allowed and asked_to_play(said))):
                 # Asked to act but only talked: retry once with a note (not kept)
                 retry = await self._complete(extra=[
@@ -558,7 +560,8 @@ class Conversation:
                 if retry.tool_calls:
                     message, tool_calls = retry, retry.tool_calls
             if not tool_calls and said and wants_where(said) and 'where_am_i' not in called \
-                    and not where_nudged and calls < self.cfg.max_tool_calls:
+                    and 'relocalize' not in called and not where_nudged \
+                    and calls < self.cfg.max_tool_calls:
                 # "Where are you?" answered from memory or a photo said "the living room" when
                 # it had driven elsewhere, or saw the room through its door (2026-12-10)
                 where_nudged = True
@@ -634,7 +637,7 @@ class Conversation:
                         result['note'] = (f'{" and ".join(dropped)} left out: only save what '
                                           'the person said')
                     if name == 'where_am_i' and result.get('ask_to_turn'):
-                        self.offer_relocalize = True
+                        self.offer_relocalize = 2
                     if name == 'remember_face':
                         # Said yes to it: it stays confirmed (e.g. for after a forget_face)
                         said_name = str(args.get('name', '')).strip()
