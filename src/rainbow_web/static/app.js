@@ -135,6 +135,7 @@ function onMessage(m) {
     case 'costmap': mapView.setCostmap(m); break;
     case 'voxels': mapView.setVoxels(m); break;
     case 'goal': onGoal(m); break;
+    case 'relocalize': onRelocalize(m); break;
     case 'pose': {
       const first = !mapView.pose;
       mapView.pose = m;
@@ -1298,6 +1299,23 @@ function onGoal(m) {
   else if (m.state === 'canceled') toast('Goal cancelled');
 }
 
+/* Relocalization (the brain finding itself from the lidar): its steps in a banner,
+   the outcome as a toast. At rest it only looks (move false): no Stop needed. */
+function onRelocalize(m) {
+  const banner = $('#reloc-banner');
+  if (m.state === 'active') {
+    let text = '📍 ' + m.text;
+    if (m.move && m.rounds > 1 && m.round > 1) text += ` · look ${m.round}/${m.rounds}`;
+    $('#reloc-text').textContent = text;
+    $('#reloc-stop').classList.toggle('hidden', !m.move);
+    banner.classList.remove('hidden');
+    return;
+  }
+  const shown = !banner.classList.contains('hidden');
+  banner.classList.add('hidden');
+  if (shown && m.move) toast('📍 ' + m.text, m.state !== 'done');
+}
+
 function onNav(m) {
   state.nav = m.active ? m : null;
   if (!m.active) state.navEnded = performance.now();
@@ -2020,6 +2038,7 @@ function setup() {
   $('#btn-full').addEventListener('click', toggleFullscreen);
   $('#btn-listen').addEventListener('click', () => listen.toggle());
   $('#nav-cancel').addEventListener('click', () => call('stop'));
+  $('#reloc-stop').addEventListener('click', () => call('stop'));
   $('#confirm-go').addEventListener('click', sendPending);
   $('#confirm-cancel').addEventListener('click', () => mapView.setTool(null));
 

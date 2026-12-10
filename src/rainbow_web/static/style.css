@@ -253,6 +253,7 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
   font-size: 13px; white-space: nowrap;
 }
 .nav-banner button { padding: 4px 10px; border-radius: 999px; }
+.reloc-banner { border-color: var(--accent); }
 /* Go / Set for a marked goal or pose: top middle, under the goal banner if shown */
 .confirm {
   position: fixed; top: 54px; left: calc((100vw - var(--dw)) / 2); transform: translateX(-50%);

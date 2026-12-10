@@ -38,6 +38,9 @@ Topics:
                       it, pauses it while speaking, and stops it on stop or the wake word
   /lifted             std_msgs/Bool (latched) out: the robot is in someone's hands
   /lidar/wanted       std_msgs/Bool out: a move needs the lidar (lidar_power)
+  /relocalize/status  std_msgs/String (latched) out: JSON {state: active | done | failed |
+                      stopped, text, move, round, rounds}: each step of a relocalization,
+                      for the phone page's banner
   /power/state        std_msgs/String (latched) in: power_manager's awake/asleep
   /power/interaction  std_msgs/String out: the agent called a skill, or a move,
                       photo or tracking needs Nav2 or the Hailo (wakes the robot)
@@ -500,6 +503,7 @@ class BrainNode(Node):
                                         qos_profile_sensor_data, raw=True)
         self.initialpose_pub = self.create_publisher(
             PoseWithCovarianceStamped, '/initialpose', 10)
+        self.reloc_pub = self.create_publisher(String, '/relocalize/status', LATCHED)
         # The head node's state: no photos while it moves or settles
         self.head_moving = False
         self.create_subscription(Bool, '/head/moving', self.on_head_moving, LATCHED)
@@ -2037,6 +2041,10 @@ class BrainNode(Node):
 
     # Relocalization (rainbow_brain.relocalize)
 
+    def reloc_status(self, state, text, **extra):
+        """Publish a step of the relocalization running (/relocalize/status)."""
+        self.reloc_pub.publish(String(data=json.dumps(dict(state=state, text=text, **extra))))
+
     def load_matcher(self):
         try:
             started = time.monotonic()
@@ -2167,6 +2175,7 @@ class BrainNode(Node):
         """Turn there and back so AMCL takes in new scans; (ok, why not). A turn Nav2
         refuses (its collision check: something close to the footprint, 2026-12-10 in the
         passage) is tried the other way, then half as far; 'blocked' if none goes."""
+        self.reloc_status('active', 'Turning 30° there and back to check', move=True)
         turned = False
         half = self.reloc_confirm_turn / 2.0
         for angle in (self.reloc_confirm_turn, -self.reloc_confirm_turn, half, -half):
@@ -2186,6 +2195,14 @@ class BrainNode(Node):
             return False, 'blocked'
         await self.sleep(1.0)
         word, pos_std, yaw_std = self.certainty()
+        if word != 'sure' and pos_std < 1.0 and not self.reloc_stopped:
+            # Close (0.42 m on 2026-12-10): one more turn lets AMCL settle; a new search
+            # would send a new pose and reset it to 0.3 m again
+            self.reloc_status('active', 'Not sure yet: one more turn', move=True)
+            if (await self.turn(angle))[0] and not self.reloc_stopped:
+                await self.turn(-angle)
+            await self.sleep(1.0)
+            word, pos_std, yaw_std = self.certainty()
         if word != 'sure':
             return False, f'AMCL is not sure (+-{pos_std:.2f} m, +-{yaw_std:.2f} rad)'
         pose, scan = self.pose(), await self.take_scan()
@@ -2219,57 +2236,75 @@ class BrainNode(Node):
         self.reloc_last = time.monotonic()
         self.get_logger().info(f'relocalization ({reason})' + (', may turn' if move else ''))
         self.state_changed()
-        result = None
+        found, how = False, ''
         try:
-            rounds = max(1, self.reloc_rounds) if move else 1
-            for round_ in range(rounds):
-                scan = await self.take_scan()
-                if scan is None:
-                    return False, 'no lidar scan'
-                result = await self.search_pose(scan)
-                if self.reloc_stopped:
-                    self.get_logger().info('relocalization: stopped')
-                    return False, 'stopped'
-                if result.status == 'found':
-                    x, y, yaw = result.best.pose
-                    await self.send_pose_estimate(x, y, yaw, self.reloc_pose_std,
-                                                  self.reloc_yaw_std)
-                    if not move:
-                        self.reloc_rest_pose = True
-                        self.emit({'kind': 'relocalized', 'confirmed': False})
-                        return True, 'sent my position to the map; it settles when I move'
-                    ok, why = await self.confirm_pose()
-                    if ok:
-                        self.emit({'kind': 'relocalized', 'confirmed': True})
-                        return True, 'found where I am'
-                    self.get_logger().info(f'relocalization: not confirmed: {why}')
-                    if why in ('blocked', 'stopped', 'cancelled', 'replaced by a new goal'):
-                        # Something too close to turn (a 45 deg look again would be refused
-                        # too): the pose stays sent, unconfirmed, so trips stay refused
-                        return False, ('blocked: found where I probably am, but something is '
-                                       'too close for me to turn and check' if why == 'blocked'
-                                       else why)
-                if round_ + 1 < rounds:
-                    if self.reloc_stopped:
-                        return False, 'stopped'
-                    ok, message = await self.turn(self.reloc_retry_turn)
-                    if not ok:
-                        return False, f'could not turn to look again: {message}'
-            if result is not None and self.mode == 'remote':
-                # For the agent's photo fallback (docs/brain.md); v1 agents ignore it
-                self.emit({'kind': 'relocalize_help', 'status': result.status,
-                           'candidates': [{'x': round(c.pose[0], 2), 'y': round(c.pose[1], 2),
-                                           'yaw': round(c.pose[2], 3),
-                                           'on_walls': round(c.on_walls, 2),
-                                           'through_walls': round(c.through, 2)}
-                                          for c in (result.candidates or [])[:5]]})
-            if move and self.global_localization_client.service_is_ready():
-                self.global_localization_client.call_async(EmptySrv.Request())
-            return False, ('the lidar fits more than one place' if result is not None
-                           and result.status == 'ambiguous' else 'the lidar fits no place')
+            found, how = await self._relocalize(move)
+            return found, how
         finally:
             self.localizing = False
             self.state_changed()
+            state = ('done' if found else 'stopped' if how in (
+                'stopped', 'cancelled', 'replaced by a new goal') else 'failed')
+            self.reloc_status(state, 'I know where I am' if found and move else
+                              how[0].upper() + how[1:] if how else state, move=move)
+
+    async def _relocalize(self, move):
+        """The search, pose and confirmation of relocalize; (found, message)."""
+        result = None
+        rounds = max(1, self.reloc_rounds) if move else 1
+        for round_ in range(rounds):
+            look = dict(move=move, round=round_ + 1, rounds=rounds)
+            self.reloc_status('active', 'Looking at the map with my lidar', **look)
+            scan = await self.take_scan()
+            if scan is None:
+                return False, 'no lidar scan'
+            result = await self.search_pose(scan)
+            if self.reloc_stopped:
+                self.get_logger().info('relocalization: stopped')
+                return False, 'stopped'
+            if result.status == 'found':
+                x, y, yaw = result.best.pose
+                self.reloc_status('active', f'Found: x {x:.1f} y {y:.1f}, telling the map',
+                                  **look)
+                await self.send_pose_estimate(x, y, yaw, self.reloc_pose_std,
+                                              self.reloc_yaw_std)
+                if not move:
+                    self.reloc_rest_pose = True
+                    self.emit({'kind': 'relocalized', 'confirmed': False})
+                    return True, 'sent my position to the map; it settles when I move'
+                ok, why = await self.confirm_pose()
+                if ok:
+                    self.emit({'kind': 'relocalized', 'confirmed': True})
+                    return True, 'found where I am'
+                self.get_logger().info(f'relocalization: not confirmed: {why}')
+                if why in ('blocked', 'stopped', 'cancelled', 'replaced by a new goal'):
+                    # Something too close to turn (a 45 deg look again would be refused
+                    # too): the pose stays sent, unconfirmed, so trips stay refused
+                    return False, ('blocked: found where I probably am, but something is '
+                                   'too close for me to turn and check' if why == 'blocked'
+                                   else why)
+            if round_ + 1 < rounds:
+                if self.reloc_stopped:
+                    return False, 'stopped'
+                self.reloc_status('active', (
+                    'Two places fit' if result.status == 'ambiguous' else
+                    'Not confirmed' if result.status == 'found' else 'Nothing fits')
+                    + ': turning 45° to look again', **look)
+                ok, message = await self.turn(self.reloc_retry_turn)
+                if not ok:
+                    return False, f'could not turn to look again: {message}'
+        if result is not None and self.mode == 'remote':
+            # For the agent's photo fallback (docs/brain.md); v1 agents ignore it
+            self.emit({'kind': 'relocalize_help', 'status': result.status,
+                       'candidates': [{'x': round(c.pose[0], 2), 'y': round(c.pose[1], 2),
+                                       'yaw': round(c.pose[2], 3),
+                                       'on_walls': round(c.on_walls, 2),
+                                       'through_walls': round(c.through, 2)}
+                                      for c in (result.candidates or [])[:5]]})
+        if move and self.global_localization_client.service_is_ready():
+            self.global_localization_client.call_async(EmptySrv.Request())
+        return False, ('the lidar fits more than one place' if result is not None
+                       and result.status == 'ambiguous' else 'the lidar fits no place')
 
     async def look_around(self):
         """"Look around" / "find yourself": relocalize, turning as needed, and say how it went."""

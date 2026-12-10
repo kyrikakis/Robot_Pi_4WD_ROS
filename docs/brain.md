@@ -641,7 +641,10 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   confirmed by a 30 deg turn there and back (AMCL sure, and the scan fitting at
   AMCL's pose, best within 10 cm and 3 deg); a turn Nav2 refuses ("Collision Ahead":
   something close, seen in the passage) is tried the other way and then half as far;
-  none goes: the pose stays sent, unconfirmed, and it asks to be moved a little.
+  none goes: the pose stays sent, unconfirmed, and it asks to be moved a little. AMCL
+  close but not yet sure after it (0.42 m, 2026-12-10): one more turn there and back
+  (a new search sent a new pose, which reset AMCL to 0.3 m: sure, rough, sure again).
+  Each step is on `/relocalize/status`, shown in a banner on the phone page (with Stop).
   Nothing fits: a 45 deg turn and another look, 3 rounds, then AMCL's global
   localization and "I'm not sure where I am". "Stop" (any of them) ends it before its
   next turn or pose (2026-12-10: a stop 3 s into a look around did not, and it turned). Nothing else turns to

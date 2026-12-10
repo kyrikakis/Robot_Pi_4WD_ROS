@@ -712,8 +712,11 @@ when new work comes up, add it here.
   allowed (fixed: lost after a put-down until AMCL publishes again, marker
   `/data/rainbow/amcl_stale`). On the desk again: lost, no motion, and the search at
   rest found nothing (0.58 on walls); since then no search at rest after a pick-up until
-  sure again (`/data/rainbow/carried`). Still to see: that, that the lidar is not woken
-  too often at rest, and the stop. Next: pick-up detection while the motors
+  sure again (`/data/rainbow/carried`). A look around from the floor took 3 looks (one
+  ambiguous, one AMCL at 0.42 m) before sure; since then one more confirming turn
+  before a new look, and the steps show in a banner on the phone page
+  (`/relocalize/status`). Still to see: those, that the lidar is not woken too often at
+  rest, and the stop. Next: pick-up detection while the motors
   are off (then automatic relocalization never turns after a pick-up), later "not
   floor" zones on the map (desk, bed, sofa). Then the photo fallback
   (v2) for furnished rooms like the living room. A 30 deg Nav2 turn moved AMCL's

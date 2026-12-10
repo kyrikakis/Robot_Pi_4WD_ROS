@@ -20,6 +20,9 @@ While the map is wanted, the page also gets the state of Nav2's current goal
   {"t": "goal", "state": "active", "remaining": m, "eta": s, "recoveries": n}
   {"t": "goal", "state": "succeeded" | "aborted" | "canceled"}   at the end
   {"t": "goal", "state": "idle"}   no longer followed (no page shows the map)
+Relocalization (the brain's /relocalize/status, every page), "relocalize":
+  {"t": "relocalize", "state": "active", "text", "move", "round", "rounds"}  each step
+  {"t": "relocalize", "state": "done" | "failed" | "stopped", "text"}   at the end
   {"t": "speeds", "max_linear", "min_linear", "nav", "nav_min", "nav_max"}  m/s: the
       teleop slider's range and Nav2's top speed (call nav_speed {value} sets it;
       kept in <data_dir>/web_settings.json and set again after a Nav2 restart)
@@ -320,6 +323,7 @@ class WebNode(Node):
                 sub(String, '/power/state', partial(self.on_flag, 'power'), LATCHED),
                 sub(Bool, '/sensors/active', partial(self.on_flag, 'sensors'), LATCHED),
                 sub(MarkerArray, '/places/markers', self.on_markers, LATCHED),
+                sub(String, '/relocalize/status', self.on_relocalize, LATCHED),
                 sub(Log, '/agent/log', partial(self.on_log, 'agent'), 50),
                 sub(Log, '/rosout', partial(self.on_log, 'ros'), 50),
             ]
@@ -520,6 +524,14 @@ class WebNode(Node):
         self.broadcast({'t': 'voxels', 'cell': 2,
                         'data': base64.b64encode(cols.tobytes()).decode('ascii')},
                        'local_voxels')
+
+    def on_relocalize(self, msg):
+        try:
+            data = json.loads(msg.data)
+        except ValueError:
+            return
+        if isinstance(data, dict):
+            self.broadcast({**data, 't': 'relocalize'})
 
     def on_goal_status(self, msg):
         if not msg.status_list:
@@ -945,6 +957,11 @@ class Server:
         if kind in ('status', 'tracker', 'speeds', 'map_view') or (kind == 'flag'):
             key = kind if kind != 'flag' else 'flag:' + message['name']
             self.last[key] = message
+        elif kind == 'relocalize':    # a page opened meanwhile sees it; ends are not replayed
+            if message.get('state') == 'active':
+                self.last['relocalize'] = message
+            else:
+                self.last.pop('relocalize', None)
         elif kind == 'goal':          # a page opened mid-trip sees it; ends are not replayed
             if message['state'] == 'active':
                 self.last['goal'] = message
