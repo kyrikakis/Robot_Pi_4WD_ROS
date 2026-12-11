@@ -788,37 +788,34 @@ when new work comes up, add it here.
   checked by the owner (58 photos on 2026-12-10, the living room only since then).
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
-- Hailo container (2026-12-06): image `ghcr.io/kyrikakis/hailo_tappas_ros2:gallery-volume`,
-  built on the Pi with the repo's Dockerfile from `~/hailo_tappas_ros2-gv` (a clean
-  clone of branch `gallery-volume`: main, which has `save-face-track-id` and
-  `fix-ros-deb-url` merged, plus the gallery on a volume and the monitor on). The
-  full build works again (ROS desktop .deb from Ar-Ray-code's GitHub release with
-  its SHA-256, the wasabisys mirror is gone; hailo-all's packages pinned with
-  HailoRT 4.20.0-1 like the host, hailo-all 4.20.0 is gone and 4.20.0+1 adds
-  hailo-dkms; pytest 8.3.5, pytest 9 breaks Jazzy's launch_testing plugin), and
-  CI builds on native arm64 runners (`ubuntu-24.04-arm`). A fresh build takes the
-  newest camera packages (libcamera 0.5.2, rpicam-apps 1.9): detections at 15 Hz.
-  Saved faces are on the `hailo_tappas_ros2_hailo_data` volume
-  (`/data/hailo/local_gallery.json`), and `HAILO_MONITOR=1` is in the image's
-  `hailo.conf`: a new container keeps both, nothing to copy by hand. The compose
-  file `~/hailo_tappas_ros2/docker-compose.yaml` is the branch's with that image
-  (earlier ones and the faces' copies in `~/hailo-backup-2026-12-06/`). Rollback
-  images: `:latest` (April 2025, faces inside the container),
-  `:save-face-track-id-overlay`, `:save-face-track-id`. While the robot is asleep
-  `power_manager` stops face_recognition within ~20 s of any start: no detections
-  then is normal (wake it with `/power/interaction`, sent a few times: `-w 1`
-  can publish before power_manager is matched). The camera image came mirrored
-  left-right (text read backwards; libcamera 0.4 and 0.5 alike, likely since the
-  Camera Module 3 went in): `hflip: true` in its `hailo_params.yaml` (the sensor
-  flips, no CPU cost; 2026-12-06). The tracker's maths assumes an unmirrored
-  image, so with the pan sign fixed (11-28) it had turned away from faces: see it
-  follow someone once with the owner watching. `gallery-volume` and `camera-hflip`
-  are merged into its main (`HAILO_TAPPAS_ROS2_COMMIT`); the running container got
-  the flip by hand. To do: switch the compose file to `:v1.0.6` (CI's release of
-  that main; pull, `docker compose up -d`). The Pi host's `~/hailo_tappas_ros2`
-  git is corrupt (empty objects from April 2025): reset it to `origin/main` some
-  time, keeping `docker-compose.yaml`. Its boxes are normalized (0-1) and stamped
-  on publishing.
+- Hailo container (2026-12-11, Trixie): image `hailo_tappas_ros2:trixie-dev`, built on
+  the Pi (`~/hailo-trixie`, a copy of branch `trixie` of hailo_tappas_ros2, not yet
+  committed or pushed): debian:trixie, ROS 2 **Lyrical** from Ar-Ray-code's .deb for
+  Raspberry Pi OS Trixie (SHA-256 pinned; no official ROS binaries exist for Debian),
+  RMW pinned to Fast DDS; HailoRT 4.23.0 / TAPPAS core 5.1.0 from Raspberry Pi's Trixie
+  repo, pinned to the host's (its key from the `raspberrypi-archive-keyring` .deb: the
+  old `raspberrypi.gpg.key` is SHA-1 bound and Trixie's apt rejects it;
+  `python3-hailo-tappas` needs its epoch, `=0:5.1.0`). HailoRT 4.23 rejects the old
+  TAPPAS 3.31 face models ("HEF is outdated"): yolov8m, scrfd_10g and
+  arcface_mobilefacenet from Model Zoo v2.17.0. TAPPAS 5.1's `libscrfd_post.so` looks
+  for the old model's layer names (conv47...) and crashed (SIGSEGV in get_xtensor) on
+  the Model Zoo's (conv41...): the image builds TAPPAS master's scrfd.cpp (that rename
+  only; commit and SHA-256 pinned) into `/usr/local/lib/hailo_tappas_ros2/`. The
+  hailo-apps-infra fork (tag unchanged) gets `patches/hailo-apps-infra-tappas5.patch`
+  (`vstream_info()` became `quant_info()`/`format()`/`nms_shape()`), installed
+  `--no-deps` (its numpy<2 has no Python 3.13 build; numpy 2 and OpenCV from Debian).
+  colcon test needs `--python-testing pytest` (Trixie's setuptools ignores
+  `tests_require`). Jazzy (robot) and Lyrical (Hailo) talk: the message hashes of
+  Image, CompressedImage and Detection2DArray are identical; detections reach the brain
+  and tracker at 15 Hz, `image_bbx/compressed` ~13 fps (the raw `image_bbx` is created
+  but never published, as before). Do not mix the two distros' `ros2` CLIs: they share
+  the host's ros2 daemon and fail (xmlrpc "unknown tag"); use `--no-daemon`.
+  `power_manager` stops and starts face_recognition in it over the socket (seen
+  2026-12-11). Still to see: whether saved faces are still recognised (new ArcFace
+  model; else learn them again) and the camera not mirrored (`hflip` in
+  `hailo_params.yaml`). `~/hailo_tappas_ros2/docker-compose.yaml.bookworm` has the old
+  image's compose file. Its boxes
+  are normalized (0-1) and stamped on publishing.
 - Host runs hot: ~75 C with the Pi only ~16% busy (2026-11-26, robot
   stripped), and it has hit the soft temperature limit, capped clocks and
   under-voltage since boot (`vcgencmd get_throttled` 0xf0000). The 3 GHz
@@ -826,7 +823,26 @@ when new work comes up, add it here.
   `/boot/firmware/config.txt`, backup `config.txt.bak-2026-11-28`); stock
   2.4 GHz since. The kernel shows no fan (no `cooling_fan` hwmon): check the
   fan with the owner, and the temperature and throttling under load at 2.4 GHz.
-- Host: Hailo, kernel (6.6, contains the Hailo driver) and camera packages are
-  held with apt-mark. Update them together later, with the Hailo container
-  and a rebuild of the ALFA Wi-Fi driver (rtl8812au) for the new kernel.
-  Debian 12 is in LTS until mid-2028; a move to Debian 13 is due eventually.
+- Host upgrade (the owner's plan, 2026-12-11), in stages: (1) Raspberry Pi OS Trixie +
+  Hailo 4.23 + the Hailo container (done, see above; the robot image builds unchanged
+  on Trixie), (2) the robot image's pins on Jazzy, (3) ROS Lyrical in the robot
+  container (check STVL, slam_toolbox and Nav2 in apt first), (4) ESP-IDF and
+  micro-ROS. Trixie Lite runs from the 238 GB SD card in the
+  slot (copied there from a 64 GB USB card with `rpi-clone` (geerlingguy fork, pinned)
+  on 2026-12-11; the Bookworm system it held is gone, its data on the owner's Mac).
+  `BOOT_ORDER` 0xf461: the slot card first, then USB. The 64 GB card's USB adapter
+  (usb-storage at 480M) returns wrong 4 KB blocks now and then (the same file read
+  three times gave different checksums): it corrupted ~20 files in the copy
+  (localization's container segfaulted at every start on a damaged `bond` library).
+  Repaired from trusted sources only (`apt-get install --reinstall` for what `dpkg -V`
+  flagged, Docker images deleted and rebuilt, volumes and home checked against the
+  Mac backup: clean). Never use that adapter or its card as a fallback. Trixie's 16K-page kernel (`kernel_2712`, 6.18) made
+  NetworkManager, `ip` and others segfault on this Pi: `kernel=kernel8.img` (4K
+  pages) under `[pi5]` in config.txt (cause unknown; the Pi's bootloader is
+  2026-09-25, maybe try an update). config.txt otherwise as before (I2C, PCIe gen 3,
+  the two camera overlays). Hailo: `hailo-all` 5.1.1 (HailoRT 4.23.0, driver via
+  dkms for the 4K kernel). Carried over: the udev rule (`ttyUSB_ROS`),
+  `rainbow-mdns`, `i2c-dev`, the home folder and both Docker volumes (Bookworm's
+  backup on the owner's Mac). Not yet: the ALFA Wi-Fi driver (rtl8812au; the owner
+  does not need it now). Sensor rates at rest as before (IMU 49 Hz, odom_raw 20 Hz,
+  EKF 28 Hz); the EKF missed its rate during image builds and wake-ups.

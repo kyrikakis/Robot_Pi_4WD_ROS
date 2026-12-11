@@ -28,7 +28,7 @@
 | Battery | Zee 2S LiPo 7.4 V, 8000 mAh, 100C (~6.9-8.0 V in use) | ESP32 board |
 
 ## Installation
-1. Download and install a new pi bookworm image in a micro sd. Proposed a Sundisk Extreme A2 256GB using the pi imager 
+1. Download and install a new Raspberry Pi OS Trixie (64-bit) image in a micro sd. Proposed a Sundisk Extreme A2 256GB using the pi imager 
 2. Edit the imager settings and add your ~/.ssh/id_rsa.pub
 3. Connect to your raspberry pi5 into the a monitor through hdmi0 a keyboard and mouse
 4. Connect to your pi5 through ssh from you desktop. If you skipped adding your ssh pub key in step 2, write your `~/.ssh/id_rsa.pub` to a usb stick and copy its contents into the pi's `~/.ssh/authorized_keys`
@@ -37,6 +37,8 @@
 7. Add these in `/boot/firmware/config.txt`:
 ```
 camera_auto_detect=0
+[pi5]
+kernel=kernel8.img
 [all]
 dtparam=pciex1_gen=3
 power_force_3v3_pwm=1
@@ -44,6 +46,7 @@ dtoverlay=arducam-pivariety,cam0
 dtoverlay=imx708,cam1
 ```
    `cam0` is the Arducam ToF, `cam1` the Camera Module 3 (use `imx296` for the Global Shutter camera).
+   `kernel8.img` is the 4K-page kernel: with Trixie's default 16K-page kernel, NetworkManager and other programs crashed on this Pi.
 8. Run `sudo raspi-config` and enable: i2c, vnc, ssh, pcie3
 9. Add an alias to the microros serial port according to https://forums.raspberrypi.com/viewtopic.php?t=90265:
     `echo 'ACTION=="add",ENV{ID_SERIAL}=="Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001",ENV{ID_SERIAL_SHORT}=="0001",SYMLINK+="ttyUSB_ROS\"' >> /etc/udev/rules.d/99-usbserial.rules`
