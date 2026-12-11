@@ -14,8 +14,8 @@
         <RateController hz="0.333">
           <RecoveryNode number_of_retries="1" name="ComputePathThroughPoses">
             <ReactiveSequence>
-              <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="0.7"/>
-              <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+              <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="0.7" input_waypoint_statuses="{waypoint_statuses}" output_waypoint_statuses="{waypoint_statuses}"/>
+              <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}" error_msg="{compute_path_error_msg}"/>
             </ReactiveSequence>
             <Sequence>
               <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
@@ -24,7 +24,7 @@
           </RecoveryNode>
         </RateController>
         <RecoveryNode number_of_retries="1" name="FollowPath">
-          <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+          <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}"/>
           <Sequence>
             <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
             <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
@@ -38,7 +38,8 @@
         </Fallback>
         <ReactiveFallback name="RecoveryFallback">
           <GoalUpdated/>
-          <RoundRobin name="RecoveryActions">
+          <!-- wrap_around: Lyrical stops after the last child by default; Jazzy went round -->
+          <RoundRobin name="RecoveryActions" wrap_around="true">
             <Sequence name="ClearingActions">
               <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
               <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
@@ -46,13 +47,13 @@
             <!-- Both ways, with free_spin (nav2.yaml): no collision check and past
                  the collision monitor, so an obstacle at the nose cannot keep the
                  robot from turning away from it -->
-            <Spin name="SpinLeft" server_name="free_spin" spin_dist="1.57" error_code_id="{spin_error_code}"/>
-            <Spin name="SpinRight" server_name="free_spin" spin_dist="-1.57" error_code_id="{spin_error_code}"/>
+            <Spin name="SpinLeft" server_name="free_spin" spin_dist="1.57" error_code_id="{spin_error_code}" error_msg="{spin_error_msg}"/>
+            <Spin name="SpinRight" server_name="free_spin" spin_dist="-1.57" error_code_id="{spin_error_code}" error_msg="{spin_error_msg}"/>
             <!-- Nose against an obstacle (within ~2 cm) the front corners hit it
                  turning either way: back up 10 cm, slowly, into the space it just
                  drove through (BackUp checks the local costmap first) -->
-            <BackUp backup_dist="0.10" backup_speed="0.05" error_code_id="{backup_error_code}"/>
-            <Wait wait_duration="5.0"/>
+            <BackUp backup_dist="0.10" backup_speed="0.05" error_code_id="{backup_error_code}" error_msg="{backup_error_msg}"/>
+            <Wait wait_duration="5.0" error_code_id="{wait_error_code}" error_msg="{wait_error_msg}"/>
           </RoundRobin>
         </ReactiveFallback>
       </Sequence>

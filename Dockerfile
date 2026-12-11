@@ -1,13 +1,14 @@
-FROM ros:jazzy-perception-noble
+FROM ros:lyrical-perception-resolute
 
 # Everything cloned or pip-installed below is pinned, so a rebuild produces the
 # same software as the last one. To update something, change its pin here.
-ARG CAMERA_ROS_COMMIT=d54147c18bd433d83ee0b884e4297ba38a06a513
+# camera_ros is not used by the robot today (the Hailo container owns the RGB camera)
+ARG CAMERA_ROS_COMMIT=9a48529d2fe86f08bd2e20729040599f06b79414
 # Must match the hailo_tappas_ros2 container that publishes the detections
 ARG HAILO_TAPPAS_ROS2_COMMIT=8fce2b3c80a292ebc1aca038b45e3e23f6bd758a
-ARG MICRO_ROS_SETUP_COMMIT=b1b18bc64b02da9f1745d111f37fe10f3107cef4
-ARG MICRO_ROS_AGENT_COMMIT=af007872b034d1ed31de4815377031350ab0034b
-ARG MICRO_ROS_MSGS_COMMIT=4594d9db17db735b1e655141fb4afb4cdcfc5789
+ARG MICRO_ROS_SETUP_COMMIT=5b43336244f1386521714140f4c145f02cb5bd9c
+ARG MICRO_ROS_AGENT_COMMIT=ec49833fb1513a8e04fef7b94a0789d78d34f96b
+ARG MICRO_ROS_MSGS_COMMIT=a7921c15229beab8b066c117f81d5d8f75e0c014
 # Voice (rainbow_voice): pip packages and model files, each checked by SHA-256
 ARG ONNXRUNTIME_VERSION=1.32.0
 ARG WEBRTCVAD_WHEELS_VERSION=2.0.14.post1
@@ -16,7 +17,7 @@ ARG SRT_VERSION=3.5.3
 ARG OPENWAKEWORD_MODELS=https://github.com/dscripka/openWakeWord/releases/download/v0.5.1
 ARG VOSK_MODEL=vosk-model-small-en-us-0.15
 
-ENV ROS_DISTRO=jazzy
+ENV ROS_DISTRO=lyrical
 ENV LANG=en_US.UTF-8
 
 SHELL ["/bin/bash", "-c"]
@@ -43,6 +44,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-$ROS_DISTRO-robot-localization
 
 # # Install libcamera -Start
+# (v0.3.1 relies on <cstdint> coming in through other headers; GCC on Ubuntu 26.04
+# no longer does that: -include cstdint; its newer warnings must not fail the build)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-utils \
     python3 python3-dev python3-pip git python3-jinja2 \
@@ -65,7 +68,8 @@ RUN cd / && git clone https://github.com/raspberrypi/libcamera.git --branch v0.3
     -Dcam=disabled \
     -Dqcam=disabled \
     -Ddocumentation=disabled \
-    -Dpycamera=enabled && \
+    -Dpycamera=enabled \
+    -Dcpp_args="['-include', 'cstdint']" -Dwerror=false && \
     ninja -C build && \
     ninja -C build install
 # Install libcamera -End
@@ -83,7 +87,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN cd /colcon_ws/src && \
     git clone https://github.com/christianrauch/camera_ros.git && \
     git -C camera_ros checkout $CAMERA_ROS_COMMIT && \
-    cd /colcon_ws && source '/opt/ros/jazzy/setup.bash' && colcon build --symlink-install && \
+    cd /colcon_ws && source /opt/ros/$ROS_DISTRO/setup.bash && colcon build --symlink-install && \
     echo "source /colcon_ws/install/setup.bash" >> ~/.bashrc
 
 RUN apt-get update && apt-get install -y \
@@ -119,8 +123,10 @@ RUN mkdir -p /opt/rainbow/voice && cd /opt/rainbow/voice && \
 # Eyes LED matrix (adafruit) and GPIO
 # Blinka and gpiod are pinned too: an unpinned Blinka upgrade once needed gpiod
 # on the Pi 5 and broke the eyes
-RUN pip3 install --break-system-packages rpi-lgpio==0.6 adafruit-circuitpython-ht16k33==4.6.11 \
-    Adafruit-Blinka==10.2.0 gpiod==2.6.0
+# lgpio from Ubuntu (0.2.0, with its C library): pip's has no wheel for Python 3.14
+RUN apt-get update && apt-get install -y --no-install-recommends python3-lgpio && \
+    pip3 install --break-system-packages rpi-lgpio==0.6 \
+    adafruit-circuitpython-ht16k33==4.6.11 Adafruit-Blinka==10.2.0 gpiod==2.6.0
 
 # Arducam ToF SDK, from Arducam's apt repository
 RUN apt-get update && apt-get install -y --no-install-recommends curl gnupg && \
@@ -130,7 +136,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl gnupg && \
     echo "deb [signed-by=/etc/apt/keyrings/arducam.gpg] https://arducam.github.io/arducam_ppa linux main" \
         > /etc/apt/sources.list.d/arducam.list && \
     apt-get update && apt-get install -y arducam-config-parser-dev arducam-evk-sdk-dev arducam-tof-sdk-dev && \
-    pip3 install --break-system-packages ArducamDepthCamera==0.1.21
+    pip3 install --break-system-packages --no-deps ArducamDepthCamera==0.1.24
+# (--no-deps: it asks for numpy<2; Ubuntu 26.04's numpy 2 stays, like every other package)
 
 RUN echo "export ROS_DOMAIN_ID=20" >> ~/.bashrc
 RUN echo "source /opt/ros/$ROS_DISTRO/setup.bash" >> ~/.bashrc
