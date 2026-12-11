@@ -18,7 +18,7 @@ from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import PathJoinSubstitution
-from launch_ros.actions import Node
+from launch_ros.actions import LifecycleNode, Node
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -46,10 +46,14 @@ def generate_launch_description():
             respawn_delay=2.0,
         ),
 
-        Node(
+        # A lifecycle node since Lyrical (robot_localization 3.11): autostart
+        # configures and activates it, as Jazzy's plain node started itself
+        LifecycleNode(
             package='robot_localization',
             executable='ekf_node',
             name='ekf_filter_node',
+            namespace='',
+            autostart=True,
             parameters=[config('ekf.yaml')],
             remappings=[('odometry/filtered', 'odom')],
         ),
