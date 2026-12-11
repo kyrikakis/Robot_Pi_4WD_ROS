@@ -786,6 +786,25 @@ when new work comes up, add it here.
   is clearly sure, with the camera's pose, in `/data/rainbow/keyframes/<map>/` (one per
   0.5 m cell and 45 deg direction, two lightings, no expiry); seen working, poses
   checked by the owner (58 photos on 2026-12-10, the living room only since then).
+- ROS 2 Lyrical (branch `lyrical`, 2026-12-11; image tag `robot_pi_4wd_ros-robot:latest`,
+  the Jazzy image kept as `:jazzy`: `docker tag robot_pi_4wd_ros-robot:jazzy
+  robot_pi_4wd_ros-robot:latest && docker compose up -d --no-build` goes back). Ubuntu
+  26.04, Python 3.14, Nav2 1.5.3. What changed for us: robot_localization 3.11's EKF is a
+  lifecycle node (LifecycleNode, autostart) and publishes under `base_link_frame_output`
+  (default base_link: two parents for base_link, TF split; set base_footprint);
+  `enable_stamped_cmd_vel: false` on every Nav2 velocity server (Lyrical defaults to
+  TwistStamped; our chain and the ESP take Twist); `error_code_name_prefixes`;
+  `action_server_result_timeout` and the graceful controller's `transform_tolerance` /
+  `max_robot_pose_search_dist` gone (the 1.0 s tolerance for AMCL's lag has no
+  replacement: watch for TF_ERROR aborts); trees: `ValidatePath` (was IsPathValid),
+  `RoundRobin wrap_around="true"` (Lyrical stops after the last child); websockets 15
+  (Jazzy 10.4): the page and the agent link use `websockets.legacy.server.serve`;
+  libcamera v0.3.1 needs `-include cstdint` and werror off; ArducamDepthCamera 0.1.24
+  (`--no-deps`, works with numpy 2); lgpio from Ubuntu (0.2.0). The ESP firmware (built
+  for Jazzy) works with Lyrical's agent. Cold start seen clean (Nav2 active in ~30 s),
+  once with AMCL's bond timing out during the start-up load and recovering by itself.
+  Still to see with the owner: a drive and Nav2 trips, the eyes, the ToF while moving,
+  sleep and wake.
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo container (2026-12-06): image `ghcr.io/kyrikakis/hailo_tappas_ros2:gallery-volume`,
