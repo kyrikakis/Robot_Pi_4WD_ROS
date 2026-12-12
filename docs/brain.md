@@ -649,7 +649,11 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   when asked (it drove there, so it is on the floor; the owner, 2026-12-10; nothing
   found: again after 60 s, doubling to 10 min). Not after a pick-up, until it is sure again
   (`/data/rainbow/carried`): on the desk it only woke the lidar (it found nothing there,
-  the floor-level map does not fit a scan from desk height). Asked by a person, "look around" / "find yourself"
+  the floor-level map does not fit a scan from desk height), nor after a power-off (the
+  kernel's boot id differs from `/data/rainbow/boot_id`: it may have been put anywhere
+  meanwhile; the owner, 2026-12-12). A goal sent from the phone page (a place or a spot
+  on the map) while not sure is a person asking: it looks around first, then goes.
+  Asked by a person, "look around" / "find yourself"
   (they made full turns before) or the phone page's Relocalize button
   (`/brain/relocalize`; since 2026-12-10 it first forgets the position: lost, AMCL's
   global localization, earlier looks dropped; the owner): the pose is

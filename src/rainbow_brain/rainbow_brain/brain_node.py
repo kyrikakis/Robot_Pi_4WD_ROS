@@ -73,7 +73,9 @@ scan and sends it to AMCL (/initialpose, relocalize_pose_std / relocalize_yaw_st
 rest (AMCL not sure for relocalize_after_s, not driving) it relocalizes by itself,
 turning to confirm as when asked (it drove there itself, so it is on the floor; backing
 off relocalize_retry_s, doubling, when nothing fits); not after a pick-up until it is
-sure again (<data_dir>/carried): it may stand on a desk. Asked by a person ("look
+sure again (<data_dir>/carried): it may stand on a desk; nor after a power-off (the
+kernel's boot id is not <data_dir>/boot_id). A goal from the phone page (a place, a spot
+on the map) while not sure is a person asking: it looks around first. Asked by a person ("look
 around", or /brain/relocalize: the phone page's Relocalize button, which first forgets
 the position) it also confirms: a turn of relocalize_confirm_turn there and back, AMCL
 sure, and the scan fitting at AMCL's pose; if nothing fits it turns
@@ -231,6 +233,15 @@ SELF_NAMES = ('', 'me', 'myself', 'my name', 'my face')
 
 LOG_LEVELS = {'debug': Log.DEBUG, 'info': Log.INFO, 'warn': Log.WARN,
               'warning': Log.WARN, 'error': Log.ERROR}
+
+
+def read_text(path):
+    """A small file's text, stripped; None if it cannot be read."""
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return None
 
 
 def agent_status_msg(status, connected, stamp=None):
@@ -409,6 +420,20 @@ class BrainNode(Node):
         # Ends once AMCL is sure; a marker keeps it across restarts of the brain
         self.carried_marker = os.path.join(self.data_dir, 'carried')
         self.carried = os.path.exists(self.carried_marker)
+        # Powered off since the last start: where it was put meanwhile is unknown (a desk?),
+        # so carried too (the owner, 2026-12-12: it searched and turned right after a boot).
+        # The kernel's boot id changes at a reboot, not when the brain or container restarts
+        boot_id = read_text('/proc/sys/kernel/random/boot_id')
+        boot_marker = os.path.join(self.data_dir, 'boot_id')
+        if boot_id and boot_id != read_text(boot_marker):
+            self.get_logger().info('started after a power-off: no relocalization at rest '
+                                   'until a person asks or AMCL is sure')
+            self.set_carried(True)
+            try:
+                with open(boot_marker, 'w') as f:
+                    f.write(boot_id + '\n')
+            except OSError as e:
+                self.get_logger().warning(f'cannot update {boot_marker}: {e}')
         self.battery = None
         param = self.declare_parameter
         self.battery_monitor = BatteryMonitor(
@@ -1313,8 +1338,23 @@ class BrainNode(Node):
         self.executor.create_task(self.go_to_spot, p.position.x, p.position.y,
                                   yaw_of(p.orientation))
 
+    async def find_myself_first(self, label):
+        """A goal from the phone page while not sure: the person sending it is the ask to
+        look around, turning (the owner, 2026-12-12: only then, or when asked, may it
+        relocalize after a pick-up or a power-off). None, or why it could not."""
+        if self.not_sure_why() is None or not self.can_relocalize():
+            return None
+        found, how = await self.relocalize(f'goal to {label}: a person sent it', move=True)
+        return None if found else f'I could not work out where I am ({how})'
+
     async def go_to_spot(self, x, y, yaw):
         self.busy()
+        why = await self.find_myself_first('the spot on the map')
+        if why is not None:
+            self.trip_status('failed', 'the spot on the map', f'Not going: {why}',
+                             map_goal=True)
+            self.get_logger().warning(f'not going to the spot on the map: {why}')
+            return
         self.get_logger().info(f'going to the spot on the map x {x:.2f} y {y:.2f}')
         ok, reason = await self.trip('the spot on the map', x, y, yaw, map_goal=True)
         if not ok and reason not in ('cancelled', 'replaced by a new goal'):
@@ -2782,6 +2822,9 @@ class BrainNode(Node):
                 distance_remaining=msg.feedback.distance_remaining,
                 seconds_remaining=t.sec + t.nanosec * 1e-9))
 
+        why = await self.find_myself_first(place.name)     # only the phone page uses it
+        if why is not None:
+            return self.finish(goal_handle, result, False, f'not going to {place.name}: {why}')
         ok, message = await self.go_to(place, goal_handle, feedback)
         return self.finish(goal_handle, result, ok, message)
 
