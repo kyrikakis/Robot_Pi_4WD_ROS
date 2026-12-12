@@ -2,7 +2,7 @@
      BackUp (10 cm) as a last resort: nothing sees low obstacles behind the robot. -->
 
 <!--
-  This Behavior Tree replans the global path periodically at 1 Hz and it also has
+  This Behavior Tree replans the global path periodically at 2 Hz and it also has
   recovery actions specific to planning / control as well as general system issues.
   This will be continuous if a kinematically valid planner is selected.
 -->
@@ -12,7 +12,8 @@
       <PipelineSequence name="NavigateWithReplanning">
         <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
         <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
-        <RateController hz="1.0">
+        <!-- Rainbow: 2 Hz (was 1): a low obstacle the ToF sees late moves the path sooner -->
+        <RateController hz="2.0">
           <!-- Rainbow: no re-planning within goal_reached_tol (bt_navigator, 0.4 m) of
                the goal while the path is still valid. Every new path resets the graceful
                controller's "xy reached, only rotate" latch (setPlan), and the final turn

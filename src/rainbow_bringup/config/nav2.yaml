@@ -133,12 +133,19 @@ controller_server:
 global_costmap:
   global_costmap:
     ros__parameters:
-      update_frequency: 1.0
+      # 3 Hz (was 1): with the planner at 2 Hz a desk foot the ToF sees ~0.5 m ahead
+      # reaches the path within ~0.8 s; at 1 + 1 Hz it took up to 2 s (0.6 m at 0.3 m/s)
+      # and the robot was on it before the path moved (2026-12-12)
+      update_frequency: 3.0
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base_link
       footprint: "[[0.10, 0.075], [0.10, -0.075], [-0.09, -0.075], [-0.09, 0.075]]"
-      footprint_padding: 0.0   # the forbidden zone is exactly the robot's half-width
+      # Planner only (the local costmap keeps 0 for the controller's tight gaps): Theta*
+      # keeps the robot's centre out of the inscribed zone, so with 0 the side passed a
+      # desk foot at 0-3 cm, within the ToF's +-3-5 cm, and hit it about every other trip
+      # (2026-12-12). 3 cm: a 28 cm gap still leaves the centre ~3 cm of room
+      footprint_padding: 0.03
       resolution: 0.02
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "voxel_layer", "inflation_layer"]
