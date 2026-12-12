@@ -121,6 +121,8 @@ Stop (the stop word, "stop", the agent's stop, the phone's STOP) and "stop follo
 also switch greeting people off, saved: nobody is followed or looked at until "look out
 for people", "watch me", a track request or the phone's "Look out for people"
 (/brain/set_greet_people, std_srvs/SetBool).
+The wake word always turns the head to the caller, greeting people on or off; during
+a trip it stops the trip first (any Nav2 goal; teleop is not stopped, the look waits).
 When the agent ends a conversation (its last reply with listen false), the head stops
 following the person once that reply is said, and centres; kept when that last request
 was itself to follow ("watch me").
@@ -1770,15 +1772,35 @@ class BrainNode(Node):
 
     def look_at_caller(self):
         """Called by the wake word: turn to the person in view (the tracker finds their
-        face, else their body), for the conversation that follows. Not while watching
-        people is off ("stop watching": greet_people false, kept until switched on)."""
-        now = time.monotonic()
-        if not self.greet:
-            self.attention.resume()
+        face, else their body), for the conversation that follows. Also with greeting
+        people off: they called. During a trip the trip is stopped first (the owner,
+        2026-12-12: the caller comes first); teleop is not stopped, and the look waits
+        for the robot to stand still."""
+        if self.low_battery:
             return
-        idle = not self.driving() and not self.low_battery
+        if self.current is not None or self.driving():
+            if self.current is not None:
+                self.get_logger().info('called during a trip: stopping it to turn to them')
+            self.stop()     # cancels every Nav2 goal (anyone's); the call below re-arms
+            self.executor.create_task(self.look_when_still)
+            return
+        self.start_call_look()
+
+    async def look_when_still(self):
+        """The look at the caller once the robot stands still (drive_hold_s after the
+        last motion), at most 10 s later."""
+        end = time.monotonic() + 10.0
+        while self.current is not None or self.driving():
+            if time.monotonic() >= end:
+                self.get_logger().info('called while driving: still moving, no look')
+                return
+            await self.sleep(0.2)
+        self.start_call_look()
+
+    def start_call_look(self):
+        now = time.monotonic()
         asked = bool(self.tracking) and not self.attention.attending   # "watch the ball"
-        if not idle or asked:
+        if asked or self.low_battery:
             return
         if self.attention.call(now):
             self.get_logger().info('called: looking at them')
@@ -2123,7 +2145,11 @@ class BrainNode(Node):
                 SaveGalleryItem.Request(id=name, append=append, track_id=track_id))
             return save_outcome(r.result, r.message), r.message
 
-        if not await self.wait_framed(track_id, 2.0, centred=False):
+        # The head turns to them itself (greeting people may be off, or the look over):
+        # a face at the picture's edge was never framed and saving failed (2026-12-12)
+        if self.tracking != 'face' and not self.driving():
+            await self.track('face', track_id)
+        if not await self.wait_framed(track_id, 4.0, centred=False):
             # A face cut by the picture's edge saves badly (matched poorly later)
             self.get_logger().info(f'remember face {name}: not whole in the picture')
             return False, "I can't see their whole face", (
