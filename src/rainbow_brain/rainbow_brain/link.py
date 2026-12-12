@@ -43,6 +43,9 @@ import threading
 import time
 
 import websockets
+# websockets 14+ (Ubuntu 26.04 has 15) changed serve(); the legacy server is the
+# 10.4 behaviour these handlers were written for (process_request(path, headers))
+from websockets.legacy.server import serve as ws_serve
 
 PROTOCOL = 1
 OFFLINE_EVENTS = 10
@@ -123,7 +126,7 @@ class LinkServer:
 
     async def _main(self):
         self._stop = asyncio.Event()
-        async with websockets.serve(self._serve, self.host, self.port):
+        async with ws_serve(self._serve, self.host, self.port):
             self._ready.set()
             watch = asyncio.ensure_future(self._watch())
             await self._stop.wait()

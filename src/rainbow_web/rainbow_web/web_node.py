@@ -127,6 +127,9 @@ from std_srvs.srv import SetBool, Trigger
 import tf2_ros
 from visualization_msgs.msg import MarkerArray
 import websockets
+# websockets 14+ (Ubuntu 26.04 has 15) changed serve(); the legacy server is the
+# 10.4 behaviour these handlers were written for (process_request(path, headers))
+from websockets.legacy.server import serve as ws_serve
 
 try:
     import cv2
@@ -775,16 +778,16 @@ class Server:
         common = {'max_size': 2 ** 20, 'ping_interval': 5, 'ping_timeout': 10}
         ctx = self.tls_context()
         if ctx is None:
-            async with websockets.serve(self.serve, None, self.node.port,  # IPv4 and IPv6
-                                        process_request=self.http, **common):
+            async with ws_serve(self.serve, None, self.node.port,  # IPv4 and IPv6
+                                process_request=self.http, **common):
                 self.node.get_logger().info(
                     f'web UI on port {self.node.port} (http://rainbow.local/)')
                 await self.serve_forever()
             return
-        async with websockets.serve(self.serve, None, self.node.https_port, ssl=ctx,
-                                    process_request=self.http, **common), \
-                websockets.serve(self.serve, None, self.node.port,
-                                 process_request=self.http_plain, **common):
+        async with ws_serve(self.serve, None, self.node.https_port, ssl=ctx,
+                            process_request=self.http, **common), \
+                ws_serve(self.serve, None, self.node.port,
+                         process_request=self.http_plain, **common):
             self.node.get_logger().info(
                 f'web UI on https://rainbow.local/ (port {self.node.https_port}); '
                 f'http port {self.node.port}: /ca, and the page without the certificate')

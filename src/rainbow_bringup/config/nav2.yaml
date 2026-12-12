@@ -21,7 +21,6 @@ bt_navigator:
     # out on the busy Pi and aborted goals while re-planning
     default_server_timeout: 200
     wait_for_service_timeout: 1000
-    action_server_result_timeout: 900.0
     navigators: ["navigate_to_pose", "navigate_through_poses"]
     navigate_to_pose:
       plugin: "nav2_bt_navigator::NavigateToPoseNavigator"
@@ -31,9 +30,14 @@ bt_navigator:
     # spin, wait): nothing sees low obstacles behind the robot
     default_nav_to_pose_bt_xml: /workspaces/Robot_Pi_4WD_ROS/install/rainbow_bringup/share/rainbow_bringup/behavior_trees/navigate_to_pose_no_backup.xml
     default_nav_through_poses_bt_xml: /workspaces/Robot_Pi_4WD_ROS/install/rainbow_bringup/share/rainbow_bringup/behavior_trees/navigate_through_poses_no_backup.xml
-    error_code_names:
-      - compute_path_error_code
-      - follow_path_error_code
+    # Lyrical: prefixes (the trees' <prefix>_error_code / _error_msg)
+    error_code_name_prefixes:
+      - compute_path
+      - follow_path
+      - drive_on_heading
+      - spin
+      - backup
+      - wait
     # The tree's GoalReached: no re-planning this close to the goal (see the tree)
     goal_reached_tol: 0.4
 
@@ -50,6 +54,8 @@ controller_server:
     goal_checker_plugins: ["general_goal_checker"]
     controller_plugins: ["FollowPath"]
     use_realtime_priority: false
+    # Our velocity chain is plain Twist (cmd_vel_watchdog, the ESP); Lyrical's default is TwistStamped
+    enable_stamped_cmd_vel: false
 
     # Was 0.5 m in 10 s: in a small room the robot often turns and creeps
     # for longer than that, which Nav2 read as "stuck". 15 s (2026-11-29: 10)
@@ -73,14 +79,12 @@ controller_server:
     # heading; commands reach the robot ~0.3 s late, so the gain stays low.
     FollowPath:
       plugin: "nav2_graceful_controller::GracefulController"
-      # map -> odom age it accepts. 0.2 aborted whole goals (TF_ERROR, no recovery)
-      # when AMCL fell ~0.7 s behind on the busy Pi (2026-11-29); control itself
-      # runs in odom, so an older map -> odom only shifts the path a little
-      transform_tolerance: 1.0
+      # (Lyrical dropped transform_tolerance here, which was 1.0 s: 0.2 aborted whole
+      # goals (TF_ERROR) when AMCL fell ~0.7 s behind on the busy Pi, 2026-11-29.
+      # Watch for TF_ERROR aborts on Lyrical.)
       # Steers towards a point on the path this far ahead
       min_lookahead: 0.25
       max_lookahead: 0.8
-      max_robot_pose_search_dist: 1.0
       # Control law (Nav2 defaults)
       k_phi: 2.0
       k_delta: 1.0
@@ -355,6 +359,7 @@ smoother_server:
 
 behavior_server:
   ros__parameters:
+    enable_stamped_cmd_vel: false
     local_costmap_topic: local_costmap/costmap_raw
     global_costmap_topic: global_costmap/costmap_raw
     local_footprint_topic: local_costmap/published_footprint
@@ -363,14 +368,18 @@ behavior_server:
     behavior_plugins: ["spin", "backup", "drive_on_heading", "assisted_teleop", "wait"]
     spin:
       plugin: "nav2_behaviors::Spin"
+      enable_stamped_cmd_vel: false
     backup:
       plugin: "nav2_behaviors::BackUp"
+      enable_stamped_cmd_vel: false
     drive_on_heading:
       plugin: "nav2_behaviors::DriveOnHeading"
+      enable_stamped_cmd_vel: false
     wait:
       plugin: "nav2_behaviors::Wait"
     assisted_teleop:
       plugin: "nav2_behaviors::AssistedTeleop"
+      enable_stamped_cmd_vel: false
     local_frame: odom
     global_frame: map
     robot_base_frame: base_link
@@ -389,6 +398,7 @@ behavior_server:
 # Everything else (driving, the back-up, the brain's turn/drive) keeps all checks.
 free_spin_server:
   ros__parameters:
+    enable_stamped_cmd_vel: false
     local_costmap_topic: local_costmap/costmap_raw
     global_costmap_topic: global_costmap/costmap_raw
     local_footprint_topic: local_costmap/published_footprint
@@ -397,6 +407,7 @@ free_spin_server:
     behavior_plugins: ["free_spin"]
     free_spin:
       plugin: "nav2_behaviors::Spin"
+      enable_stamped_cmd_vel: false
     local_frame: odom
     global_frame: map
     robot_base_frame: base_link
@@ -410,7 +421,6 @@ waypoint_follower:
   ros__parameters:
     loop_rate: 20
     stop_on_failure: false
-    action_server_result_timeout: 900.0
     waypoint_task_executor_plugin: "wait_at_waypoint"
     wait_at_waypoint:
       plugin: "nav2_waypoint_follower::WaitAtWaypoint"
@@ -419,6 +429,7 @@ waypoint_follower:
 
 velocity_smoother:
   ros__parameters:
+    enable_stamped_cmd_vel: false
     smoothing_frequency: 20.0
     scale_velocities: False
     feedback: "OPEN_LOOP"
@@ -438,6 +449,7 @@ velocity_smoother:
 
 collision_monitor:
   ros__parameters:
+    enable_stamped_cmd_vel: false
     base_frame_id: "base_footprint"
     odom_frame_id: "odom"
     cmd_vel_in_topic: "cmd_vel_smoothed"

@@ -73,6 +73,9 @@ ekf_filter_node:
         #map_frame: map                   # Defaults to "map" if unspecified
         odom_frame: odom                 # Defaults to "odom" if unspecified
         base_link_frame: base_footprint  # Defaults to "base_link" if unspecified
+        # Lyrical (robot_localization 3.11): the frame it publishes odom -> X under; its
+        # default is base_link, which gave base_link two parents (URDF: base_footprint)
+        base_link_frame_output: base_footprint
         world_frame: odom                # Defaults to the value of odom_frame if unspecified
 
 # The filter accepts an arbitrary number of inputs from each input message type (nav_msgs/Odometry,

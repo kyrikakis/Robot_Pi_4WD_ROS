@@ -1,10 +1,13 @@
-"""Nav2's error codes in words (nav2_msgs actions, Jazzy), for the agent and the phone.
+"""Nav2's error codes in words (nav2_msgs actions, Lyrical), for the agent and the phone.
 
 "could not get to the bedroom: navigation error 104" said nothing; the words follow
 "could not get to <place>: ".
 """
 
 NAV2_ERRORS = {
+    # Any action server (Lyrical)
+    1: 'navigation turned the request down',
+    2: 'the request did not reach navigation',
     # ComputePathToPose (the planner)
     200: 'the planner failed',
     201: 'the planner is not set up right',
@@ -24,6 +27,7 @@ NAV2_ERRORS = {
     105: 'I stopped making progress',
     106: 'I could not find a safe way to move',
     107: 'following the path took too long',
+    108: 'the controller gave up waiting',
     # Spin, BackUp, DriveOnHeading (the behaviours)
     700: 'turning failed',
     701: 'turning took too long',
