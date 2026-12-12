@@ -651,8 +651,9 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   (`/data/rainbow/carried`): on the desk it only woke the lidar (it found nothing there,
   the floor-level map does not fit a scan from desk height), nor after a power-off (the
   kernel's boot id differs from `/data/rainbow/boot_id`: it may have been put anywhere
-  meanwhile; the owner, 2026-12-12). A goal sent from the phone page (a place or a spot
-  on the map) while not sure is a person asking: it looks around first, then goes.
+  meanwhile; the owner, 2026-12-12). A trip asked for while not sure (the phone page's
+  place or spot on the map, a spoken "go to ...", the agent's go_to_place) is a person
+  asking: it looks around first, then goes.
   Asked by a person, "look around" / "find yourself"
   (they made full turns before) or the phone page's Relocalize button
   (`/brain/relocalize`; since 2026-12-10 it first forgets the position: lost, AMCL's
@@ -692,8 +693,8 @@ brain looks itself, once, and hands AMCL the answer; AMCL keeps tracking.
   easily), then AMCL's global
   localization and "I'm not sure where I am". "Stop" (any of them) ends it before its
   next turn or pose (2026-12-10: a stop 3 s into a look around did not, and it turned). Nothing else turns to
-  relocalize, and trips while not sure stay refused: the robot may have been put on a
-  desk or a bed, where the lidar sees the walls just as well and only a person can
+  relocalize (a trip asked for counts as asking), and no trip starts while not sure: the
+  robot may have been put on a desk or a bed, where the lidar sees the walls just as well and only a person can
   tell it is safe to move (the owner, 2026-12-10).
 - Tried by hand first (2026-12-10, the owner hiding the robot at 5 spots, AMCL lost or
   reset): each time one pose passed, AMCL became sure after the turn, and the scan sat

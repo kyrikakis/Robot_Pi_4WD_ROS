@@ -115,13 +115,17 @@ class SimRobot:
         key = _norm(place)
         if key not in self.places:
             return {'ok': False, 'message': f"I don't know a place called {key}"}
-        if self.certainty != 'sure':    # as the brain's not_sure_why
-            return {'ok': False, 'message': (
-                f'not started, and not possible now: I only know {self.certainty} where I '
-                'am, and driving to a place from a wrong position could crash me into '
-                'things. I must be sure first: turn in place or drive forward a little so '
-                'I can find myself, or someone sets my position on the map')}
         p = self.places[key]
+        if self.certainty != 'sure':    # as the brain: it looks around first, then goes
+            self.certainty = 'sure'
+            self._start_move(f'going to {key}', 5.0 + math.hypot(
+                p['x'] - self.x, p['y'] - self.y) / self.speed, lambda: (
+                    setattr(self, 'x', p['x']), setattr(self, 'y', p['y']),
+                    {'kind': 'arrived', 'place': key})[-1])
+            return {'ok': True, 'message': (
+                f'started: I am not sure where I am, so I first turn in place to find '
+                f'myself, then go to {key}; a robot event says if I arrive, or if I could '
+                'not find myself')}
         distance = math.hypot(p['x'] - self.x, p['y'] - self.y)
 
         def finish():

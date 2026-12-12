@@ -523,11 +523,11 @@ def test_caller_event_is_spoken():
     assert 'Stefanos' in reply and 'Stefanos' in conv.greeted
 
 
-def test_sim_robot_refuses_a_trip_with_a_rough_position():
+def test_sim_robot_looks_around_before_a_trip_with_a_rough_position():
     robot = SimRobot(time_scale=0.0)
     robot.certainty = 'roughly'
     result = run(robot.call('go_to_place', {'place': 'kitchen'}))
-    assert not result['ok'] and 'crash' in result['message']
+    assert result['ok'] and 'find' in result['message']
 
 
 def test_a_stranger_among_others_is_asked_whom_first():

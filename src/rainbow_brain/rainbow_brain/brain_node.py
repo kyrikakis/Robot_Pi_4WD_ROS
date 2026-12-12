@@ -75,17 +75,18 @@ turning to confirm as when asked (it drove there itself, so it is on the floor; 
 off relocalize_retry_s, doubling, when nothing fits); not after a pick-up until it is
 sure again (<data_dir>/carried): it may stand on a desk; nor after a power-off (the
 kernel's boot id is not <data_dir>/boot_id). A goal from the phone page (a place, a spot
-on the map) while not sure is a person asking: it looks around first. Asked by a person ("look
+on the map, a spoken or the agent's "go to ...") while not sure is a person asking: it
+looks around first. Asked by a person ("look
 around", or /brain/relocalize: the phone page's Relocalize button, which first forgets
 the position) it also confirms: a turn of relocalize_confirm_turn there and back, AMCL
 sure, and the scan fitting at AMCL's pose; if nothing fits it turns
 relocalize_retry_turn and looks again, relocalize_rounds times, then asks AMCL for
 global localization and says it is lost. Without a clear answer a relocalize_help event
 (the lidar's candidates) goes to the agent, for a photo fallback (docs/brain.md);
-check_pose and set_pose_estimate (x, y, yaw) are its skills. Trips while not sure stay
-refused; after a pick-up nothing turns to relocalize unless a person asks: the robot may
-have been put on a desk or a bed (the owner, 2026-12-10), where only a person can tell
-it is safe.
+check_pose and set_pose_estimate (x, y, yaw) are its skills. Trips start only once it is
+sure (a trip asked for while not sure looks around first); after a pick-up or a power-off
+nothing turns to relocalize unless a person asks (a trip counts): the robot may have been
+put on a desk or a bed (the owner, 2026-12-10), where only a person can tell it is safe.
 Photos on the move (rainbow_brain.keyframes, docs/brain.md "Relocalization from
 photos"): while AMCL is sure (keyframe_max_pos_std / keyframe_max_yaw_std, at least
 keyframe_min_updates AMCL updates since the last /initialpose and one within
@@ -1248,8 +1249,9 @@ class BrainNode(Node):
 
     async def go_to(self, place, goal_handle=None, feedback=None):
         """Drive to a place; tell the agent (event) or, without one, say failures.
-        Refused unless the robot is sure where it is (not_sure_why)."""
-        why = self.not_sure_why()
+        Not sure where it is: it looks around first (find_myself_first); refused unless
+        it is sure then (not_sure_why)."""
+        why = await self.find_myself_first(place.name) or self.not_sure_why()
         if self.map_session is not None and self.map_session['kind'] == 'new':
             why = ("I'm making a new map, and my places belong to the old one: they are "
                    'back once the new map is saved and in use (save places on it then)')
@@ -1339,9 +1341,10 @@ class BrainNode(Node):
                                   yaw_of(p.orientation))
 
     async def find_myself_first(self, label):
-        """A goal from the phone page while not sure: the person sending it is the ask to
-        look around, turning (the owner, 2026-12-12: only then, or when asked, may it
-        relocalize after a pick-up or a power-off). None, or why it could not."""
+        """A trip asked for while not sure (the phone page, a spoken "go to ...", the
+        agent): the person asking is the ask to look around, turning (the owner,
+        2026-12-12: only then, or when asked, may it relocalize after a pick-up or a
+        power-off). None, or why it could not."""
         if self.not_sure_why() is None or not self.can_relocalize():
             return None
         found, how = await self.relocalize(f'goal to {label}: a person sent it', move=True)
@@ -2782,10 +2785,14 @@ class BrainNode(Node):
                 self.say(f"I don't know where {command['place']} is yet.")
             else:
                 why = self.not_sure_why()
-                if why is not None:
+                if why is not None and not self.can_relocalize():
                     done = f'did not go to {place.name}: {why}'
-                    self.say("I'm not sure where I am yet, so I won't drive there. "
-                             "Say look around if I'm on the floor.")
+                    self.say("I'm not sure where I am yet, so I won't drive there.")
+                elif why is not None:   # asking for the trip is asking to look around
+                    self.executor.create_task(self.go_to, place)
+                    done = (f'started: looking around first to find where I am, then going '
+                            f'to {place.name}')
+                    self.say('Let me find where I am first.')
                 else:
                     self.executor.create_task(self.go_to, place)
                     done = f'started going to {place.name}'
@@ -2822,9 +2829,6 @@ class BrainNode(Node):
                 distance_remaining=msg.feedback.distance_remaining,
                 seconds_remaining=t.sec + t.nanosec * 1e-9))
 
-        why = await self.find_myself_first(place.name)     # only the phone page uses it
-        if why is not None:
-            return self.finish(goal_handle, result, False, f'not going to {place.name}: {why}')
         ok, message = await self.go_to(place, goal_handle, feedback)
         return self.finish(goal_handle, result, ok, message)
 
@@ -3038,12 +3042,16 @@ class LinkHandler:
             return {'ok': False, 'message': BATTERY_EMPTY}
         target = node.find_place(place)
         why = node.not_sure_why()
-        if why is not None:     # refused at once (go_to refuses too): never "started"
+        if why is not None and not node.can_relocalize():
+            # refused at once (go_to refuses too): never "started"
             node.get_logger().warning(f'agent asked for {target.name}, refused: {why}')
-            return {'ok': False, 'message': f'not started, and not possible now: {why}; '
-                    'someone can say "look around" (on the floor) or press Relocalize on the '
-                    'phone page'}
+            return {'ok': False, 'message': f'not started, and not possible now: {why}'}
         node.executor.create_task(node.go_to, target)
+        if why is not None:     # asking for the trip is asking to look around (go_to)
+            return {'ok': True, 'message': (
+                f'started: I am not sure where I am, so I first turn in place to find '
+                f'myself, then go to {target.name}; a robot event says if I arrive, or if I '
+                'could not find myself')}
         return {'ok': True, 'message': f'started going to {target.name}'}
 
     async def skill_turn(self, degrees):
