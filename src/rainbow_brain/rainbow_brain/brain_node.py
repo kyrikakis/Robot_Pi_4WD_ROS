@@ -121,6 +121,9 @@ Stop (the stop word, "stop", the agent's stop, the phone's STOP) and "stop follo
 also switch greeting people off, saved: nobody is followed or looked at until "look out
 for people", "watch me", a track request or the phone's "Look out for people"
 (/brain/set_greet_people, std_srvs/SetBool).
+When the agent ends a conversation (its last reply with listen false), the head stops
+following the person once that reply is said, and centres; kept when that last request
+was itself to follow ("watch me").
 Driving (a move of ours, or motion on /cmd_vel within drive_hold_s, 3 s: teleop,
 anyone's Nav2 goal, recovery spins) centres the head and stops any tracking; no
 looks at people, and track or look (other than straight ahead) are refused.
@@ -345,6 +348,7 @@ class BrainNode(Node):
         self.quiet = bool(self.load_settings().get('quiet', False))
         self.answer_window = self.declare_parameter('answer_window_s', 30.0).value
         self.last_asked = -1e9          # the wake word or an utterance (monotonic s)
+        self.track_asked = -1e9         # the agent's last track request (monotonic s)
         # Relocalization from the lidar (see the module docstring); localizing: one runs
         self.localizing = False
         param_ = self.declare_parameter
@@ -1456,13 +1460,22 @@ class BrainNode(Node):
         """
         if listen and time.monotonic() < self.end_until:
             listen = False              # after "stop" the conversation is over
+        if listen is False:
+            # The goodbye: once said, stop looking at them (the owner, 2026-12-12)
+            look_away = self.end_conversation_look
+        else:
+            look_away = None
         if not text:
             if listen is not None:      # nothing to say, but a decision (ended in silence)
                 self.listen_pub.publish(Bool(data=listen))
+            if look_away:
+                look_away()
             return
         if self.quiet and (chatter or not answer and
                            time.monotonic() - self.last_asked > self.answer_window):
             self.get_logger().info(f'quiet, not saying: {text}')
+            if look_away:
+                look_away()
             return
         self.get_logger().info(f'say: {text}')
         if self.say_client.service_is_ready():
@@ -1470,6 +1483,23 @@ class BrainNode(Node):
             if listen is not None:
                 future.add_done_callback(
                     lambda _f: self.listen_pub.publish(Bool(data=listen)))
+            if look_away:
+                future.add_done_callback(lambda _f: look_away())
+        elif look_away:
+            look_away()
+
+    def end_conversation_look(self):
+        """The conversation is over: the head stops following the person (a face or a
+        body) and goes back to the centre, and the greeting's look ends with no new one
+        until the next wake word. Kept when the last request was itself to follow
+        ("watch me", then "okay" ends the conversation)."""
+        if self.tracking not in ('face', 'person') and not self.attention.attending:
+            return
+        if self.track_asked >= self.last_asked:
+            return
+        self.get_logger().info('conversation over: not looking at them any more')
+        self.attention.dismiss()
+        self.stop_tracking()
 
     # Places (each raises ValueError or OSError with a speakable reason)
 
@@ -3145,6 +3175,7 @@ class LinkHandler:
 
     async def skill_track(self, what):
         self.node.release_attention()      # asked for: not ended by the greeting's timer
+        self.node.track_asked = time.monotonic()    # kept when the conversation ends
         ok, message = await self.node.track(str(what).strip())
         out = {'ok': ok, 'message': message}
         if ok:
