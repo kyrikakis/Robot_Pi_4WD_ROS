@@ -52,10 +52,10 @@ provides still photos and recognised faces (see [Camera and faces](#camera-and-f
 ## Voice (`rainbow_voice`)
 
 Hardware: the ReSpeaker Lite (USB, 2 mics, speaker output) is both microphone
-and speaker. ALSA card "Lite": 16 kHz, 16-bit, 2 channels; espeak plays on it
-(`plughw:2,0`, as before). The voice node records by card name
-(`plughw:CARD=Lite,DEV=0`, channel 0), since card numbers can change between
-boots. Its two USB channels carry the same stream (measured: bit-identical);
+and speaker. ALSA card "Lite": 16 kHz, 16-bit, 2 channels. Speech plays on it and
+the voice node records from it by card name (`plughw:CARD=Lite,DEV=0`; the voice node
+channel 0), since card numbers change: speech used `plughw:2,0` until Trixie made the
+ReSpeaker card 0 and it played into an HDMI port (2026-12-12). Its two USB channels carry the same stream (measured: bit-identical);
 the quiet-room noise floor is about -38 dBFS. English only for now.
 
 Measured on the Pi: the wake word costs 3.8 ms per 80 ms chunk and the voice

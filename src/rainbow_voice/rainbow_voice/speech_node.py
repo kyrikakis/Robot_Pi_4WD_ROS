@@ -54,7 +54,9 @@ class SpeechNode(Node):
         self.speed_el = self.declare_parameter('speed_el', 110).value   # a bit slower
         self.speed = self.declare_parameter('speed', 120).value
         self.word_gap = self.declare_parameter('word_gap', 0.9).value
-        self.device = self.declare_parameter('audio_device', 'plughw:2,0').value
+        # By card name, as the voice node records: on Trixie (2026-12-11) the ReSpeaker
+        # became card 0 and plughw:2,0 played into the second HDMI port, silently
+        self.device = self.declare_parameter('audio_device', 'plughw:CARD=Lite,DEV=0').value
         self.amplitude = self.declare_parameter('amplitude', 40).value
         self.music_volume = self.declare_parameter('music_volume', 0.3).value
 
