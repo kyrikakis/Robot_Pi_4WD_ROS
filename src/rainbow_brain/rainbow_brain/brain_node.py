@@ -74,9 +74,10 @@ rest (AMCL not sure for relocalize_after_s, not driving) it relocalizes by itsel
 turning to confirm as when asked (it drove there itself, so it is on the floor; backing
 off relocalize_retry_s, doubling, when nothing fits); not after a pick-up until it is
 sure again (<data_dir>/carried): it may stand on a desk; nor after a power-off (the
-kernel's boot id is not <data_dir>/boot_id). A goal from the phone page (a place, a spot
-on the map, a spoken or the agent's "go to ...") while not sure is a person asking: it
-looks around first. Asked by a person ("look
+kernel's boot id is not <data_dir>/boot_id), unless it was driven since (teleop or any
+motion on /cmd_vel: a person drove it, so it is on the floor). A goal from the phone
+page (a place, a spot on the map, a spoken or the agent's "go to ...") while not sure is
+a person asking: it looks around first. Asked by a person ("look
 around", or /brain/relocalize: the phone page's Relocalize button, which first forgets
 the position) it also confirms: a turn of relocalize_confirm_turn there and back, AMCL
 sure, and the scan fitting at AMCL's pose; if nothing fits it turns
@@ -85,8 +86,9 @@ global localization and says it is lost. Without a clear answer a relocalize_hel
 (the lidar's candidates) goes to the agent, for a photo fallback (docs/brain.md);
 check_pose and set_pose_estimate (x, y, yaw) are its skills. Trips start only once it is
 sure (a trip asked for while not sure looks around first); after a pick-up or a power-off
-nothing turns to relocalize unless a person asks (a trip counts): the robot may have been
-put on a desk or a bed (the owner, 2026-12-10), where only a person can tell it is safe.
+nothing turns to relocalize unless a person asks (a trip or a teleop drive counts): the
+robot may have been put on a desk or a bed (the owner, 2026-12-10), where only a person
+can tell it is safe.
 Photos on the move (rainbow_brain.keyframes, docs/brain.md "Relocalization from
 photos"): while AMCL is sure (keyframe_max_pos_std / keyframe_max_yaw_std, at least
 keyframe_min_updates AMCL updates since the last /initialpose and one within
@@ -437,9 +439,11 @@ class BrainNode(Node):
         self.amcl_stale = self.stale_since is not None
         # Carried (put down since the robot was last sure): no relocalization at rest, it may
         # stand on a desk (the owner, 2026-12-10); a person asks ("look around", the button).
-        # Ends once AMCL is sure; a marker keeps it across restarts of the brain
+        # Ends once AMCL is sure, or once driven (check_relocalize); a marker keeps it across
+        # restarts of the brain
         self.carried_marker = os.path.join(self.data_dir, 'carried')
         self.carried = os.path.exists(self.carried_marker)
+        self.carried_at = time.monotonic()  # motion on /cmd_vel after this ends it
         # Powered off since the last start: where it was put meanwhile is unknown (a desk?),
         # so carried too (the owner, 2026-12-12: it searched and turned right after a boot).
         # The kernel's boot id changes at a reboot, not when the brain or container restarts
@@ -909,6 +913,7 @@ class BrainNode(Node):
         if carried == self.carried:
             return
         self.carried = carried
+        self.carried_at = time.monotonic()
         try:
             if carried:
                 with open(self.carried_marker, 'w') as f:
@@ -2425,6 +2430,15 @@ class BrainNode(Node):
             return
         if self.unsure_since is None:
             self.unsure_since = now
+        last = self.last_motion
+        if self.carried and last is not None and last > self.carried_at and not self.lifted:
+            # Driven since the put-down (teleop, a goal): a person drove it, so it is on the
+            # floor; relocalize at rest, turning, as after a drive of its own (the owner,
+            # 2026-12-12)
+            self.get_logger().info('driven since the put-down: on the floor, relocalizing at '
+                                   'rest again')
+            self.set_carried(False)
+            self.reloc_backoff = self.reloc_retry
         wait = self.reloc_after_lost if word == 'lost' else self.reloc_after
         blocked = (not self.can_relocalize() or self.localizing or self.reloc_rest_pose
                    or self.carried or self.power_state not in (None, 'awake') or self.driving()
