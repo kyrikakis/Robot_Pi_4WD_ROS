@@ -9,6 +9,8 @@ ARG HAILO_TAPPAS_ROS2_COMMIT=8fce2b3c80a292ebc1aca038b45e3e23f6bd758a
 ARG MICRO_ROS_SETUP_COMMIT=5b43336244f1386521714140f4c145f02cb5bd9c
 ARG MICRO_ROS_AGENT_COMMIT=ec49833fb1513a8e04fef7b94a0789d78d34f96b
 ARG MICRO_ROS_MSGS_COMMIT=a7921c15229beab8b066c117f81d5d8f75e0c014
+# spatio_temporal_voxel_layer tag 2.7.0 (the apt version), rebuilt with a patch
+ARG STVL_COMMIT=8902ff0eb0bc441fc5648e65eed979a3be773017
 # Voice (rainbow_voice): pip packages and model files, each checked by SHA-256
 ARG ONNXRUNTIME_VERSION=1.32.0
 ARG WEBRTCVAD_WHEELS_VERSION=2.0.14.post1
@@ -96,6 +98,21 @@ RUN apt-get update && apt-get install -y \
     ros-$ROS_DISTRO-navigation2 \
     ros-$ROS_DISTRO-nav2-bringup \
     ros-$ROS_DISTRO-spatio-temporal-voxel-layer
+
+# STVL 2.7.0 never activates its voxel_grid publisher on Lyrical's Nav2 (lifecycle
+# publishers start inactive), so /local_costmap/voxel_grid stayed silent (the phone
+# page's voxels; marking was fine): patches/stvl-activate-voxel-publisher.patch, built
+# into /colcon_ws, which rainbow_launch.sh sources over /opt/ros (apt's copy stays for
+# its dependencies, openvdb_vendor among them)
+COPY patches/stvl-activate-voxel-publisher.patch /tmp/
+RUN apt-get update && apt-get install -y libopenvdb-dev libpcl-dev && \
+    source /opt/ros/$ROS_DISTRO/setup.bash && \
+    cd /colcon_ws/src && \
+    git clone https://github.com/SteveMacenski/spatio_temporal_voxel_layer.git && \
+    git -C spatio_temporal_voxel_layer checkout $STVL_COMMIT && \
+    git -C spatio_temporal_voxel_layer apply /tmp/stvl-activate-voxel-publisher.patch && \
+    cd /colcon_ws && colcon build --packages-select spatio_temporal_voxel_layer \
+        --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 
 # rainbow_brain's link to the Mac agent (WebSocket server)
 RUN apt-get update && apt-get install -y --no-install-recommends python3-websockets

@@ -1,0 +1,28 @@
+diff --git a/spatio_temporal_voxel_layer/src/spatio_temporal_voxel_layer.cpp b/spatio_temporal_voxel_layer/src/spatio_temporal_voxel_layer.cpp
+index 22d333a..abf5384 100644
+--- a/spatio_temporal_voxel_layer/src/spatio_temporal_voxel_layer.cpp
++++ b/spatio_temporal_voxel_layer/src/spatio_temporal_voxel_layer.cpp
+@@ -552,6 +552,12 @@ void SpatioTemporalVoxelLayer::activate(void)
+   // subscribe and place info in buffers from sensor sources
+   RCLCPP_INFO(logger_, "%s was activated.", getName().c_str());
+ 
++  // A lifecycle publisher, created inactive in onInitialize: without this every
++  // publish was dropped ("publisher is not activated")
++  if (_voxel_pub) {
++    _voxel_pub->on_activate();
++  }
++
+   observation_subscribers_iter sub_it = _observation_subscribers.begin();
+   for (; sub_it != _observation_subscribers.end(); ++sub_it) {
+     (*sub_it)->subscribe();
+@@ -575,6 +581,10 @@ void SpatioTemporalVoxelLayer::deactivate(void)
+   // unsubscribe from all sensor sources
+   RCLCPP_INFO(logger_, "%s was deactivated.", getName().c_str());
+ 
++  if (_voxel_pub) {
++    _voxel_pub->on_deactivate();
++  }
++
+   observation_subscribers_iter sub_it = _observation_subscribers.begin();
+   for (; sub_it != _observation_subscribers.end(); ++sub_it) {
+     if (*sub_it != nullptr) {
