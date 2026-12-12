@@ -804,7 +804,12 @@ when new work comes up, add it here.
   for Jazzy) works with Lyrical's agent. Cold start seen clean (Nav2 active in ~30 s),
   once with AMCL's bond timing out during the start-up load and recovering by itself.
   Still to see with the owner: a drive and Nav2 trips, the eyes, the ToF while moving,
-  sleep and wake.
+  sleep and wake. Fixed 2026-12-12: the localization manager's bond reset AMCL now and
+  then (pose lost; `bond_timeout` 0), every goal failed "Failed to transform end pose to
+  global frame" (AMCL's `transform_tolerance` 1.0 s now does what the controller's did),
+  and STVL 2.7.0 never activated its `voxel_grid` publisher (the page's voxels empty):
+  a patched build in `/colcon_ws` over apt's (`patches/stvl-activate-voxel-publisher.patch`;
+  the running container got it by the same build by hand).
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo container (2026-12-11, Trixie): image `hailo_tappas_ros2:trixie-dev`, built on
