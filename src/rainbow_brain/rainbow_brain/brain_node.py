@@ -166,6 +166,7 @@ mapping ends or the map in use changes (map_name, map_yaml: the active map).
 
 import asyncio
 import base64
+from collections import deque
 import json
 import math
 import os
@@ -348,7 +349,9 @@ class BrainNode(Node):
         self.localizing = False
         param_ = self.declare_parameter
         self.map_yaml = param_('map_yaml', '').value
-        self.reloc_after = param_('relocalize_after_s', 10.0).value
+        # 3 s, as drive_hold_s: AMCL does not change its mind at rest, so a longer wait
+        # only delayed the search (10 s until 2026-12-12, the owner)
+        self.reloc_after = param_('relocalize_after_s', 3.0).value
         # Lost outright (AMCL's global localization: a map switch, no saved pose) there is
         # nothing to wait for: this soon instead, with the lidar woken meanwhile
         self.reloc_after_lost = param_('relocalize_after_lost_s', 2.0).value
@@ -370,6 +373,7 @@ class BrainNode(Node):
         self.reloc_last = -1e9          # the last relocalization started
         self.reloc_backoff = self.reloc_retry
         self.reloc_rest_pose = False    # a pose sent at rest, waiting for the robot to move
+        self.own_pose_stamps = deque(maxlen=10)     # our /initialpose messages
         self.reloc_stopped = False      # stop asked during a relocalization
         self.laser_offsets = {}         # scan frame: its pose (x, y, yaw) on base_frame
         self.reloc_found = None         # the pose the last search found (x, y, yaw)
@@ -807,10 +811,19 @@ class BrainNode(Node):
                 self.get_logger().info('mapping started: relocalization stopped')
             self.state_changed()
 
-    def on_initialpose(self, _msg):
+    def on_initialpose(self, msg):
         # A pose from anyone (pose_keeper's saved one, the phone, a photo): AMCL takes
         # it as given; only its own updates from the lidar afterwards count
         self.amcl_updates = 0
+        stamp = (msg.header.stamp.sec, msg.header.stamp.nanosec)
+        if stamp not in self.own_pose_stamps:
+            # Someone else's (the phone's has 0.25 m: "roughly"): no search at rest over it
+            # until the robot moves
+            self.reloc_rest_pose = True
+
+    def publish_pose(self, msg):
+        self.own_pose_stamps.append((msg.header.stamp.sec, msg.header.stamp.nanosec))
+        self.initialpose_pub.publish(msg)
 
     def on_battery(self, msg):
         self.battery = msg.data / 10.0
@@ -2192,7 +2205,7 @@ class BrainNode(Node):
         msg.pose.pose.orientation.w = math.cos(place.yaw / 2.0)
         msg.pose.covariance[0] = msg.pose.covariance[7] = 0.25   # 0.5 m
         msg.pose.covariance[35] = 0.25                           # 0.5 rad
-        self.initialpose_pub.publish(msg)
+        self.publish_pose(msg)
         self.get_logger().info(f'pose estimate: at {place.name}')
 
     # Voice
@@ -2409,7 +2422,7 @@ class BrainNode(Node):
         msg.pose.covariance[35] = yaw_std ** 2
         for i in range(repeat):
             msg.header.stamp = self.get_clock().now().to_msg()
-            self.initialpose_pub.publish(msg)
+            self.publish_pose(msg)
             await self.sleep(0.5)
         self.get_logger().info(f'pose estimate: x {x:.2f} y {y:.2f} '
                                f'yaw {math.degrees(yaw):.0f} deg (+-{pos_std:.2f} m)')

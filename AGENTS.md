@@ -810,6 +810,11 @@ when new work comes up, add it here.
   and STVL 2.7.0 never activated its `voxel_grid` publisher (the page's voxels empty):
   a patched build in `/colcon_ws` over apt's (`patches/stvl-activate-voxel-publisher.patch`;
   the running container got it by the same build by hand).
+- STVL patch (`patches/stvl-activate-voxel-publisher.patch`, 2026-12-12): STVL 2.7.0 never
+  activates its `voxel_grid` publisher on Lyrical (its `lyrical` branch too; no upstream
+  issue yet). Later (the owner): report it upstream (issue + PR, posted by the owner);
+  once a fixed release is in apt, drop the patch, the Dockerfile's STVL build (and
+  `STVL_COMMIT`) and `/colcon_ws/src/spatio_temporal_voxel_layer` in the container.
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo container (2026-12-11, Trixie): image `hailo_tappas_ros2:trixie-dev`, built on
