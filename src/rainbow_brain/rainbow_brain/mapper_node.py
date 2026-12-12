@@ -62,6 +62,7 @@ import time
 import uuid
 
 from action_msgs.msg import GoalStatus
+from ament_index_python.packages import get_package_share_directory
 from nav2_msgs.action import ComputePathToPose, DriveOnHeading, NavigateToPose
 from nav_msgs.msg import OccupancyGrid
 from rainbow_brain import frontiers
@@ -170,6 +171,10 @@ class Mapper(Node):
         self.serialize_client = self.create_client(
             SerializePoseGraph, '/slam_toolbox/serialize_map', **g)
         self.nav = GoalClient(self, NavigateToPose, 'navigate_to_pose', **g)
+        # Auto map's own tree: a goal is reached within 0.35 m, any heading (nav2.yaml's
+        # explore_goal_checker); page goals, places and the brain's trips keep the default
+        self.explore_bt = os.path.join(get_package_share_directory('rainbow_bringup'),
+                                       'behavior_trees', 'navigate_to_pose_explore.xml')
         self.planner = GoalClient(self, ComputePathToPose, 'compute_path_to_pose', **g)
         self.drive = GoalClient(self, DriveOnHeading, 'drive_on_heading', **g)
         # Nav2's global costmap (the ToF's low obstacles), only while auto map runs; best
@@ -788,6 +793,7 @@ class Mapper(Node):
         msg.pose.pose.position.x, msg.pose.pose.position.y = goal['x'], goal['y']
         msg.pose.pose.orientation.z = math.sin(goal['yaw'] / 2.0)
         msg.pose.pose.orientation.w = math.cos(goal['yaw'] / 2.0)
+        msg.behavior_tree = self.explore_bt
         request = NavigateToPose.Impl.SendGoalService.Request()
         request.goal_id = UUID(uuid=list(uuid.uuid4().bytes))
         request.goal = msg

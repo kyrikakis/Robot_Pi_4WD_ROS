@@ -51,7 +51,9 @@ controller_server:
     min_theta_velocity_threshold: 0.001
     failure_tolerance: 0.3
     progress_checker_plugins: ["progress_checker"]
-    goal_checker_plugins: ["general_goal_checker"]
+    # explore_goal_checker: auto map only (its own tree, navigate_to_pose_explore.xml);
+    # with two checkers every FollowPath in the trees names its own
+    goal_checker_plugins: ["general_goal_checker", "explore_goal_checker"]
     controller_plugins: ["FollowPath"]
     use_realtime_priority: false
     # Our velocity chain is plain Twist (cmd_vel_watchdog, the ESP); Lyrical's default is TwistStamped
@@ -70,6 +72,13 @@ controller_server:
       stateful: True
       xy_goal_tolerance: 0.15
       yaw_goal_tolerance: 0.25
+    # Auto map's goals are only somewhere to see the unknown from: near is enough and the
+    # heading does not matter (the owner, 2026-12-12), so no creeping and final turns
+    explore_goal_checker:
+      plugin: "nav2_controller::SimpleGoalChecker"
+      stateful: True
+      xy_goal_tolerance: 0.35
+      yaw_goal_tolerance: 3.15
 
     # Graceful controller. MPPI (with or without the rotation shim) overshot
     # every turn: the shim never brakes, and after its handover MPPI kept turning

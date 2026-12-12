@@ -121,7 +121,8 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
   room to turn (20 cm), not within 0.5 m, not at cost >= 50 on Nav2's global costmap
   (the ToF's obstacles; read only while exploring), each planned first
   (compute_path_to_pose: no path, skipped in seconds), given up when 15 cm no closer in
-  20 s (90 s at most). Right after New map it waits up to 15 s for SLAM, then drives
+  20 s (90 s at most), reached within 0.35 m at any heading (its own tree,
+  `navigate_to_pose_explore.xml`, and `explore_goal_checker`; 2026-12-12). Right after New map it waits up to 15 s for SLAM, then drives
   0.3 m ahead (drive_on_heading, costmap-checked) up to twice, then 0.5-1 m moves
   towards the unknown; each goal is logged (`auto map: goal ...` in rainbow_web's log).
   slam_toolbox's localization mode was dropped: it adds its scans to the map and damaged it
