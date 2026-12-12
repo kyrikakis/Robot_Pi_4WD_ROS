@@ -260,6 +260,31 @@ _GAME = re.compile(r"""
 """, re.IGNORECASE | re.VERBOSE)
 
 
+# Nothing but a closing: "ok, thanks", "thank you", "bye", "good night", "that's all",
+# "never mind", "no thanks". The model answered "Ok, thanks" with "You're welcome, I'm
+# here if you need me" and kept listening (2026-12-12): the words alone decide.
+_GOODBYE_WORDS = re.compile(r"""
+    \b(?:good\s*night|goodbye|night\s+night|see\s+you(?:\s+later)?|bye(?:\s*bye)?
+      |thanks?(?:\s+(?:a\s+lot|so\s+much|very\s+much|again))?|thank\s+you(?:\s+(?:so|very)
+      \s+much)?|that'?s\s+(?:all|it|enough)|that\s+is\s+all|never\s*mind
+      |nothing(?:\s+else)?|i'?m\s+(?:good|fine|done)|we'?re\s+done|all\s+right|alright
+      |ok(?:ay)?|fine|great|good|cool|perfect|nice|no|nope|so|cheers|later|rainbow|robot
+      |then|you|very|much)\b
+""", re.IGNORECASE | re.VERBOSE)
+_CLOSING = re.compile(r"""
+    \b(?:thanks?|thank\s+you|cheers|bye|goodbye|good\s*night|night\s+night|see\s+you
+      |that'?s\s+(?:all|it|enough)|that\s+is\s+all|never\s*mind|we'?re\s+done)\b
+""", re.IGNORECASE | re.VERBOSE)
+
+
+def says_goodbye(text):
+    """Their words are only a closing (thanks, goodbye, never mind, that's all)."""
+    text = (text or '').strip()
+    if not _CLOSING.search(text):
+        return False
+    return not re.sub(r"[\s.,!?'-]+", ' ', _GOODBYE_WORDS.sub(' ', text)).strip()
+
+
 def wants_search(text, last_reply=''):
     """They asked to search or look something up, or said yes to the robot's offer."""
     if _SEARCH.search(text or ''):

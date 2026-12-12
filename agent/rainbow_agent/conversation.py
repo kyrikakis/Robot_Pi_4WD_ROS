@@ -34,7 +34,7 @@ import re
 import time
 
 from rainbow_agent.guards import (asked_to_play, check_remember_face, ground_args, MOVES,
-                                  said_no, said_yes, wants_action, wants_music,
+                                  said_no, said_yes, says_goodbye, wants_action, wants_music,
                                   wants_other_first, wants_photo, wants_relocalize, wants_search,
                                   wants_weather, wants_where)
 from rainbow_agent.persona import last_here, system_prompt, when
@@ -398,6 +398,11 @@ class Conversation:
                                       'I misheard their name: ask them to spell it, letter '
                                       'by letter.'})
             reply = await self._reported_turn(text)
+            if self.go_on and says_goodbye(text) and not (reply or '').rstrip().endswith('?'):
+                # Only "ok, thanks" (or bye, never mind): the model kept listening after
+                # "You're welcome" and the head followed them on (2026-12-12)
+                self.go_on = False
+                self.log(f'conversation over: {text!r} is a goodbye')
             if greek and reply and not has_greek(reply):
                 greek_reply = await self.translate(reply, 'el')
                 self.log(f'reply in Greek: {reply!r} -> {greek_reply!r}')

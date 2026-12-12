@@ -7,7 +7,8 @@ from types import SimpleNamespace as NS
 from rainbow_agent.config import Config
 from rainbow_agent.conversation import Conversation, EVENT_PREFIX
 from rainbow_agent.evaluate import check, value_matches
-from rainbow_agent.guards import (check_remember_face, said_no, said_yes, wants_action,
+from rainbow_agent.guards import (check_remember_face, said_no, said_yes, says_goodbye,
+                                  wants_action,
                                   wants_other_first,
                                   wants_photo)
 from rainbow_agent.robot import SimRobot
@@ -128,6 +129,26 @@ def test_end_conversation_is_decided_by_the_agent_not_the_robot():
     assert robot.calls == []                        # never sent to the robot
     assert run(conv.user_says('which dinosaur do you like?')) == 'T-Rex, of course!'
     assert conv.go_on is True                       # each turn decides afresh
+
+
+def test_a_bare_thanks_ends_the_conversation_even_if_the_model_kept_listening():
+    conv, _, _ = make(message("You're welcome, Stefanos. I'm here if you need me."),
+                      message('Sure, what would you like?'), message('The kitchen is that way.'))
+    run(conv.user_says('Ok, thanks.'))
+    assert conv.go_on is False
+    run(conv.user_says('Thanks, but wait'))         # more than a closing: a question back
+    assert conv.go_on is True
+    run(conv.user_says('Thanks, where is the kitchen?'))
+    assert conv.go_on is True
+
+
+def test_says_goodbye_only_for_closings():
+    for text in ('Ok, thanks.', 'Thank you!', 'Never mind.', 'Good night, Rainbow.',
+                 "Thanks, that's all.", 'No thanks.', 'Bye bye!', 'Great, thanks!'):
+        assert says_goodbye(text), text
+    for text in ('Ok.', 'Yes.', 'Thanks, can you go to the kitchen?',
+                 'Never mind, look left.', 'Thank you, what is your name?', ''):
+        assert not says_goodbye(text), text
 
 
 def test_every_tool_has_a_sim_handler():

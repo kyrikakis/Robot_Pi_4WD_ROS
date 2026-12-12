@@ -351,6 +351,15 @@ class BrainNode(Node):
         self.answer_window = self.declare_parameter('answer_window_s', 30.0).value
         self.last_asked = -1e9          # the wake word or an utterance (monotonic s)
         self.track_asked = -1e9         # the agent's last track request (monotonic s)
+        # A conversation runs from the wake word until the agent ends it or nobody (the
+        # person or the robot) has spoken for conversation_quiet_s; then the head stops
+        # following the person (the agent did not always end it: "Ok, thanks" got
+        # "You're welcome", and the head followed on for 30 s)
+        self.conversation_open = False
+        self.talk_at = -1e9             # the last speech either way (monotonic s)
+        self.reply_due = None           # an utterance sent to the agent, no reply yet
+        self.conversation_quiet = self.declare_parameter(
+            'conversation_quiet_s', 15.0).value
         # Relocalization from the lidar (see the module docstring); localizing: one runs
         self.localizing = False
         param_ = self.declare_parameter
@@ -1462,6 +1471,7 @@ class BrainNode(Node):
         """
         if listen and time.monotonic() < self.end_until:
             listen = False              # after "stop" the conversation is over
+        self.reply_due = None
         if listen is False:
             # The goodbye: once said, stop looking at them (the owner, 2026-12-12)
             look_away = self.end_conversation_look
@@ -1485,21 +1495,38 @@ class BrainNode(Node):
             if listen is not None:
                 future.add_done_callback(
                     lambda _f: self.listen_pub.publish(Bool(data=listen)))
+            future.add_done_callback(lambda _f: self.talked())
             if look_away:
                 future.add_done_callback(lambda _f: look_away())
         elif look_away:
             look_away()
 
-    def end_conversation_look(self):
+    def talked(self):
+        self.talk_at = time.monotonic()
+
+    def check_conversation(self):
+        """Nobody has spoken for conversation_quiet_s (and no reply is on its way): the
+        conversation is over, as if the agent had ended it."""
+        if not self.conversation_open:
+            return
+        now = time.monotonic()
+        if self.reply_due is not None and now - self.reply_due < 30.0:
+            return
+        if now - self.talk_at >= self.conversation_quiet:
+            self.end_conversation_look('nobody spoke for '
+                                       f'{self.conversation_quiet:.0f} s')
+
+    def end_conversation_look(self, why='the agent ended it'):
         """The conversation is over: the head stops following the person (a face or a
         body) and goes back to the centre, and the greeting's look ends with no new one
         until the next wake word. Kept when the last request was itself to follow
         ("watch me", then "okay" ends the conversation)."""
+        self.conversation_open = False
         if self.tracking not in ('face', 'person') and not self.attention.attending:
             return
         if self.track_asked >= self.last_asked:
             return
-        self.get_logger().info('conversation over: not looking at them any more')
+        self.get_logger().info(f'conversation over ({why}): not looking at them any more')
         self.attention.dismiss()
         self.stop_tracking()
 
@@ -1757,6 +1784,7 @@ class BrainNode(Node):
         self.was_driving = driving
 
     def update_attention(self):
+        self.check_conversation()
         idle = not self.driving() and not self.low_battery
         busy_head = bool(self.tracking) and not self.attention.attending
         change = self.attention.update(time.monotonic(), idle, self.greet, busy_head)
@@ -2275,6 +2303,8 @@ class BrainNode(Node):
         # The wake word alone is no request: in quiet mode it opens no answer window
         self.busy()
         self.hush_until = self.end_until = 0.0     # a new conversation
+        self.conversation_open = True
+        self.talk_at = time.monotonic()
         self.caller = {'at': time.monotonic(), 'name': None, 'done': False}
         self.executor.create_task(self.greet_caller, self.caller)
         self.look_at_caller()
@@ -2292,6 +2322,8 @@ class BrainNode(Node):
 
     def on_utterance(self, msg):
         self.busy()
+        self.talked()
+        self.conversation_open = True
         command = None
         # An answer to the agent's question goes to the agent: Vosk squeezes anything
         # into its few phrases ("Stefanos", the answer to "what is your name?", came out
@@ -2317,6 +2349,7 @@ class BrainNode(Node):
                     self.people.greeted(speaker)
             if self.caller is not None and not msg.follow_up:
                 self.caller['done'] = True  # greeted with the reply, not on its own
+            self.reply_due = time.monotonic()
             self.link.send(out)
         elif not msg.follow_up and not self.quiet:   # maybe only noise after the wake word
             self.say("I'm offline right now. I can only go to places I know, "
