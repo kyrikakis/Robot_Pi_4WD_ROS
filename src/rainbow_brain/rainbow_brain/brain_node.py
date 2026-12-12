@@ -123,8 +123,10 @@ Stop (the stop word, "stop", the agent's stop, the phone's STOP) and "stop follo
 also switch greeting people off, saved: nobody is followed or looked at until "look out
 for people", "watch me", a track request or the phone's "Look out for people"
 (/brain/set_greet_people, std_srvs/SetBool).
-The wake word always turns the head to the caller, greeting people on or off; during
-a trip it stops the trip first (any Nav2 goal; teleop is not stopped, the look waits).
+The wake word turns the head to the caller's face if one is in view (else the head
+stays), greeting people on or off, and not as a greeting look: no greeting, no stranger
+asked, no searching; during a trip it stops the trip first (any Nav2 goal; teleop is
+not stopped, the look waits).
 When the agent ends a conversation (its last reply with listen false), the head stops
 following the person once that reply is said, and centres; kept when that last request
 was itself to follow ("watch me").
@@ -1532,7 +1534,9 @@ class BrainNode(Node):
         if self.track_asked >= self.last_asked:
             return
         self.get_logger().info(f'conversation over ({why}): not looking at them any more')
-        self.attention.dismiss()
+        if self.attention.attending:
+            self.attention.dismiss()
+        self.head_owner = None
         self.stop_tracking()
 
     # Places (each raises ValueError or OSError with a speakable reason)
@@ -1804,17 +1808,18 @@ class BrainNode(Node):
             self.stop_tracking()
 
     def look_at_caller(self):
-        """Called by the wake word: turn to the person in view (the tracker finds their
-        face, else their body), for the conversation that follows. Also with greeting
-        people off: they called. During a trip the trip is stopped first (the owner,
+        """Called by the wake word: turn to the caller's face for the conversation that
+        follows (start_call_look). During a trip the trip is stopped first (the owner,
         2026-12-12: the caller comes first); teleop is not stopped, and the look waits
         for the robot to stand still."""
+        self.attention.resume()     # after a stop: greeting looks (if on) allowed again
         if self.low_battery:
             return
         if self.current is not None or self.driving():
             if self.current is not None:
                 self.get_logger().info('called during a trip: stopping it to turn to them')
-            self.stop()     # cancels every Nav2 goal (anyone's); the call below re-arms
+            self.stop()     # cancels every Nav2 goal (anyone's)
+            self.attention.resume()
             self.executor.create_task(self.look_when_still)
             return
         self.start_call_look()
@@ -1831,15 +1836,24 @@ class BrainNode(Node):
         self.start_call_look()
 
     def start_call_look(self):
-        now = time.monotonic()
-        asked = bool(self.tracking) and not self.attention.attending   # "watch the ball"
-        if asked or self.low_battery:
+        """The caller's face, if one is in view now: the head follows it for the
+        conversation (head_owner 'conversation'). Not the greeting's look: no greeting,
+        no stranger asked, no lost events to the agent, and with no face in view the
+        head does not move (the owner, 2026-12-12: a conversation is not looking out
+        for people). Ends with the conversation."""
+        if self.low_battery or self.attention.attending:
             return
-        if self.attention.call(now):
-            self.get_logger().info('called: looking at them')
-            self.unknown_asked = -1e9
-            self.executor.create_task(self.greeting_look)
-        self.attention.extend(now, self.greet_talk_s)
+        if self.tracking and self.head_owner != 'conversation':
+            return          # following something they asked for ("watch the ball")
+        now = time.monotonic()
+        faces = {t: b for t, b in list(self.face_boxes.items()) if now - b[4] < 0.5}
+        if not faces:
+            self.get_logger().info('called: no face in view, the head stays')
+            return
+        track_id = max(faces, key=lambda t: faces[t][2] * faces[t][3])
+        self.get_logger().info(f'called: looking at the caller (face {track_id})')
+        self.head_owner = 'conversation'
+        self.executor.create_task(self.track, 'face', track_id)
 
     async def greeting_look(self):
         """Start the greeting's look, unless it was stopped meanwhile: the task runs a
@@ -1931,6 +1945,8 @@ class BrainNode(Node):
             self.get_logger().info(f'tracking: lost {msg.target}')
             if self.attention.attending:
                 self.attention.release()   # a look of its own: the agent did not ask
+            elif self.head_owner == 'conversation':
+                pass                       # the caller's look: the agent did not ask
             else:
                 self.emit({'kind': 'track_lost', 'target': msg.target})
         self.tracking_lost = lost
