@@ -103,6 +103,8 @@ import time
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
+from lifecycle_msgs.msg import State
+from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 import numpy as np
@@ -267,6 +269,8 @@ class WebNode(Node):
                                              '/velocity_smoother/get_parameters'),
             'smooth_set': self.create_client(SetParameters,
                                              '/velocity_smoother/set_parameters'),
+            'ctrl_state': self.create_client(GetState, '/controller_server/get_state'),
+            'smooth_state': self.create_client(GetState, '/velocity_smoother/get_state'),
         }
         self.go_client = ActionClient(self, GoToPlace, '/brain/go_to_place')
 
@@ -899,6 +903,15 @@ class Server:
         ctrl = ctrl_res.values[0].double_value
         smooth = list(smooth_res.values[0].double_array_value)
         want, changed = self.nav_speed, False
+        if want is not None and (abs(ctrl - want) > 1e-4 or (
+                smooth and abs(smooth[0] - want) > 1e-4)):
+            # Only once both are active: they take live changes from then on. Set while
+            # Nav2 was starting (a wake), the value read back right but both kept
+            # nav2.yaml's 0.50 m/s (2026-12-12: the page said 0.30, Nav2 drove 0.50)
+            for client in ('ctrl_state', 'smooth_state'):
+                res = await self.ros_call(client, GetState.Request(), 5.0)
+                if res.current_state.id != State.PRIMARY_STATE_ACTIVE:
+                    raise RuntimeError('Nav2 is starting: not active yet')
         if want is not None and abs(ctrl - want) > 1e-4:
             await self.set_param('ctrl_set', 'FollowPath.v_linear_max', ParameterValue(
                 type=ParameterType.PARAMETER_DOUBLE, double_value=want))
