@@ -22,7 +22,11 @@ amcl:
     scan_topic: scan
     map_topic: map
     tf_broadcast: true
-    transform_tolerance: 0.5  # map_tf_keeper's transform_tolerance_s (launch) must match
+    # map -> odom stamped this far ahead; map_tf_keeper's transform_tolerance_s (launch)
+    # must match. 1.0 s since Lyrical (2026-12-12): its controller dropped its own 1.0 s
+    # tolerance and looks map -> odom up at "now"; AMCL runs ~0.8 s behind on the busy Pi,
+    # so at 0.5 every goal failed ("Failed to transform end pose to global frame")
+    transform_tolerance: 1.0
 
     robot_model_type: "nav2_amcl::DifferentialMotionModel"
     # Odometry noise, set high for skid-steer: the wheels slip in turns and on
@@ -77,4 +81,8 @@ lifecycle_manager_localization:
   ros__parameters:
     autostart: true
     node_names: ["map_server", "amcl"]
-    bond_timeout: 4.0
+    # No bond (0 turns it off; was 4 s): on Lyrical AMCL's heartbeats stopped for 4 s now
+    # and then, even at rest, and the manager reset AMCL and map_server each time, throwing
+    # the pose away (3 times in 20 min, 2026-12-12). A crash still ends the whole composed
+    # process, which supervisor restarts
+    bond_timeout: 0.0

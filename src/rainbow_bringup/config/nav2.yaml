@@ -81,7 +81,7 @@ controller_server:
       plugin: "nav2_graceful_controller::GracefulController"
       # (Lyrical dropped transform_tolerance here, which was 1.0 s: 0.2 aborted whole
       # goals (TF_ERROR) when AMCL fell ~0.7 s behind on the busy Pi, 2026-11-29.
-      # Watch for TF_ERROR aborts on Lyrical.)
+      # On Lyrical AMCL's own transform_tolerance (localization.yaml, 1.0 s) does it.)
       # Steers towards a point on the path this far ahead
       min_lookahead: 0.25
       max_lookahead: 0.8
