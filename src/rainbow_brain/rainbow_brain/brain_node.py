@@ -1536,10 +1536,14 @@ class BrainNode(Node):
         ("watch me", then "okay" ends the conversation)."""
         self.conversation_open = False
         searching, self.call_search = self.call_search, None
-        if searching is not None and self.head_owner == 'conversation':
-            self.get_logger().info(f'conversation over ({why}): stopped looking for them')
+        if self.head_owner == 'conversation':
+            # Searching or following the caller: either way the head lets go (a search
+            # that had found them had started the tracker: it ran on, 2026-12-13)
+            self.get_logger().info(f'conversation over ({why}): not looking for them '
+                                   'any more')
             self.head_owner = None
-            if self.center_client.service_is_ready():
+            self.stop_tracking()        # the tracker centres the head
+            if searching is not None and self.center_client.service_is_ready():
                 self.center_client.call_async(Trigger.Request())
             return
         if self.tracking not in ('face', 'person') and not self.attention.attending:
@@ -1860,12 +1864,13 @@ class BrainNode(Node):
         if self.tracking and self.head_owner != 'conversation':
             return          # following something they asked for ("watch the ball")
         self.head_owner = 'conversation'
-        token = self.call_search = object()
         last = self.attention.last_seen
         if last is not None and time.monotonic() - last < 0.5:
+            self.call_search = None
             self.get_logger().info('called: following the caller (body, then face)')
             self.executor.create_task(self.track, 'face')
         else:
+            token = self.call_search = object()
             self.get_logger().info('called: nobody in view, looking around for them')
             self.executor.create_task(self.search_for_caller, token)
 
