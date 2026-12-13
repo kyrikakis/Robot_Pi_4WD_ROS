@@ -32,7 +32,10 @@ slam_toolbox:
     min_laser_range: 0.0 #for rastering images
     max_laser_range: 8.0  # the lidar's rated maximum
     minimum_time_interval: 0.5
-    transform_timeout: 0.2
+    # map -> odom is stamped with the last scan + this. At 0.2 Nav2 failed goals
+    # "Failed to transform end pose to global frame" while SLAM lagged (5 times in one
+    # auto map run, 2026-12-13); 1.0 as AMCL's transform_tolerance (localization.yaml)
+    transform_timeout: 1.0
     tf_buffer_duration: 30.
     stack_size_to_use: 40000000 #// program needs a larger stack size to serialize large maps
     enable_interactive_mode: true
