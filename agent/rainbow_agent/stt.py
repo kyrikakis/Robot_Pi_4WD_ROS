@@ -23,7 +23,8 @@ HALLUCINATIONS = {'', 'you', 'thank you', 'thank you.', 'thanks for watching!',
                   'thanks for watching.', 'bye.', 'bye', '.', 'okay.', 'so', 'uh',
                   'ευχαριστώ.', 'ευχαριστώ πολύ.'}
 # Greek subtitle credits Whisper writes on silence ("Υπότιτλοι AUTHORWAVE")
-_SUBTITLES = re.compile(r'^(υπότιτλοι|υποτιτλισμός|μετάφραση)\b')
+_SUBTITLES = re.compile(r'^(υπότιτλοι|υποτιτλισμός|μετάφραση|subtitulado|subtítulos|'
+                        r'sous-titres|untertitel)\b')
 
 
 def _letter(c):
@@ -32,14 +33,19 @@ def _letter(c):
                             or '\u1f00' <= c <= '\u1fff')
 
 
+def foreign(text):
+    """Whether text has a letter that is neither English (a-z) nor Greek."""
+    return any(c.isalpha() and not _letter(c) for c in text)
+
+
 def answer_text(text):
     """An answer to the robot's question: only empty text is dropped. A short "yes"
     alone comes out of Whisper as "you" or "thank you", which would otherwise be
     dropped as silence (the owner's "yes" to "Stefanos, did I get that right?" was).
     Returns the text to use, or '' to drop it."""
     t = ' '.join(text.lower().split()).strip(' .!?')
-    if not t:
-        return ''
+    if not t or foreign(t):
+        return ''           # noise taken as the answer kept "Shall I search for it?" going
     if t in ('you', 'yes you', 'yeah', 'yep'):
         return 'Yes.'
     return text.strip()
@@ -58,6 +64,12 @@ def is_speech(text):
     # (a-z or Greek)
     letters = sum(_letter(c) for c in t)
     if letters < 2 or letters < 0.6 * len(t.replace(' ', '')):
+        return False
+    # Only English and Greek are spoken here (the owner): any other letter (Cyrillic,
+    # Chinese, Thai, Arabic, accented Latin) is Whisper on noise. A quiet room's noise
+    # woke the robot every ~30 s on 2026-12-13 and came out as "symb книгу Mariício" or
+    # "symb Kashuar zodiac enquanto消", which the agent answered each time
+    if foreign(t):
         return False
     sentences = [x.strip() for x in re.split(r'[.!?]+', t) if x.strip()]
     return not any(sentences.count(x) >= 3 for x in set(sentences))

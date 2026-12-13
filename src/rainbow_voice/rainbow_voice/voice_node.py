@@ -108,7 +108,11 @@ class VoiceNode(Node):
         self.channel = p('channel', 0).value
         models = Path(p('models_dir', '/opt/rainbow/voice').value)
         wake_models = list(p('wake_models', ['hey_rainbow.onnx']).value)
-        thresholds = list(p('wake_thresholds', [0.2]).value)
+        # 0.3 (was 0.2, lowered 2026-12-06 for a child's voice): in a silent room at night
+        # bursts of low hum reached the mic every few seconds and woke it every ~30 s, 15
+        # of 22 false wakes at 0.20-0.29; the owner's "hey Rainbow" scored 0.7-0.9
+        # (2026-12-13). 0.4 would cut more but may lose the child's
+        thresholds = list(p('wake_thresholds', [0.3]).value)
         stop_model = p('stop_model', '').value     # off: see the docstring
 
         self.wake_beep = p('wake_beep', False).value

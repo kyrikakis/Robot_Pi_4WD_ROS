@@ -276,6 +276,14 @@ def test_whisper_silence_hallucinations_are_dropped():
     assert is_speech('Go to the kitchen.')
     assert not is_speech('¢$!') and not is_speech("a ʤ0'-%$!")
     assert is_speech("What's 2 plus 2?")
+    # only English and Greek: other scripts and Whisper's subtitle credits are noise
+    assert is_speech('Πήγαινε στην κουζίνα.')
+    for noise in ('symb книгу Mariício appliulsion', 'symb Kashuar zodiac enquanto消',
+                  'symbไป mest pillars', 'symb moons mirað och', 'میںчи',
+                  'Subtitulado por Jnkoil'):
+        assert not is_speech(noise), noise
+    from rainbow_agent.stt import answer_text
+    assert answer_text('symb книгу') == '' and answer_text('Ναι.') == 'Ναι.'
     assert not is_speech('You can make it very special. You can make it very special. '
                          'You can make it very special.')
 
