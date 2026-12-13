@@ -58,7 +58,7 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
     unknown = grid < 0
     occupied = grid >= OCCUPIED
     free = (grid >= 0) & (grid <= FREE)
-    summary = {'frontiers': 0, 'blocked': 0, 'why': '', 'nudge': None}
+    summary = {'frontiers': 0, 'blocked': 0, 'why': '', 'nudge': None, 'skipped': []}
 
     col = int(math.floor((robot[0] - origin[0]) / res))
     row = int(math.floor((robot[1] - origin[1]) / res))
@@ -120,17 +120,29 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
         near = cv2.distanceTransform((~mine).astype(np.uint8), cv2.DIST_L2, 5) * res
         ok = goal_ok[r0:r1, c0:c1] & (near <= reach_m)
         rows, cols = np.nonzero(ok)
-        if len(rows):
+        why = ''
+        if not len(rows):
+            why = ('no room to turn' if (reach[r0:r1, c0:c1] & (near <= reach_m)).any()
+                   else 'behind a narrow gap')
+        else:
             gx = origin[0] + (cols + c0 + 0.5) * res
             gy = origin[1] + (rows + r0 + 0.5) * res
             keep = (gx - robot[0]) ** 2 + (gy - robot[1]) ** 2 >= min_goal_m ** 2
+            why = '' if keep.any() else 'too close'
             for ax, ay in avoid:
                 keep &= (gx - ax) ** 2 + (gy - ay) ** 2 > avoid_m ** 2
+            why = why or ('' if keep.any() else 'tried')
             if blocked is not None and keep.any():
                 keep &= ~blocked(gx, gy)
+            why = why or ('' if keep.any() else 'costmap')
             rows, cols, gx, gy = rows[keep], cols[keep], gx[keep], gy[keep]
         if not len(rows):
             summary['blocked'] += 1
+            # why each edge was left (the mapper logs the near ones on a long trip)
+            summary['skipped'].append({
+                'x': round(float(origin[0] + (cc.mean() + 0.5) * res), 2),
+                'y': round(float(origin[1] + (rr.mean() + 0.5) * res), 2),
+                'size_m': round(float(cells * res), 2), 'why': why})
             continue
         # close to the frontier first (it sees into the unknown), then near the robot
         d_robot = np.hypot(gx - robot[0], gy - robot[1])

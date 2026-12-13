@@ -683,6 +683,14 @@ class Mapper(Node):
                                  f'under {self.passage * 100:.0f} cm or tried already)')
                     break
                 goal = goals[0]
+                if goal['distance'] > 2.0:
+                    # a long trip: why the edges near the robot were left
+                    near = [e for e in summary['skipped']
+                            if math.hypot(e['x'] - pose[0], e['y'] - pose[1]) <= 3.0]
+                    if near:
+                        self.get_logger().info('auto map: near edges left: ' + ', '.join(
+                            f'({e["x"]:.1f}, {e["y"]:.1f}) {e["size_m"]:.1f} m {e["why"]}'
+                            for e in near))
                 self.get_logger().info(
                     f'auto map: goal x {goal["x"]:.2f} y {goal["y"]:.2f} ({goal["distance"]:.1f}'
                     f' m away, edge {goal["size_m"]:.1f} m; {len(goals)} edges, '

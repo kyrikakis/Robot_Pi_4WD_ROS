@@ -198,3 +198,10 @@ def test_open_headings_from_inside_the_costmap_inflation():
         return np.hypot(np.asarray(xs) - 2.0, np.asarray(ys) - 2.0) < 0.12
     out = headings(room(0), (2.0, 2.0), blocked=everywhere_near)
     assert min(m for _, m in out) >= 0.99
+
+
+def test_skipped_edges_say_why():
+    _, summary = run(room(0.5), avoid=[(3.3, 2.0)], avoid_m=2.0)
+    assert summary['skipped'] and summary['skipped'][0]['why'] == 'tried'
+    _, summary = run(room(0.22, corridor=60), min_frontier_m=0.2)
+    assert summary['skipped'][0]['why'] == 'behind a narrow gap'
