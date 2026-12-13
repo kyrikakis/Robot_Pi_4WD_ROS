@@ -44,7 +44,7 @@ OCCUPIED, FREE = 65, 25
 def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn_m=0.20,
          seen_m=0.10, min_frontier_m=0.25, reach_m=0.8, avoid=(), avoid_m=0.4,
          start_search_m=0.4, min_unknown_m2=0.5, min_goal_m=0.5, nudge_m=(0.5, 1.0),
-         blocked=None, segment_m=1.5):
+         blocked=None, segment_m=1.5, body_m=0.06, min_region_m2=0.25, near_m=2.0):
     """Return (goals, summary).
 
     data: the OccupancyGrid's cells (row 0 at the origin), origin: (x, y) of cell
@@ -72,19 +72,15 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
     _, labels = cv2.connectedComponents(passable.astype(np.uint8), connectivity=8)
 
     start = labels[row, col]
-    if start == 0:
-        # the robot itself may stand closer to a wall: the nearest passable cell
-        r = int(math.ceil(start_search_m / res))
-        r0, r1, c0, c1 = max(row - r, 0), min(row + r + 1, height), max(col - r, 0), \
-            min(col + r + 1, width)
-        rows, cols = np.nonzero(labels[r0:r1, c0:c1])
-        if not len(rows):
+    if start != 0:
+        reach = labels == start
+    else:
+        reach = start_regions(labels, free, dist_wall, res, row, col, start_search_m, body_m,
+                              min_region_m2)
+        if reach is None:
             summary['why'] = (f'no room around the robot: it needs {passage_m * 100:.0f} cm '
                               'gaps')
             return [], summary
-        k = np.argmin((rows + r0 - row) ** 2 + (cols + c0 - col) ** 2)
-        start = labels[rows[k] + r0, cols[k] + c0]
-    reach = labels == start
     goal_ok = reach & (dist_wall >= turn_m) & (dist_unknown >= seen_m)
 
     # only the edges of big unknown areas: small pockets are not worth a trip
@@ -146,12 +142,50 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
                       'size_m': round(float(cells * res), 2),
                       'distance': round(float(d_robot[best]), 2)})
     # a ragged edge counts many cells in its piece: at most segment_m, so between full
-    # pieces the nearer wins
-    goals.sort(key=lambda g: -min(g['size_m'], segment_m) / (g['distance'] + 1.0))
+    # pieces the nearer wins. Goals within near_m first: finish the room it is in (it
+    # drove 8.8 m across the house and back with a room ahead unfinished, 2026-12-13)
+    goals.sort(key=lambda g: (g['distance'] > near_m,
+                              -min(g['size_m'], segment_m) / (g['distance'] + 1.0)))
     if not goals:
         summary['nudge'] = nudge(goal_ok, dist_unknown, res, origin, robot, nudge_m, avoid,
                                  avoid_m, blocked)
     return goals, summary
+
+
+def start_regions(labels, free, dist_wall, res, row, col, search_m, body_m, min_region_m2):
+    """Return the passable regions (bool grid) a robot off them can start from, or None.
+
+    The robot stands closer to a wall than passable allows (in a doorway, a small room).
+    The nearest passable cell alone sometimes lay in a pocket behind furniture or in the
+    room on the far side of the wall, and the edges of the room it stood in were all out
+    of reach (2026-12-13). Now: every region of at least min_region_m2 with a cell within
+    search_m that the robot gets to over free cells body_m from walls (it fits there),
+    tiny ones only when there is nothing else.
+    """
+    height, width = labels.shape
+    r = int(math.ceil(search_m / res))
+    r0, r1, c0, c1 = max(row - r, 0), min(row + r + 1, height), max(col - r, 0), \
+        min(col + r + 1, width)
+    win = labels[r0:r1, c0:c1]
+    if not win.any():
+        return None
+    yy, xx = np.mgrid[r0:r1, c0:c1]
+    disc = (yy - row) ** 2 + (xx - col) ** 2 <= r * r
+    fits = (free[r0:r1, c0:c1] & (dist_wall[r0:r1, c0:c1] >= body_m) & disc) | (win > 0)
+    _, flood = cv2.connectedComponents(fits.astype(np.uint8), connectivity=8)
+    here = flood[row - r0, col - c0]
+    if here == 0:
+        # the robot's own cell is tighter still: the nearest cell it fits on
+        rows, cols = np.nonzero(flood)
+        k = np.argmin((rows + r0 - row) ** 2 + (cols + c0 - col) ** 2)
+        here = flood[rows[k], cols[k]]
+    ids = np.unique(win[(flood == here) & (win > 0)])
+    if not len(ids):
+        k = np.argmin(np.where(win > 0, (yy - row) ** 2 + (xx - col) ** 2, np.inf))
+        ids = np.array([win.flat[k]])
+    areas = np.bincount(labels.ravel())[ids] * res * res
+    big = ids[areas >= min_region_m2]
+    return np.isin(labels, big if len(big) else ids)
 
 
 def nudge(goal_ok, dist_unknown, res, origin, robot, span, avoid, avoid_m, blocked=None):

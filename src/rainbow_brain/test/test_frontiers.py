@@ -170,3 +170,24 @@ def test_open_headings_stop_at_the_unknown_and_the_costmap():
     out = headings(room(0), (2.0, 2.0), blocked=blocked)
     north = {round(y, 3): m for y, m in out}[north_yaw]
     assert 0.25 <= north <= 0.31
+
+
+def test_squeezed_robot_starts_from_its_own_room_not_a_pocket():
+    # a 0.4 x 0.4 m pocket behind a 20 cm gap in the room's west wall; the robot stands
+    # 4 cm from that wall, nearer to the pocket's middle than to the room's passable cells
+    g = room(0.5)
+    g[95:115, 20:40] = 0                    # the pocket, x 0.4-0.8
+    g[94, 20:40] = g[115, 20:40] = 100
+    g[95:115, 19] = 100
+    g[100:110, 40] = 0                      # a 20 cm gap into it
+    goals, summary = run(g, robot=(0.86, 2.08))
+    assert summary['why'] == '' and len(goals) == 1 and goals[0]['x'] > 3.0
+
+
+def test_near_goals_come_before_far_ones():
+    g = room(0)
+    g[95:100, 40] = 0                       # 0.1 m opening, west wall near the robot
+    g[95:110, 40] = 0                       # (0.3 m)
+    g[160, 45:155] = 0                      # 2.2 m north, further
+    goals, _ = run(g, robot=(1.3, 2.0), segment_m=10.0, near_m=0.6)
+    assert goals[0]['distance'] <= 0.6 < goals[1]['distance']
