@@ -123,10 +123,10 @@ Stop (the stop word, "stop", the agent's stop, the phone's STOP) and "stop follo
 also switch greeting people off, saved: nobody is followed or looked at until "look out
 for people", "watch me", a track request or the phone's "Look out for people"
 (/brain/set_greet_people, std_srvs/SetBool).
-The wake word turns the head to the caller's face if one is in view (else the head
-stays), greeting people on or off, and not as a greeting look: no greeting, no stranger
-asked, no searching; during a trip it stops the trip first (any Nav2 goal; teleop is
-not stopped, the look waits).
+The wake word has the head look for the caller, greeting people on or off: someone in
+view is followed (body, then face); nobody: the head looks left and right for them
+first. Not a greeting look: no greeting, no stranger asked. During a trip it stops the
+trip first (any Nav2 goal; teleop is not stopped, the look waits).
 When the agent ends a conversation (its last reply with listen false), the head stops
 following the person once that reply is said, and centres; kept when that last request
 was itself to follow ("watch me").
@@ -355,6 +355,11 @@ class BrainNode(Node):
         self.answer_window = self.declare_parameter('answer_window_s', 30.0).value
         self.last_asked = -1e9          # the wake word or an utterance (monotonic s)
         self.track_asked = -1e9         # the agent's last track request (monotonic s)
+        # The wake word's look around for the caller: a token (None = not looking);
+        # each pose is (pan deg, + left; up deg), held call_search_dwell_s
+        self.call_search = None
+        self.call_search_poses = ((35.0, 10.0), (-35.0, 10.0))
+        self.call_search_dwell = self.declare_parameter('call_search_dwell_s', 1.5).value
         # A conversation runs from the wake word until the agent ends it or nobody (the
         # person or the robot) has spoken for conversation_quiet_s; then the head stops
         # following the person (the agent did not always end it: "Ok, thanks" got
@@ -1432,6 +1437,7 @@ class BrainNode(Node):
 
     def stop(self):
         self.stop_count += 1            # a trip stopped is not tried again
+        self.call_search = None         # no more looking around for a caller
         self.reloc_stopped = True       # a relocalization running turns and sends no more
         self.attention.dismiss()        # "stop" also stops watching faces, and it stays so
         with self.roster_lock:
@@ -1529,6 +1535,13 @@ class BrainNode(Node):
         until the next wake word. Kept when the last request was itself to follow
         ("watch me", then "okay" ends the conversation)."""
         self.conversation_open = False
+        searching, self.call_search = self.call_search, None
+        if searching is not None and self.head_owner == 'conversation':
+            self.get_logger().info(f'conversation over ({why}): stopped looking for them')
+            self.head_owner = None
+            if self.center_client.service_is_ready():
+                self.center_client.call_async(Trigger.Request())
+            return
         if self.tracking not in ('face', 'person') and not self.attention.attending:
             return
         if self.track_asked >= self.last_asked:
@@ -1783,6 +1796,7 @@ class BrainNode(Node):
         """Driving started: end any look or tracking and centre the head."""
         driving = self.driving()
         if driving and not self.was_driving:
+            self.call_search = None
             if self.attention.attending or self.tracking:
                 self.get_logger().info('driving: head centred, not looking at people')
             if self.attention.attending:
@@ -1836,24 +1850,51 @@ class BrainNode(Node):
         self.start_call_look()
 
     def start_call_look(self):
-        """The caller's face, if one is in view now: the head follows it for the
-        conversation (head_owner 'conversation'). Not the greeting's look: no greeting,
-        no stranger asked, no lost events to the agent, and with no face in view the
-        head does not move (the owner, 2026-12-12: a conversation is not looking out
-        for people). Ends with the conversation."""
+        """Look for the caller for the conversation (head_owner 'conversation'): someone
+        in view (a person or a face) is followed, body first, then up to the face (the
+        tracker's "face"); nobody in view: the head looks around for them first
+        (search_for_caller). Not the greeting's look: no greeting, no stranger asked, no
+        lost events to the agent. Ends with the conversation (the owner, 2026-12-12)."""
         if self.low_battery or self.attention.attending:
             return
         if self.tracking and self.head_owner != 'conversation':
             return          # following something they asked for ("watch the ball")
-        now = time.monotonic()
-        faces = {t: b for t, b in list(self.face_boxes.items()) if now - b[4] < 0.5}
-        if not faces:
-            self.get_logger().info('called: no face in view, the head stays')
-            return
-        track_id = max(faces, key=lambda t: faces[t][2] * faces[t][3])
-        self.get_logger().info(f'called: looking at the caller (face {track_id})')
         self.head_owner = 'conversation'
-        self.executor.create_task(self.track, 'face', track_id)
+        token = self.call_search = object()
+        last = self.attention.last_seen
+        if last is not None and time.monotonic() - last < 0.5:
+            self.get_logger().info('called: following the caller (body, then face)')
+            self.executor.create_task(self.track, 'face')
+        else:
+            self.get_logger().info('called: nobody in view, looking around for them')
+            self.executor.create_task(self.search_for_caller, token)
+
+    async def search_for_caller(self, token):
+        """Turn the head left, then right (pan +-35 deg, a little up) until a person or a
+        face is in view, then follow them up to the face; nobody: back to the centre."""
+        for pan, up in self.call_search_poses:
+            if token is not self.call_search:
+                return
+            ok, _, _, _ = await self.look(pan, -up)     # the head's tilt is + down
+            self.head_owner = 'conversation'            # look() handed the head over
+            if not ok or token is not self.call_search:
+                return
+            arrived = time.monotonic()
+            while time.monotonic() - arrived < self.call_search_dwell:
+                if token is not self.call_search:
+                    return
+                last = self.attention.last_seen
+                if last is not None and last > arrived + 0.2:
+                    self.get_logger().info(f'called: found someone at {pan:.0f} deg, '
+                                           'following them (body, then face)')
+                    await self.track('face')
+                    return
+                await self.sleep(0.1)
+        if token is self.call_search:
+            self.get_logger().info('called: nobody found, head back to the centre')
+            self.call_search = None
+            await self.look(0.0, 0.0)
+            self.head_owner = None
 
     async def greeting_look(self):
         """Start the greeting's look, unless it was stopped meanwhile: the task runs a
@@ -3252,6 +3293,7 @@ class LinkHandler:
 
     async def skill_look(self, pan_degrees=0.0, tilt_degrees=0.0):
         # The agent's tilt is positive up; the head's (URDF) positive down
+        self.node.call_search = None
         ok, message, pan, tilt = await self.node.look(float(pan_degrees), -float(tilt_degrees))
         out = {'ok': ok, 'message': message}
         if pan is not None:
@@ -3264,6 +3306,7 @@ class LinkHandler:
 
     async def skill_track(self, what):
         self.node.release_attention()      # asked for: not ended by the greeting's timer
+        self.node.call_search = None
         self.node.track_asked = time.monotonic()    # kept when the conversation ends
         ok, message = await self.node.track(str(what).strip())
         out = {'ok': ok, 'message': message}
