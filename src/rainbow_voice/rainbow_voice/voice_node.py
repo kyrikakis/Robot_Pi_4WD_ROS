@@ -111,8 +111,9 @@ class VoiceNode(Node):
         # 0.3 (was 0.2, lowered 2026-12-06 for a child's voice): in a silent room at night
         # bursts of low hum reached the mic every few seconds and woke it every ~30 s, 15
         # of 22 false wakes at 0.20-0.29; the owner's "hey Rainbow" scored 0.7-0.9
-        # (2026-12-13). 0.4 would cut more but may lose the child's
-        thresholds = list(p('wake_thresholds', [0.3]).value)
+        # (2026-12-13). 0.4 since that evening (the owner): at 0.3 a room with speech
+        # woke it four times in two minutes (0.30, 0.37, 0.45, 0.64); may lose the child's
+        thresholds = list(p('wake_thresholds', [0.4]).value)
         stop_model = p('stop_model', '').value     # off: see the docstring
 
         self.wake_beep = p('wake_beep', False).value

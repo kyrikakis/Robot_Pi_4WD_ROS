@@ -837,7 +837,7 @@ when new work comes up, add it here.
   closure: no fold seen in one run; `transform_timeout` 1.0 s for the "Failed to
   transform end pose" aborts, 6 in one run), the first move from a cramped start (most
   open direction, `open_headings`), long trips now logging why the near edges were left
-  ("near edges left"). The wake word at 0.3 (was 0.2, set for a child's voice): check a
+  ("near edges left"). The wake word at 0.4 (was 0.2, set for a child's voice; 0.3 still woke on background speech): check a
   child still wakes it. The mic hears ~0.6 s low-frequency bursts every few seconds in a
   silent room (source unknown: listen with the page's 🔊). The Hailo driver logs kernel
   warnings (`find_vma` from `hailo_vdma_buffer_map`, 121 in 3 h, kernel 6.18). The Pi's
