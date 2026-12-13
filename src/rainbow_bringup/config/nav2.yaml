@@ -222,10 +222,11 @@ global_costmap:
           # same edges (crop_x_px/crop_y_px), so everything marked can be cleared
           vertical_fov_angle: 0.62      # 35.5 deg
           horizontal_fov_angle: 0.76    # 43.5 deg
-          # In view, unmarked voxels fade in ~5 s (5.0 faded them in ~1-2 s): a desk foot's tip
-          # reads ~1.3-2.8 cm, at the ToF's 1.2 cm cut, so frames missed it and the foot
-          # blinked out of the costmap as the robot came (2026-12-12)
-          decay_acceleration: 1.0
+          # In view, unmarked voxels fade in ~2-3 s: a desk foot's tip reads ~1.3-2.8 cm, at
+          # the ToF's 1.2 cm cut, so frames missed it, and at 5.0 (~1-2 s) the foot blinked
+          # out of the costmap as the robot came; 1.0 (~5 s) kept ghosts that blocked the
+          # controller ("no collision-free trajectory", 3 aborts in 10 trips; 2026-12-13)
+          decay_acceleration: 2.5
           model_type: 0                 # depth camera frustum
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -324,10 +325,11 @@ local_costmap:
           # same edges (crop_x_px/crop_y_px), so everything marked can be cleared
           vertical_fov_angle: 0.62      # 35.5 deg
           horizontal_fov_angle: 0.76    # 43.5 deg
-          # In view, unmarked voxels fade in ~5 s (5.0 faded them in ~1-2 s): a desk foot's tip
-          # reads ~1.3-2.8 cm, at the ToF's 1.2 cm cut, so frames missed it and the foot
-          # blinked out of the costmap as the robot came (2026-12-12)
-          decay_acceleration: 1.0
+          # In view, unmarked voxels fade in ~2-3 s: a desk foot's tip reads ~1.3-2.8 cm, at
+          # the ToF's 1.2 cm cut, so frames missed it, and at 5.0 (~1-2 s) the foot blinked
+          # out of the costmap as the robot came; 1.0 (~5 s) kept ghosts that blocked the
+          # controller ("no collision-free trajectory", 3 aborts in 10 trips; 2026-12-13)
+          decay_acceleration: 2.5
           model_type: 0                 # depth camera frustum
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
