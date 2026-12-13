@@ -842,6 +842,13 @@ when new work comes up, add it here.
   silent room (source unknown: listen with the page's 🔊). The Hailo driver logs kernel
   warnings (`find_vma` from `hailo_vdma_buffer_map`, 121 in 3 h, kernel 6.18). The Pi's
   load average was ~14 while mapping with the page's camera on.
+- rainbow_web's CPU with a page on the map (2026-12-13): ~18 % of a core with the robot
+  asleep and no camera (one Python thread at ~15 %), against ~7 % measured on 2026-11-28
+  (Jazzy); the page keeps the phone awake by default, so it costs that all the time.
+  It decodes `/tf` (~34/s) and `/odom` (~30/s) on the main node (~22 subscriptions,
+  timers, services) with one SingleThreadedExecutor. To do: `/tf` and `/odom` on a small
+  node with its own executor thread (as the brain's `brain_inputs`), and fewer updates
+  to the page while asleep (nothing moves). Measure first (py-spy is not in the image).
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo container (2026-12-11, Trixie): image `hailo_tappas_ros2:trixie-dev`, built on
