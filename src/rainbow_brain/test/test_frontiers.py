@@ -191,3 +191,10 @@ def test_near_goals_come_before_far_ones():
     g[160, 45:155] = 0                      # 2.2 m north, further
     goals, _ = run(g, robot=(1.3, 2.0), segment_m=10.0, near_m=0.6)
     assert goals[0]['distance'] <= 0.6 < goals[1]['distance']
+
+
+def test_open_headings_from_inside_the_costmap_inflation():
+    def everywhere_near(xs, ys):            # blocked within 0.12 m of the robot at (2, 2)
+        return np.hypot(np.asarray(xs) - 2.0, np.asarray(ys) - 2.0) < 0.12
+    out = headings(room(0), (2.0, 2.0), blocked=everywhere_near)
+    assert min(m for _, m in out) >= 0.99

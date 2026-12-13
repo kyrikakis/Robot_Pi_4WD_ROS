@@ -237,8 +237,12 @@ def open_headings(data, width, height, resolution, origin, robot, *, n=8, max_m=
         ok = (r >= 0) & (r < height) & (c >= 0) & (c < width)
         ok[ok] = free[r[ok], c[ok]] & ((dist_wall[r[ok], c[ok]] >= clear_m)
                                        | (steps[ok] < skip_m))
-        if blocked is not None and ok.any():
-            ok[ok] = ~blocked(xs[ok], ys[ok])
+        if blocked is not None:
+            # not near the robot either: standing close to something, it stands in the
+            # costmap's inflation, and every direction read blocked (2026-12-13)
+            far = ok & (steps >= skip_m)
+            if far.any():
+                ok[far] = ~blocked(xs[far], ys[far])
         bad = np.flatnonzero(~ok)
         run = float(steps[bad[0]] - res / 2.0) if len(bad) else float(steps[-1])
         out.append((yaw, round(max(run, 0.0), 2)))
