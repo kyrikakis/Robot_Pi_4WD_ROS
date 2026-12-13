@@ -832,6 +832,16 @@ when new work comes up, add it here.
   issue yet). Later (the owner): report it upstream (issue + PR, posted by the owner);
   once a fixed release is in apt, drop the patch, the Dockerfile's STVL build (and
   `STVL_COMMIT`) and `/colcon_ws/src/spatio_temporal_voxel_layer` in the container.
+- Night of 2026-12-12/13 (auto map and the robot, fixes deployed): still to see with
+  the owner: Continue on `new_map` and auto map with SLAM's new settings (stricter loop
+  closure: no fold seen in one run; `transform_timeout` 1.0 s for the "Failed to
+  transform end pose" aborts, 6 in one run), the first move from a cramped start (most
+  open direction, `open_headings`), long trips now logging why the near edges were left
+  ("near edges left"). The wake word at 0.3 (was 0.2, set for a child's voice): check a
+  child still wakes it. The mic hears ~0.6 s low-frequency bursts every few seconds in a
+  silent room (source unknown: listen with the page's 🔊). The Hailo driver logs kernel
+  warnings (`find_vma` from `hailo_vdma_buffer_map`, 121 in 3 h, kernel 6.18). The Pi's
+  load average was ~14 while mapping with the page's camera on.
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo container (2026-12-11, Trixie): image `hailo_tappas_ros2:trixie-dev`, built on
