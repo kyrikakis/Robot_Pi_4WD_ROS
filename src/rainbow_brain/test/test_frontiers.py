@@ -153,20 +153,20 @@ def test_open_headings_away_from_the_wall_in_front():
     out = headings(room(0), (3.12, 2.0))
     best_yaw, best_m = out[0]
     assert abs(abs(best_yaw) - math.pi) < 1e-6 and best_m >= 0.99
-    east = dict((round(y, 3), m) for y, m in out)[0.0]
+    east = {round(y, 3): m for y, m in out}[0.0]
     assert east < 0.1
 
 
 def test_open_headings_stop_at_the_unknown_and_the_costmap():
     g = room(0)
     g[90:110, 120:140] = -1                 # unknown 0.4 m east of the robot at (2.0, 2.0)
-    east = dict((round(y, 3), m) for y, m in headings(g, (2.0, 2.0)))[0.0]
+    east = {round(y, 3): m for y, m in headings(g, (2.0, 2.0))}[0.0]
     assert 0.35 <= east <= 0.41
     # a costmap obstacle 0.3 m north
     cost = np.zeros((60, 60), dtype=np.int8)
     cost[26:28, 18:22] = 100                # x 1.9-2.1, y 2.3-2.4 at 5 cm from (1, 1)
     blocked = costmap_blocked(cost.ravel(), 60, 60, 0.05, (1.0, 1.0))
     north_yaw = round(-math.pi + 6 * math.pi / 4, 3)
-    north = dict((round(y, 3), m) for y, m in headings(room(0), (2.0, 2.0),
-                                                       blocked=blocked))[north_yaw]
+    out = headings(room(0), (2.0, 2.0), blocked=blocked)
+    north = {round(y, 3): m for y, m in out}[north_yaw]
     assert 0.25 <= north <= 0.31
