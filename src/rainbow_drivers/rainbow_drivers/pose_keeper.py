@@ -119,6 +119,7 @@ class PoseKeeper(Node):
         self.started = False       # pose estimate or global localization sent
         self.active_at = None
         self.state_future = None
+        self.state_asked = 0.0
 
         self.initialpose_pub = self.create_publisher(
             PoseWithCovarianceStamped, '/initialpose', 10)
@@ -171,6 +172,10 @@ class PoseKeeper(Node):
         if self.active_at is None:
             if self.state_future is not None:
                 if not self.state_future.done():
+                    # a lost reply (a call right after the service appeared) left it
+                    # waiting forever and AMCL never got the saved pose (2026-12-13): ask again
+                    if time.monotonic() - self.state_asked > 3.0:
+                        self.state_future = None
                     return
                 result = self.state_future.result()
                 self.state_future = None
@@ -179,6 +184,7 @@ class PoseKeeper(Node):
                 return
             if self.state_client.service_is_ready():
                 self.state_future = self.state_client.call_async(GetState.Request())
+                self.state_asked = time.monotonic()
             return
         if time.monotonic() - self.active_at < self.start_delay:
             return
