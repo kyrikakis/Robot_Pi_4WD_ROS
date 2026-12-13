@@ -291,11 +291,15 @@ The code you edit is the code the robot runs. Lessons learned:
   timestamp: they are stamped on arrival minus `latency` (0.04 s, estimated);
   late stamps smeared obstacles into ghosts while turning. Clearing uses
   `/point_cloud`, 0.06-1.5 m in the central ~90% of the view (matching the edge
-  crop), where voxels fade within ~1-2 s (`decay_acceleration` 5); out-of-view
-  voxels fade after 30 s.
-- Narrow passages: footprint padding 0; the controller checks collisions with
-  the footprint (it collides only where the footprint touches an obstacle
-  cell). Planner inflation 0.35 m / factor 6 keeps paths off walls in
+  crop), where voxels fade within ~2-3 s (`decay_acceleration` 2.5, 2026-12-13: at 5
+  a desk foot's tip, at the 1.2 cm cut, blinked out as the robot came; at 1 ghosts
+  blocked the controller); out-of-view voxels fade after 30 s.
+- Narrow passages: footprint padding 0 in the local costmap; the controller checks
+  collisions with the footprint (it collides only where the footprint touches an obstacle
+  cell). The global costmap (planner) pads 3 cm (2026-12-12): Theta* keeps the centre
+  only out of the inscribed zone, so at 0 the side passed a desk foot at 0-3 cm, inside
+  the ToF's error, and hit it every other trip. It updates at 3 Hz and the tree replans
+  at 2 Hz (were 1 + 1: a foot seen ~0.5 m ahead reached the path ~2 s later). Planner inflation 0.35 m / factor 6 keeps paths off walls in
   open space; controller 0.20 m / factor 10 does not fill gaps. A 28 cm gap
   passes. Centre-only checking made it scrape the bed.
 - Planner: Theta* (any-angle). Smac 2D's 8-direction grid turned straight
@@ -363,7 +367,10 @@ The code you edit is the code the robot runs. Lessons learned:
   turns in place in the velocity watchdog: pivoting on one side scrubs both
   sides and the wheel odometry reports motion that did not happen. At 0.3 slow
   curves stopped too often.
-- Nav2's collision monitor (approach mode, footprint, lidar + `/tof/obstacles`)
+- Nav2's collision monitor (approach mode, footprint, lidar + `/tof/obstacles` + the
+  local costmap's ToF voxels, `/local_costmap/voxel_grid`, since 2026-12-13: the live
+  ToF lost a desk foot once it left the view or came under the nose, and the robot drove
+  into it; a ghost voxel under the robot can hold it until it fades, seen once for ~7 s)
   slows Nav2's commands so the footprint stays >= 1.2 s from a collision, then
   stops. It acts after the velocity smoother, so the soft normal braking (0.8
   m/s^2) cannot delay an emergency stop. Teleop does not pass through it.
@@ -667,7 +674,9 @@ when new work comes up, add it here.
   third of forward (`reverse_ratio`), turns flipped while reversing like a car, `max_angular` 1.8; the page's Drive top speed slider in m/s, 0.10-0.60). Its Nav2
   top speed slider (0.10-0.60 m/s) sets the controller's `FollowPath.v_linear_max` and the
   velocity smoother's `max_velocity` live, kept in `/data/rainbow/web_settings.json` and
-  set again every 10 s if Nav2 restarted with its own (nav2.yaml's 0.50). The map's view (rotation:
+  set again every 10 s if Nav2 restarted with its own (nav2.yaml's 0.50), only once the
+  controller and smoother are active (2026-12-13: set during a wake it read back 0.30
+  while both drove 0.50). The map's view (rotation:
   two-finger twist or the N button's slider; zoom as metres across the screen's shorter
   side; position, or following the robot) is kept there too, shared by every device. Subscribes only while a
   page is open: ~1% of a core idle; a page on the camera ("Fast", ~15 fps, ~25 KB
