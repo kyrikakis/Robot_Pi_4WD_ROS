@@ -34,7 +34,9 @@ audio_tap (rainbow_voice.audio_tap; '' for none), for the phone remote's Listen
 button; it costs nothing while no one listens.
 
 Publishes:  /voice/wake (std_msgs/Empty, the wake word only), /voice/stop (std_msgs/Empty),
-            /voice/utterance (rainbow_interfaces/Utterance), /eyes (std_msgs/String)
+            /voice/utterance (rainbow_interfaces/Utterance), /eyes (std_msgs/String),
+            /voice/nothing (std_msgs/String: a recording dropped, why; e.g. nobody spoke
+            after the wake word)
 Subscribes: /speech/speaking (std_msgs/Bool, latched): no listening while talking
             /speech/question (std_msgs/Empty): the robot asked something; its answer
             is listened for without the wake word, past max_follow_ups
@@ -157,6 +159,7 @@ class VoiceNode(Node):
         self.wake_pub = self.create_publisher(Empty, '/voice/wake', 10)
         self.stop_pub = self.create_publisher(Empty, '/voice/stop', 10)
         self.utterance_pub = self.create_publisher(Utterance, '/voice/utterance', 10)
+        self.nothing_pub = self.create_publisher(String, '/voice/nothing', 10)
         self.eyes_pub = self.create_publisher(String, '/eyes', EYES)
         self.create_subscription(Bool, '/speech/speaking', self.on_speaking, LATCHED)
         self.create_subscription(Empty, '/speech/question', self.on_question, 10)
@@ -320,6 +323,7 @@ class VoiceNode(Node):
                 self.update_eyes()
             elif kind == 'nothing':
                 self.get_logger().info(f'recording dropped: {event[1]}')
+                self.nothing_pub.publish(String(data=str(event[1])))
                 self.engaged = False
                 self.update_eyes()
             elif kind == 'utterance':

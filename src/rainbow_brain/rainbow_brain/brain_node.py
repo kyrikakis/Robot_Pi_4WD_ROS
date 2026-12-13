@@ -365,6 +365,7 @@ class BrainNode(Node):
         # following the person (the agent did not always end it: "Ok, thanks" got
         # "You're welcome", and the head followed on for 30 s)
         self.conversation_open = False
+        self.heard_since_wake = False   # an utterance since the last wake word
         self.talk_at = -1e9             # the last speech either way (monotonic s)
         self.reply_due = None           # an utterance sent to the agent, no reply yet
         self.conversation_quiet = self.declare_parameter(
@@ -538,6 +539,9 @@ class BrainNode(Node):
         self.create_subscription(Bool, '/sensors/active', self.on_sensors_active, LATCHED,
                                  callback_group=self.group)
         self.create_subscription(Empty, '/voice/wake', self.on_wake, 10,
+                                 callback_group=self.group)
+        # A recording dropped (nobody spoke after the wake word): the look ends at once
+        self.create_subscription(String, '/voice/nothing', self.on_voice_nothing, 10,
                                  callback_group=self.group)
         self.create_timer(5.0, self.check_idle_sleep, callback_group=self.group)
         self.pick = None
@@ -2371,10 +2375,17 @@ class BrainNode(Node):
         self.busy()
         self.hush_until = self.end_until = 0.0     # a new conversation
         self.conversation_open = True
+        self.heard_since_wake = False
         self.talk_at = time.monotonic()
         self.caller = {'at': time.monotonic(), 'name': None, 'done': False}
         self.executor.create_task(self.greet_caller, self.caller)
         self.look_at_caller()
+
+    def on_voice_nothing(self, msg):
+        """Nothing said after the wake word (the voice node gave up, ~4 s): a false wake
+        or a change of mind; the look for the caller ends now, not 15 s later."""
+        if self.conversation_open and not self.heard_since_wake and self.reply_due is None:
+            self.end_conversation_look(f'nothing said after the wake word: {msg.data}')
 
     def on_web_talk(self, msg):
         if self.mode != 'remote' or self.link is None:
@@ -2391,6 +2402,7 @@ class BrainNode(Node):
         self.busy()
         self.talked()
         self.conversation_open = True
+        self.heard_since_wake = True
         command = None
         # An answer to the agent's question goes to the agent: Vosk squeezes anything
         # into its few phrases ("Stefanos", the answer to "what is your name?", came out
