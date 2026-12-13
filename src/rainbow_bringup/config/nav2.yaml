@@ -222,7 +222,10 @@ global_costmap:
           # same edges (crop_x_px/crop_y_px), so everything marked can be cleared
           vertical_fov_angle: 0.62      # 35.5 deg
           horizontal_fov_angle: 0.76    # 43.5 deg
-          decay_acceleration: 5.0       # in view, ghosts fade in ~1-2 s; real ones are re-marked every frame
+          # In view, unmarked voxels fade in ~5 s (5.0 faded them in ~1-2 s): a desk foot's tip
+          # reads ~1.3-2.8 cm, at the ToF's 1.2 cm cut, so frames missed it and the foot
+          # blinked out of the costmap as the robot came (2026-12-12)
+          decay_acceleration: 1.0
           model_type: 0                 # depth camera frustum
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -321,7 +324,10 @@ local_costmap:
           # same edges (crop_x_px/crop_y_px), so everything marked can be cleared
           vertical_fov_angle: 0.62      # 35.5 deg
           horizontal_fov_angle: 0.76    # 43.5 deg
-          decay_acceleration: 5.0       # in view, ghosts fade in ~1-2 s; real ones are re-marked every frame
+          # In view, unmarked voxels fade in ~5 s (5.0 faded them in ~1-2 s): a desk foot's tip
+          # reads ~1.3-2.8 cm, at the ToF's 1.2 cm cut, so frames missed it and the foot
+          # blinked out of the costmap as the robot came (2026-12-12)
+          decay_acceleration: 1.0
           model_type: 0                 # depth camera frustum
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -492,7 +498,7 @@ collision_monitor:
       visualize: True
       polygon_pub_topic: "collision_monitor_polygon"
       enabled: True
-    observation_sources: ["scan", "tof"]
+    observation_sources: ["scan", "tof", "tof_memory"]
     scan:
       type: "scan"
       topic: "scan"
@@ -507,6 +513,17 @@ collision_monitor:
       topic: "/tof/obstacles"
       # 0 (was 0.02, 2026-12-09): the ToF node filters the floor; at 0.02 a desk foot
       # (raw 0.6-2.2 cm) was invisible to the collision monitor
+      min_height: 0.0
+      max_height: 0.16
+      enabled: True
+    # The local costmap's ToF voxels (STVL's voxel_grid, odom frame, ~10 Hz): its memory
+    # of low obstacles that left the ToF's view (the +-24 deg cone, the ~14 cm blind zone
+    # at the nose). With the live ToF only, a desk foot seen 0.36 m ahead was gone once
+    # the robot turned, and it drove into it (2026-12-12). Voxels under the robot are
+    # cleared by the costmap's footprint clearing, so they cannot hold it in place
+    tof_memory:
+      type: "pointcloud"
+      topic: "/local_costmap/voxel_grid"
       min_height: 0.0
       max_height: 0.16
       enabled: True
