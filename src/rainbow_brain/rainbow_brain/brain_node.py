@@ -398,6 +398,7 @@ class BrainNode(Node):
         self.reloc_last = -1e9          # the last relocalization started
         self.reloc_backoff = self.reloc_retry
         self.reloc_rest_pose = False    # a pose sent at rest, waiting for the robot to move
+        self.reloc_rest_pose_at = 0.0
         self.own_pose_stamps = deque(maxlen=10)     # our /initialpose messages
         self.reloc_stopped = False      # stop asked during a relocalization
         self.laser_offsets = {}         # scan frame: its pose (x, y, yaw) on base_frame
@@ -850,6 +851,7 @@ class BrainNode(Node):
             # Someone else's (the phone's has 0.25 m: "roughly"): no search at rest over it
             # until the robot moves
             self.reloc_rest_pose = True
+            self.reloc_rest_pose_at = time.monotonic()
 
     def publish_pose(self, msg):
         self.own_pose_stamps.append((msg.header.stamp.sec, msg.header.stamp.nanosec))
@@ -2513,6 +2515,15 @@ class BrainNode(Node):
                                    'rest again')
             self.set_carried(False)
             self.reloc_backoff = self.reloc_retry
+        if (self.reloc_rest_pose and last is not None and last > self.reloc_rest_pose_at
+                and not self.driving()):
+            # Driven since that pose: a short drive gave AMCL one update (the lidar spins up
+            # ~2.5 s into it), never the six that lifted this, so after pose_keeper's pose
+            # it waited and never relocalized (2026-12-13)
+            self.get_logger().info('driven since the pose estimate: relocalizing at rest '
+                                   'if not sure')
+            self.reloc_rest_pose = False
+            self.unsure_since = now
         wait = self.reloc_after_lost if word == 'lost' else self.reloc_after
         blocked = (not self.can_relocalize() or self.localizing or self.reloc_rest_pose
                    or self.carried or self.power_state not in (None, 'awake') or self.driving()
@@ -2838,6 +2849,7 @@ class BrainNode(Node):
                                                   std if strong else self.reloc_yaw_std)
                 if not move:
                     self.reloc_rest_pose = True
+                    self.reloc_rest_pose_at = time.monotonic()
                     self.emit({'kind': 'relocalized', 'confirmed': strong})
                     return True, ('found where I am (a clear fit)' if strong else
                                   'sent my position to the map; it settles when I move')
