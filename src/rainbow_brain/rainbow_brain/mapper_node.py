@@ -251,8 +251,12 @@ class Mapper(Node):
                 self.state_pub.publish(String(data=text))
 
     def tell(self, text, bad=False):
-        log = self.get_logger().warning if bad else self.get_logger().info
-        log(text)
+        # two calls: rclpy refuses one call site logging at two severities (it raised
+        # here and killed auto map's thread, 2026-12-13)
+        if bad:
+            self.get_logger().warning(text)
+        else:
+            self.get_logger().info(text)
         with self.lock:
             self.notice = {'id': self.notice['id'] + 1, 'text': text, 'bad': bad}
         self.publish_state()
