@@ -196,6 +196,8 @@ class LinkServer:
             asyncio.ensure_future(self._call(ws, msg))
         elif kind == 'status' and isinstance(msg.get('status'), dict):
             self.handler.on_agent_status(msg['status'])
+        elif kind == 'heard':
+            self.handler.on_heard()
         elif kind == 'log':
             self.handler.on_agent_log(str(msg.get('level', 'info')), str(msg.get('text', '')))
 

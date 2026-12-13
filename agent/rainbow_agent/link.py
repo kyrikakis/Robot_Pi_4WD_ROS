@@ -163,6 +163,11 @@ class LinkRobot:
         self._status.update(status)
         self._send_soon({'type': 'status', 'status': status})
 
+    def heard(self):
+        """Whisper wrote out real words (not noise): only then does the robot answer
+        the wake word (stops a trip, looks for the caller)."""
+        self._send_soon({'type': 'heard'})
+
     def log_line(self, level, text):
         """Send a log line (debug, info, warn, error); dropped while not connected."""
         self._send_soon({'type': 'log', 'level': level, 'text': text})

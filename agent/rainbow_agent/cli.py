@@ -250,6 +250,9 @@ async def run_agent(cfg):
             if not ok:
                 note('ignored', repr(text), level='info')
                 continue
+            heard = getattr(robot, 'heard', None)
+            if heard is not None:
+                heard()             # real words: the robot turns to the caller now
             print(f'you> {text}  {DIM}(heard in {seconds:.2f} s){RESET}')
             status.set(last_heard=text)
             status.log('info', f'you> {text} (heard in {seconds:.2f} s)')

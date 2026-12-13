@@ -123,10 +123,12 @@ Stop (the stop word, "stop", the agent's stop, the phone's STOP) and "stop follo
 also switch greeting people off, saved: nobody is followed or looked at until "look out
 for people", "watch me", a track request or the phone's "Look out for people"
 (/brain/set_greet_people, std_srvs/SetBool).
-The wake word has the head look for the caller, greeting people on or off: someone in
-view is followed (body, then face); nobody: the head looks left and right for them
-first. Not a greeting look: no greeting, no stranger asked. During a trip it stops the
-trip first (any Nav2 goal; teleop is not stopped, the look waits).
+The wake word alone does nothing visible (music and the TV set it off: 0.56-0.70 at
+0.4, 2026-12-13): once the agent's Whisper hears real words after it ("heard"), the
+head looks for the caller, greeting people on or off: someone in view is followed
+(body, then face); nobody: the head looks left and right for them first. Not a
+greeting look: no greeting, no stranger asked. During a trip it stops the trip first
+(any Nav2 goal; teleop is not stopped, the look waits). Local Vosk commands act alone.
 When the agent ends a conversation (its last reply with listen false), the head stops
 following the person once that reply is said, and centres; kept when that last request
 was itself to follow ("watch me").
@@ -366,6 +368,7 @@ class BrainNode(Node):
         # "You're welcome", and the head followed on for 30 s)
         self.conversation_open = False
         self.heard_since_wake = False   # an utterance since the last wake word
+        self.call_looked = True         # the caller looked for since the last wake word
         self.talk_at = -1e9             # the last speech either way (monotonic s)
         self.reply_due = None           # an utterance sent to the agent, no reply yet
         self.conversation_quiet = self.declare_parameter(
@@ -2379,8 +2382,18 @@ class BrainNode(Node):
         self.conversation_open = True
         self.heard_since_wake = False
         self.talk_at = time.monotonic()
+        self.call_looked = False        # looked for once the agent hears real words
         self.caller = {'at': time.monotonic(), 'name': None, 'done': False}
-        self.executor.create_task(self.greet_caller, self.caller)
+        if self.greet:                  # a bare wake greets a known face only if greeting
+            self.executor.create_task(self.greet_caller, self.caller)
+
+    def on_heard(self):
+        """The agent's Whisper heard real words after the wake word: a real caller (the
+        wake word alone fired on music and the TV), so stop a trip and look for them."""
+        if self.call_looked or not self.conversation_open:
+            return
+        self.call_looked = True
+        self.get_logger().info('heard words after the wake word: looking for the caller')
         self.look_at_caller()
 
     def on_voice_nothing(self, msg):
@@ -3184,6 +3197,9 @@ class LinkHandler:
 
     def on_agent_log(self, level, text):
         self.node.on_agent_log(level, text)
+
+    def on_heard(self):
+        self.node.on_heard()
 
     def state(self):
         s = self.node.state()
