@@ -176,6 +176,42 @@ def nudge(goal_ok, dist_unknown, res, origin, robot, span, avoid, avoid_m, block
             'distance': round(float(d[best]), 2), 'size_m': 0.0}
 
 
+def open_headings(data, width, height, resolution, origin, robot, *, n=8, max_m=1.0,
+                  clear_m=0.08, skip_m=0.15, blocked=None):
+    """Return the directions to drive a short way in, most open first: [(yaw, free_m)].
+
+    For auto map's first move when straight ahead is blocked (2026-12-12: it started
+    facing an obstacle, the move ahead failed "Collision Ahead" twice and it gave up).
+    A ray from the robot in each of n directions runs until a cell that is not known
+    free, has a wall within clear_m (half the robot's width and a bit; not checked in
+    the first skip_m: the robot may stand close to a wall), or is blocked (the
+    costmap), up to max_m.
+    """
+    res = float(resolution)
+    grid = np.asarray(data, dtype=np.int8).reshape(height, width)
+    free = (grid >= 0) & (grid <= FREE)
+    occupied = grid >= OCCUPIED
+    dist_wall = cv2.distanceTransform((~occupied).astype(np.uint8), cv2.DIST_L2, 5) * res
+    steps = np.arange(res / 2.0, max_m + 1e-9, res / 2.0)
+    out = []
+    for k in range(n):
+        yaw = -math.pi + 2.0 * math.pi * k / n
+        xs = robot[0] + steps * math.cos(yaw)
+        ys = robot[1] + steps * math.sin(yaw)
+        c = np.floor((xs - origin[0]) / res).astype(int)
+        r = np.floor((ys - origin[1]) / res).astype(int)
+        ok = (r >= 0) & (r < height) & (c >= 0) & (c < width)
+        ok[ok] = free[r[ok], c[ok]] & ((dist_wall[r[ok], c[ok]] >= clear_m)
+                                       | (steps[ok] < skip_m))
+        if blocked is not None and ok.any():
+            ok[ok] = ~blocked(xs[ok], ys[ok])
+        bad = np.flatnonzero(~ok)
+        run = float(steps[bad[0]] - res / 2.0) if len(bad) else float(steps[-1])
+        out.append((yaw, round(max(run, 0.0), 2)))
+    out.sort(key=lambda h: -h[1])
+    return out
+
+
 def frontier_near(data, width, height, resolution, origin, point, radius_m, min_frontier_m=0.25):
     """Tell whether a frontier (min_frontier_m long) is still within radius_m of (x, y)."""
     res = float(resolution)

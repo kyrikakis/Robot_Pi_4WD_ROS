@@ -122,9 +122,11 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
   (the ToF's obstacles; read only while exploring), each planned first
   (compute_path_to_pose: no path, skipped in seconds), given up when 15 cm no closer in
   20 s (90 s at most), reached within 0.35 m at any heading (its own tree,
-  `navigate_to_pose_explore.xml`, and `explore_goal_checker`; 2026-12-12). Right after New map it waits up to 15 s for SLAM, then drives
-  0.3 m ahead (drive_on_heading, costmap-checked) up to twice, then 0.5-1 m moves
-  towards the unknown; each goal is logged (`auto map: goal ...` in rainbow_web's log).
+  `navigate_to_pose_explore.xml`, and `explore_goal_checker`; 2026-12-12). Right after New map it waits up to 15 s for SLAM; with nothing in
+  reach it drives 0.3 m (up to 3 times) in the most open direction on the map (Nav2's
+  spin there, then drive_on_heading, both costmap-checked; up to 3 directions, then a
+  10 cm back-up when it could turn to none: straight ahead only failed at once when it
+  started facing something, 2026-12-12), then 0.5-1 m moves towards the unknown; each goal is logged (`auto map: goal ...` in rainbow_web's log).
   slam_toolbox's localization mode was dropped: it adds its scans to the map and damaged it
   whenever it lost track. AMCL starts from the last pose it was sure of
   (`pose_keeper`, rainbow_drivers, in `localization.launch.py`: saved to
@@ -404,6 +406,11 @@ The code you edit is the code the robot runs. Lessons learned:
   crude lidar estimate zeroed real motion and broke the map in straight lines.
   Do not loosen SLAM's trust in odometry (`distance_variance_penalty` 0.3,
   search 0.8 m) either: tried twice, it made wrong matches and worse maps.
+  Wrong loop closures folded two rooms together (2026-12-12, twice: each within
+  seconds of the Ceres solver's first line in rainbow_slam's log, the map frame
+  jumped). Loop closure is stricter since (2026-12-13): search window 3 m (was 8),
+  chain 15 scans (10), responses 0.5 / 0.6 (0.35 / 0.45). Still folding: turn
+  `do_loop_closing` off (the gyro keeps drift small in a house).
 - The lidar has no per-point timing; scans taken while turning are bent, so
   SLAM adds one only every ~29 deg of turning (`minimum_travel_heading` 0.5).
   Do not hold scans back from SLAM: its map->odom TF is stamped with the last

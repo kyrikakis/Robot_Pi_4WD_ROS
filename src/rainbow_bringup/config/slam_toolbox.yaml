@@ -51,11 +51,15 @@ slam_toolbox:
     link_match_minimum_response_fine: 0.1  
     link_scan_maximum_distance: 1.5
     loop_search_maximum_distance: 3.0
-    do_loop_closing: true 
-    loop_match_minimum_chain_size: 10           
-    loop_match_maximum_variance_coarse: 3.0  
-    loop_match_minimum_response_coarse: 0.35    
-    loop_match_minimum_response_fine: 0.45
+    do_loop_closing: true
+    # Loop closures folded two rooms together (2026-12-12: twice, each right after
+    # the solver ran; the map frame jumped and Nav2 failed "Failed to transform end
+    # pose"). Stricter than the defaults (chain 10, 0.35 / 0.45): a longer chain of
+    # scans (~1.5 m of driving at 10 cm a scan) must match, and match well
+    loop_match_minimum_chain_size: 15
+    loop_match_maximum_variance_coarse: 3.0
+    loop_match_minimum_response_coarse: 0.5
+    loop_match_minimum_response_fine: 0.6
 
     # Correlation Parameters - Correlation Parameters
     correlation_search_space_dimension: 0.5
@@ -63,7 +67,10 @@ slam_toolbox:
     correlation_search_space_smear_deviation: 0.1 
 
     # Correlation Parameters - Loop Closure Parameters
-    loop_search_space_dimension: 8.0
+    # The window a loop closure may move the robot in: 3 m (+-1.5 m), was 8 m
+    # (+-4 m, the default), which let it snap a scan into the next room. The gyro
+    # keeps the drift far smaller than 1.5 m in a house
+    loop_search_space_dimension: 3.0
     loop_search_space_resolution: 0.05
     loop_search_space_smear_deviation: 0.03
 

@@ -32,8 +32,9 @@ through gaps the robot can turn round in, goals with room to turn, away from wha
 global costmap has, the ToF's low obstacles too) one after another, best first, until
 none is left; with none in reach, short moves to see more. Started right after New
 map, it waits for SLAM's first map, and with nothing to go for yet (the robot off
-SLAM's first scrap of map) it drives kick_m straight ahead (Nav2's drive_on_heading,
-costmap-checked) and looks again. Each goal is first planned
+SLAM's first scrap of map) it drives kick_m in the most open direction on the map (Nav2's
+spin there, then drive_on_heading, both costmap-checked; with no direction it can turn to,
+it backs up 10 cm first, as Nav2's recovery does) and looks again. Each goal is first planned
 (compute_path_to_pose): one without a path is skipped in seconds instead of Nav2
 trying for minutes. A goal whose frontier gets mapped on the way is cut short, one the
 robot gets no closer to for explore_no_progress_s is given up. Reached goals whose
@@ -63,7 +64,7 @@ import uuid
 
 from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
-from nav2_msgs.action import ComputePathToPose, DriveOnHeading, NavigateToPose
+from nav2_msgs.action import BackUp, ComputePathToPose, DriveOnHeading, NavigateToPose, Spin
 from nav_msgs.msg import OccupancyGrid
 from rainbow_brain import frontiers
 from rainbow_brain.goal_client import GoalClient, GoalHandle
@@ -126,9 +127,11 @@ class Mapper(Node):
         self.max_cost = param('explore_max_cost', 50).value
         self.plan_tries = param('explore_plan_tries', 5).value
         # right after New map: wait this long for SLAM's map and pose, then up to
-        # explore_kicks drives of explore_kick_m ahead when there is nothing to go for
+        # explore_kicks drives of explore_kick_m when there is nothing to go for: in the
+        # most open directions, up to explore_kick_tries of them (turning there first)
         self.map_wait = param('explore_map_wait_s', 15.0).value
-        self.kicks = param('explore_kicks', 2).value
+        self.kicks = param('explore_kicks', 3).value
+        self.kick_tries = param('explore_kick_tries', 3).value
         self.kick_m = param('explore_kick_m', 0.3).value
         self.max_failures = param('explore_max_failures', 3).value
         # short moves in a row when no edge is in reach (a new map round a robot at rest)
@@ -177,6 +180,8 @@ class Mapper(Node):
                                        'behavior_trees', 'navigate_to_pose_explore.xml')
         self.planner = GoalClient(self, ComputePathToPose, 'compute_path_to_pose', **g)
         self.drive = GoalClient(self, DriveOnHeading, 'drive_on_heading', **g)
+        self.spin = GoalClient(self, Spin, 'spin', **g)
+        self.backup = GoalClient(self, BackUp, 'backup', **g)
         # Nav2's global costmap (the ToF's low obstacles), only while auto map runs; best
         # effort (a slow reliable reader of Nav2's big topics once stalled it, AGENTS.md)
         self.costmap = None
@@ -661,13 +666,13 @@ class Mapper(Node):
                     continue
                 if not goals and kicks < self.kicks and (
                         summary['why'] or summary['nudge'] is None):
-                    # nothing to go for yet (a new map's first scrap): a little ahead
+                    # nothing to go for yet (a new map's first scrap, or a cramped start):
+                    # a little way where it is most open
                     kicks += 1
                     self.set_explore('running', 'Moving a little to start the map',
                                      goals=reached)
-                    ok, why = self.kick()
-                    self.get_logger().info(f'auto map: kick {kicks} '
-                                           f'({self.kick_m:.1f} m ahead): {why}')
+                    ok, why = self.kick(grid, pose)
+                    self.get_logger().info(f'auto map: kick {kicks} ({self.kick_m:.1f} m): {why}')
                     time.sleep(2.0)             # SLAM adds the new scan
                     continue
                 if not goals:
@@ -719,22 +724,68 @@ class Mapper(Node):
             (i.origin.position.x, i.origin.position.y), (goal['x'], goal['y']),
             self.reach + 0.2, self.min_frontier)
 
-    def kick(self):
-        """Drive kick_m straight ahead (Nav2, costmap-checked); (ok, why)."""
-        if not self.drive.server_is_ready():
-            return False, 'drive_on_heading is not running'
-        msg = DriveOnHeading.Goal(speed=0.1)
-        msg.target.x = float(self.kick_m)
-        msg.time_allowance.sec = int(self.kick_m / 0.1) + 8
-        request = DriveOnHeading.Impl.SendGoalService.Request()
+    def kick(self, grid, pose):
+        """Drive kick_m where the map is most open (turning there first); (ok, why).
+
+        Straight ahead alone failed at once when it started facing an obstacle
+        (2026-12-12): the directions with room for kick_m are tried best first; when it
+        can turn to none of them, it backs up 10 cm (lidar-checked) for the next kick.
+        """
+        i = grid.info
+        cost = self.costmap
+        blocked = None if cost is None else frontiers.costmap_blocked(
+            cost.data, cost.info.width, cost.info.height, cost.info.resolution,
+            (cost.info.origin.position.x, cost.info.origin.position.y), self.max_cost)
+        headings = frontiers.open_headings(
+            grid.data, i.width, i.height, i.resolution,
+            (i.origin.position.x, i.origin.position.y), pose[:2], blocked=blocked)
+        headings = [h for h in headings if h[1] >= self.kick_m + 0.1][:self.kick_tries]
+        if not headings:
+            headings = [(pose[2], 0.0)]         # the map shows no room: ahead, as before
+        tried, turned = [], False
+        for yaw, room in headings:
+            turn = math.atan2(math.sin(yaw - pose[2]), math.cos(yaw - pose[2]))
+            where = f'{math.degrees(turn):+.0f} deg'
+            if abs(turn) > math.radians(20):
+                goal = Spin.Goal(target_yaw=float(turn))
+                goal.time_allowance.sec = 15
+                ok, why = self.behavior(self.spin, goal, 'spin')
+                if not ok:
+                    tried.append(f'{where}: turn {why}')
+                    continue
+                turned = True
+                pose = self.pose() or (pose[0], pose[1], yaw)
+            goal = DriveOnHeading.Goal(speed=0.1)
+            goal.target.x = float(self.kick_m)
+            goal.time_allowance.sec = int(self.kick_m / 0.1) + 8
+            ok, why = self.behavior(self.drive, goal, 'drive_on_heading')
+            if ok:
+                return True, f'done at {where} ({room:.1f} m open)'
+            tried.append(f'{where}: {why}')
+            pose = self.pose() or pose
+        if not turned:
+            # nose against something, no room to turn: back off a little, as Nav2's
+            # recovery does (10 cm at 5 cm/s, costmap-checked)
+            goal = BackUp.Goal(speed=0.05)
+            goal.target.x = 0.10
+            goal.time_allowance.sec = 10
+            ok, why = self.behavior(self.backup, goal, 'backup')
+            tried.append(f'backed up 10 cm: {why}' if ok else f'back up: {why}')
+        return False, '; '.join(tried)
+
+    def behavior(self, client, goal, name):
+        """Run one of Nav2's behaviors to the end; (ok, why)."""
+        if not client.server_is_ready():
+            return False, f'{name} is not running'
+        request = client.action_type.Impl.SendGoalService.Request()
         request.goal_id = UUID(uuid=list(uuid.uuid4().bytes))
-        request.goal = msg
-        res = self.wait(self.drive.send.call_async(request), 5.0)
+        request.goal = goal
+        res = self.wait(client.send.call_async(request), 5.0)
         if res is None or not res.accepted:
             return False, 'refused'
-        handle = GoalHandle(self.drive, request.goal_id, True)
+        handle = GoalHandle(client, request.goal_id, True)
         result = handle.get_result_async()
-        deadline = time.monotonic() + msg.time_allowance.sec + 5
+        deadline = time.monotonic() + goal.time_allowance.sec + 5
         while not result.done():
             if self.explore_stop.is_set() or self.lifted or time.monotonic() > deadline:
                 handle.cancel_goal_async()
