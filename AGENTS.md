@@ -862,8 +862,9 @@ when new work comes up, add it here.
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo container (2026-12-11, Trixie): image `hailo_tappas_ros2:trixie-dev`, built on
-  the Pi (`~/hailo-trixie`, a copy of branch `trixie` of hailo_tappas_ros2, not yet
-  committed or pushed): debian:trixie, ROS 2 **Lyrical** from Ar-Ray-code's .deb for
+  the Pi (`~/hailo-trixie`, a copy of hailo_tappas_ros2's `main`, b1421d7: the `trixie`
+  branch, fast-forwarded into `main` on 2026-12-18; the Pi's `~/hailo_tappas_ros2` holds
+  the compose files, its git repaired that day): debian:trixie, ROS 2 **Lyrical** from Ar-Ray-code's .deb for
   Raspberry Pi OS Trixie (SHA-256 pinned; no official ROS binaries exist for Debian),
   RMW pinned to Fast DDS; HailoRT 4.23.0 / TAPPAS core 5.1.0 from Raspberry Pi's Trixie
   repo, pinned to the host's (its key from the `raspberrypi-archive-keyring` .deb: the
