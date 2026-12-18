@@ -59,6 +59,7 @@ import threading
 import time
 
 import numpy as np
+from rainbow_drivers.camera_find import find_camera_index
 import rclpy
 from rclpy.duration import Duration
 from rclpy.experimental import EventsExecutor
@@ -74,7 +75,11 @@ class TofNode(Node):
     def __init__(self):
         super().__init__('tof')
         self.frame_id = self.declare_parameter('frame_id', 'tof_optical_frame').value
-        self.camera_index = self.declare_parameter('camera_index', 8).value
+        # /dev/video index of the ToF; -1 finds it at each open by its sensor's name
+        # (camera_sensor): the kernel's numbering depends on which CSI port probes
+        # first at boot (it was 8 until a boot on 2026-12-18 made it 0)
+        self.camera_index = self.declare_parameter('camera_index', -1).value
+        self.camera_sensor = self.declare_parameter('camera_sensor', 'arducam-pivariety').value
         self.frame_rate = self.declare_parameter('frame_rate', 12).value
         self.range_mm = self.declare_parameter('range_mm', 4000).value
         self.confidence = self.declare_parameter('confidence_threshold', 30).value
@@ -164,10 +169,15 @@ class TofNode(Node):
         from ArducamDepthCamera import (ArducamCamera, Connection, Control, FrameType,
                                         TofErrorCode)
 
+        index = self.camera_index
+        if index < 0:
+            index = find_camera_index(self.camera_sensor)
+            if index is None:
+                raise RuntimeError(f'no camera with a {self.camera_sensor} sensor found')
         camera = ArducamCamera()
-        ret = camera.open(Connection.CSI, self.camera_index)
+        ret = camera.open(Connection.CSI, index)
         if ret != TofErrorCode.ArducamSuccess:
-            raise RuntimeError(f'failed to open ToF camera (error {ret})')
+            raise RuntimeError(f'failed to open ToF camera /dev/video{index} (error {ret})')
         ret = camera.start(FrameType.DEPTH)
         if ret != TofErrorCode.ArducamSuccess:
             camera.close()
