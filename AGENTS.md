@@ -236,6 +236,16 @@ The code you edit is the code the robot runs. Lessons learned:
 - **ROS params files** (`config/*.yaml`) must only have node names at the top
   level: YAML anchors defined as extra top-level keys make every node fail to
   start. Validate a params file by starting one real node with it on domain 77.
+- **Camera device numbers change between boots**: the CSI ports' `/dev/video*` follow
+  their probe order. The ToF was `/dev/video8` until the boot of 2026-12-18 gave it
+  `/dev/video0` (the RGB camera took 8): the ToF opened the Hailo's camera and failed
+  over and over, the collision monitor had no `/tof/obstacles` ("invalid source") and
+  zeroed every command, so auto map's turns and back-up all timed out. The node now finds
+  its camera by the sensor's name (`camera_index` -1, `camera_sensor`,
+  `rainbow_drivers/camera_find.py`, from the media controller; the container has no
+  `/sys/class/media`). The Hailo's libcamera keeps the ToF's `/dev/mediaN` open after failing to
+  register it; harmless (the ToF opens anyway). A ToF dying inside its launch leaves
+  supervisor at RUNNING: read its log.
 - The ToF publishes with sensor-data QoS (best effort); subscribers must match.
   The sensor has no frame-rate control (always ~30 fps), so `frame_rate` is
   applied by skipping frames. Its range is in mm (2000 or 4000; we use 4000)
