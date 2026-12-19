@@ -112,7 +112,7 @@ from rainbow_interfaces.action import GoToPlace
 from rainbow_interfaces.msg import BrainStatus, TrackerStatus, Utterance
 from rainbow_interfaces.srv import (DeletePlace, ListPlaces, MapCommand, SavePlace, Say,
                                     SetExpression, SetHeadPose, Track)
-from rainbow_web import grids, system, tls
+from rainbow_web import grids, system, tls, wifi
 from rcl_interfaces.msg import Log, Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import GetParameters, SetParameters
 import rclpy
@@ -720,6 +720,7 @@ class Server:
         self.audio = None           # task reading the microphone, while a page listens
         self.nav = None          # the running go-to-place goal, as {'place', 'remaining'}
         self.ca_path = None         # the robot's certificate authority (HTTPS on)
+        self.wifi = wifi.Wifi(node.get_logger())   # the host's Wi-Fi (System tab)
         self.nav_speed_path = os.path.join(node.data_dir, 'web_settings.json')
         self.nav_speed = self.load_settings().get('nav_speed')   # None: Nav2's own
         self.nav_speed_now = None   # what Nav2 runs with (read back)
@@ -1286,15 +1287,18 @@ class Server:
 
     async def call(self, page, msg):
         op, args, cid = msg.get('op'), msg.get('args') or {}, msg.get('id')
+        data = None
         try:
-            ok, text = await self.do(op, args)
+            res = await self.do(op, args)
+            ok, text = res[0], res[1]
+            data = res[2] if len(res) > 2 else None    # extra answer for the page
         except asyncio.TimeoutError:
             ok, text = False, f'{op}: no answer'
         except Exception as e:  # noqa: B902 - any failure goes back to the page
             ok, text = False, str(e) or type(e).__name__
         try:
             await page.ws.send(json.dumps({'t': 'result', 'id': cid, 'op': op,
-                                           'ok': ok, 'message': text}))
+                                           'ok': ok, 'message': text, 'data': data}))
         except websockets.ConnectionClosed:
             pass
 
@@ -1398,6 +1402,30 @@ class Server:
         if op == 'places':
             ok = await self._refresh_places()
             return ok, '' if ok else 'the brain is not answering'
+        if op.startswith('wifi_'):
+            return await self.do_wifi(op, args)
+        return False, f'unknown command {op}'
+
+    async def do_wifi(self, op, args):
+        """The System tab's Wi-Fi: the host's NetworkManager (rainbow_web/wifi.py)."""
+        w = self.wifi
+        if op == 'wifi_status':
+            return True, '', await w.status()
+        if op == 'wifi_scan':
+            nets = await w.scan()
+            return True, f'{len(nets)} networks' if nets else 'no networks found', nets
+        if op == 'wifi_connect':
+            ssid = str(args.get('ssid', ''))
+            password = str(args.get('password', ''))
+            error = w.check(ssid, password)
+            if error:
+                return False, error
+            asyncio.ensure_future(w.switch(ssid, password, bool(args.get('hidden'))))
+            return True, (f'joining {ssid}: this page drops now. Put your phone on {ssid} '
+                          'and open rainbow.local. If it fails, the robot goes back to the '
+                          'network it was on (its own one: within about a minute)')
+        if op == 'wifi_forget':
+            return await w.forget(str(args.get('ssid', '')))
         return False, f'unknown command {op}'
 
     async def go_to_place(self, place):

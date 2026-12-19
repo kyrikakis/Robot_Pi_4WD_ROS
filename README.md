@@ -211,6 +211,28 @@ sudo cp pi-files/rainbow-mdns.service /etc/systemd/system/
 sudo systemctl enable --now rainbow-mdns
 ```
 
+#### The robot's own Wi-Fi
+
+When the Pi finds none of its saved networks (3 min after boot, or 5 min after losing
+one, so a router restart does not send it away) it opens its own, and goes back to a
+saved one when that is in range and nobody is on its own (it looks every 5 min). On its own network the page is at
+`http://rainbow.local/` or `http://10.42.0.1/`. The System tab's Wi-Fi lists the
+networks in range, joins one (with its password) and forgets saved ones; a network it
+cannot join is not kept, and the robot goes back to the one it was on. Set up once on
+the host (pick the name and an 8-63 character password; this does not change the
+network it is on now):
+
+```
+sudo nmcli con add type wifi ifname wlan0 con-name rainbow-hotspot autoconnect no \
+  ssid Rainbow mode ap 802-11-wireless.band bg 802-11-wireless.channel 6 \
+  ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method disabled \
+  wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp \
+  wifi-sec.group ccmp wifi-sec.pmf disable wifi-sec.psk 'choose-a-password'
+sudo cp pi-files/rainbow-hotspot.sh /usr/local/bin/
+sudo cp pi-files/rainbow-hotspot.service /etc/systemd/system/
+sudo systemctl enable --now rainbow-hotspot
+```
+
 ### Useful commands
 
 ```

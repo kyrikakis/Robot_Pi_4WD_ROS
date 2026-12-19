@@ -293,7 +293,7 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
 .tab.on { display: block; }
 .tab h3 { margin: 14px 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
 .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-.row input:not([type]) , .row input[type=text] { flex: 1; min-width: 0; }
+.row input:not([type]) , .row input[type=text], .row input[type=password] { flex: 1; min-width: 0; }
 .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .seg { display: inline-flex; gap: 0; }
 .seg button { border-radius: 0; }

@@ -200,6 +200,17 @@
     <h3>Network</h3>
     <dl id="sys-net" class="kv"></dl>
     <div class="row"><button id="btn-https">Use HTTPS</button><span id="https-state" class="muted"></span></div>
+    <h3>Wi-Fi</h3>
+    <p id="wifi-state" class="muted"></p>
+    <div class="row"><button id="wifi-scan">Find networks</button><button id="wifi-other">Other network…</button></div>
+    <ul id="wifi-list" class="list"></ul>
+    <div id="wifi-form" hidden>
+      <div class="row"><input id="wifi-ssid" type="text" placeholder="Network name" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="row"><input id="wifi-pass" type="password" placeholder="Password" autocomplete="new-password"><button id="wifi-show" title="Show the password">👁</button></div>
+      <div class="row"><label><input id="wifi-hidden" type="checkbox"> Hidden network</label></div>
+      <div class="row"><button id="wifi-join" class="on">Join</button><button id="wifi-cancel">Cancel</button></div>
+    </div>
+    <p class="muted">When the robot finds none of its saved networks it opens its own (the page is then at rainbow.local or 10.42.0.1), and goes back to a saved one when it comes in range and nobody is on its own. Joining another network drops this page: put the phone on that network too. A wrong password takes the robot back to the network it was on.</p>
     <h3>Programs</h3>
     <table id="sys-programs" class="programs"></table>
     <p class="muted">CPU % per program is of one core (the Pi has 4: 400 % in all); the indented rows are each program's processes (nodes, and helpers like arecord or ffmpeg), each also counted in its program. Updated every 2 s while this tab is open.</p>

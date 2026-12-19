@@ -1702,6 +1702,110 @@ function duration(s) {
   return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
 }
 
+// The Wi-Fi section of the System tab: the host's NetworkManager (rainbow_web/wifi.py)
+const wifi = {
+  status: null,
+  nets: [],
+  async refresh() {
+    const res = await call('wifi_status', {}, true);
+    if (res.ok) { this.status = res.data; this.render(); }
+  },
+  async scan() {
+    $('#wifi-scan').disabled = true;
+    $('#wifi-scan').textContent = 'Looking…';
+    const res = await call('wifi_scan', {}, true);
+    $('#wifi-scan').disabled = false;
+    $('#wifi-scan').textContent = 'Find networks';
+    if (res.ok) {
+      this.nets = res.data || [];
+      if (!this.nets.length) toast('No networks found');
+    }
+    this.render();
+  },
+  render() {
+    const st = this.status;
+    let text = 'Asking the robot…';
+    if (st) {
+      if (st.mode === 'hotspot') text = `On its own network "${st.hotspot}" (${st.address})`;
+      else if (st.mode === 'client') text = `On "${st.ssid}" (${st.address})`;
+      else text = 'Not on any network';
+      if (!st.hotspot) text += ' · no own network set up on the Pi (see the README)';
+      if (st.busy || st.last) text += ` · ${st.last}`;
+    }
+    $('#wifi-state').textContent = text;
+    const list = $('#wifi-list');
+    list.replaceChildren();
+    const saved = new Set(st ? st.saved : []);
+    const shown = new Set();
+    const row = (net) => {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = `${net.secure ? '🔒 ' : ''}${net.ssid}`;
+      const small = document.createElement('small');
+      small.textContent = [net.current ? 'connected' : '', saved.has(net.ssid) ? 'saved' : '',
+        net.signal !== undefined ? `signal ${net.signal}%` : 'not in range'].filter(Boolean).join(' · ');
+      name.appendChild(small);
+      li.appendChild(name);
+      if (!net.current) {
+        const join = document.createElement('button');
+        join.textContent = 'Join';
+        join.addEventListener('click', () => this.form(net.ssid, net.secure && !saved.has(net.ssid), false));
+        li.appendChild(join);
+      }
+      if (saved.has(net.ssid)) {
+        const forget = document.createElement('button');
+        forget.className = 'warn';
+        forget.textContent = 'Forget';
+        forget.addEventListener('click', async () => {
+          if (!confirm(`Forget the Wi-Fi "${net.ssid}" and its password?`)) return;
+          await call('wifi_forget', { ssid: net.ssid });
+          this.refresh();
+        });
+        li.appendChild(forget);
+      }
+      list.appendChild(li);
+    };
+    for (const net of this.nets) { shown.add(net.ssid); row(net); }
+    for (const ssid of saved) if (!shown.has(ssid)) row({ ssid, secure: true });
+  },
+  form(ssid, needPass, other) {
+    $('#wifi-form').hidden = false;
+    $('#wifi-ssid').value = ssid;
+    $('#wifi-ssid').readOnly = !other;
+    $('#wifi-hidden').checked = false;
+    $('#wifi-hidden').parentElement.hidden = !other;
+    $('#wifi-pass').value = '';
+    $('#wifi-pass').type = 'password';
+    $('#wifi-pass').placeholder = needPass ? 'Password' : 'Password (empty: open or saved one)';
+    (other ? $('#wifi-ssid') : $('#wifi-pass')).focus();
+  },
+  async join() {
+    const ssid = $('#wifi-ssid').value.trim();
+    const password = $('#wifi-pass').value;
+    if (!ssid) { toast('Type the network name', true); return; }
+    if (password && (password.length < 8 || password.length > 63)) {
+      toast('A Wi-Fi password has 8-63 characters', true);
+      return;
+    }
+    const where = this.status && this.status.mode === 'hotspot' ? 'its own network' : `"${this.status ? this.status.ssid : ''}"`;
+    if (!confirm(`Move the robot to "${ssid}"? This page loses the robot; if it cannot join, it goes back to ${where}.`)) return;
+    const res = await call('wifi_connect', { ssid, password, hidden: $('#wifi-hidden').checked });
+    if (res.ok) { $('#wifi-form').hidden = true; $('#wifi-pass').value = ''; }
+  },
+  setup() {
+    $('#wifi-scan').addEventListener('click', () => this.scan());
+    $('#wifi-other').addEventListener('click', () => this.form('', true, true));
+    $('#wifi-cancel').addEventListener('click', () => { $('#wifi-form').hidden = true; $('#wifi-pass').value = ''; });
+    $('#wifi-join').addEventListener('click', () => this.join());
+    $('#wifi-show').addEventListener('click', () => {
+      const p = $('#wifi-pass');
+      p.type = p.type === 'password' ? 'text' : 'password';
+    });
+    this.render();
+  },
+};
+
 function renderSystemTab() {
   if (!tabOpen('system')) return;
   const y = state.system;
@@ -2099,7 +2203,7 @@ function showTab(name) {
   $$('.tabs [data-tab]').forEach((x) => x.classList.toggle('on', x.dataset.tab === name));
   $$('.tab').forEach((t) => t.classList.toggle('on', t.id === `tab-${name}`));
   if (name === 'status') renderStatusTab();
-  if (name === 'system') renderSystemTab();
+  if (name === 'system') { renderSystemTab(); wifi.refresh(); }
   if (name === 'maps') call('places', {}, true);
   sendWant();
 }
@@ -2284,6 +2388,7 @@ function setup() {
   $('#btn-https').disabled = onHttps;
   $('#https-state').textContent = onHttps ? 'on HTTPS' : 'plain http (no talking, no proper keep-awake)';
   $('#btn-https').addEventListener('click', useHttps);
+  wifi.setup();
   const tb = $('#btn-talk');
   tb.addEventListener('pointerdown', (e) => { e.preventDefault(); talk.released = false; talk.start(); });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => tb.addEventListener(ev, () => talk.stop()));

@@ -1,0 +1,17 @@
+# The Pi's own Wi-Fi when no saved network is in range (pi-files/rainbow-hotspot.sh).
+# Install on the host (after making the rainbow-hotspot profile, see the README):
+#   sudo cp pi-files/rainbow-hotspot.sh /usr/local/bin/
+#   sudo cp pi-files/rainbow-hotspot.service /etc/systemd/system/
+#   sudo systemctl enable --now rainbow-hotspot
+[Unit]
+Description=Open the robot's own Wi-Fi when no saved network is in range
+After=NetworkManager.service
+Requires=NetworkManager.service
+
+[Service]
+ExecStart=/usr/local/bin/rainbow-hotspot.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
