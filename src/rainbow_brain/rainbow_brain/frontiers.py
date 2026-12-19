@@ -275,8 +275,13 @@ def open_headings(data, width, height, resolution, origin, robot, *, n=8, max_m=
     return out
 
 
-def frontier_near(data, width, height, resolution, origin, point, radius_m, min_frontier_m=0.25):
-    """Tell whether a frontier (min_frontier_m long) is still within radius_m of (x, y)."""
+def frontier_near(data, width, height, resolution, origin, point, radius_m, min_frontier_m=0.25,
+                  min_unknown_m2=0.5):
+    """Tell whether a frontier (min_frontier_m long) is still within radius_m of (x, y).
+
+    Only at unknown areas as plan counts them (min_unknown_m2, or reaching past the
+    window): small pockets kept it driving to edges already mapped (2026-12-19).
+    """
     res = float(resolution)
     grid = np.asarray(data, dtype=np.int8).reshape(height, width)
     r = int(math.ceil(radius_m / res)) + 1
@@ -289,8 +294,15 @@ def frontier_near(data, width, height, resolution, origin, point, radius_m, min_
     win = grid[r0:r1, c0:c1]
     unknown = win < 0
     free = (win >= 0) & (win <= FREE)
+    n, ulabels, ustats, _ = cv2.connectedComponentsWithStats(unknown.astype(np.uint8),
+                                                             connectivity=8)
+    big = ustats[:, cv2.CC_STAT_AREA] * res * res >= min_unknown_m2
+    x0, y0 = ustats[:, cv2.CC_STAT_LEFT], ustats[:, cv2.CC_STAT_TOP]
+    big |= ((x0 == 0) | (y0 == 0) | (x0 + ustats[:, cv2.CC_STAT_WIDTH] >= win.shape[1])
+            | (y0 + ustats[:, cv2.CC_STAT_HEIGHT] >= win.shape[0]))
+    big[0] = False
     cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
-    frontier = free & (cv2.dilate(unknown.astype(np.uint8), cross) > 0)
+    frontier = free & (cv2.dilate(big[ulabels].astype(np.uint8), cross) > 0)
     rows, cols = np.nonzero(frontier)
     if not len(rows):
         return False

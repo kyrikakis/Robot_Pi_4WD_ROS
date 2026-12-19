@@ -213,3 +213,12 @@ def test_edges_tried_twice_are_left():
     assert 'cx' in g and 'cy' in g
     again, summary = run(room(0.5), avoid_edges=[(g['cx'] + 0.3, g['cy'])])
     assert again == [] and summary['skipped'][0]['why'] == 'tried twice'
+
+
+def test_frontier_near_ignores_small_pockets():
+    g = np.zeros((100, 100), dtype=np.int8)
+    g[48:52, 48:52] = -1                  # an 8 cm pocket in mapped floor
+    h, w = g.shape
+    assert not frontier_near(g.ravel(), w, h, RES, (0.0, 0.0), (1.0, 1.0), 0.6)
+    g[:, 60:] = -1                        # a big unknown area past x 1.2 m
+    assert frontier_near(g.ravel(), w, h, RES, (0.0, 0.0), (1.0, 1.0), 0.6)
