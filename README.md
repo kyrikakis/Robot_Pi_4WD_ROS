@@ -213,8 +213,8 @@ sudo systemctl enable --now rainbow-mdns
 
 #### The robot's own Wi-Fi
 
-When the Pi finds none of its saved networks (3 min after boot, or 5 min after losing
-one, so a router restart does not send it away) it opens its own, and goes back to a
+When the Pi finds none of its saved networks (60 s after boot, or 4 min after losing
+the one it was on, so a router restart does not send it away) it opens its own, and goes back to a
 saved one when that is in range and nobody is on its own (it looks every 5 min). On its own network the page is at
 `http://rainbow.local/` or `http://10.42.0.1/`. The System tab's Wi-Fi lists the
 networks in range, joins one (with its password) and forgets saved ones; a network it

@@ -10,8 +10,8 @@
 
 AP="${AP:-rainbow-hotspot}"
 IFACE="${IFACE:-wlan0}"
-GRACE="${GRACE:-180}"    # after boot: time to join a saved network first (s)
-LOST="${LOST:-300}"      # a saved network lost for this long: the hotspot (s)
+GRACE="${GRACE:-60}"     # not on a network (boot, a page switch that failed): the hotspot after (s)
+LOST="${LOST:-240}"      # a network it was on lost for this long: the hotspot (s)
 RETRY="${RETRY:-300}"    # on the hotspot: how often to look for a saved network (s)
 HOLD=/run/rainbow-hotspot.hold
 SCAN=/run/rainbow-wifi-scan.txt
@@ -82,7 +82,8 @@ if ! nmcli -g NAME con show | grep -qxF "$AP"; then
 fi
 
 now=$(date +%s)
-last_ok=$((now + GRACE - LOST))   # the first check waits GRACE seconds
+last_ok=$now
+limit=$GRACE     # the wait before the hotspot: LOST only after losing a network it was on
 ap_since=0
 ticks=0
 trap 'exit 0' TERM INT
@@ -93,9 +94,11 @@ while true; do
     ticks=$((ticks + 1))
     if held; then
         last_ok=$now
+        limit=$GRACE
         ap_since=0
     elif [ "$con" = "$AP" ]; then
         last_ok=$now
+        limit=$GRACE
         [ "$ap_since" = 0 ] && ap_since=$now
         if [ $((now - ap_since)) -ge "$RETRY" ]; then
             if nobody_on_it; then
@@ -105,9 +108,10 @@ while true; do
         fi
     elif [ -n "$con" ]; then
         last_ok=$now
+        limit=$LOST
         ap_since=0
         [ $((ticks % 6)) = 1 ] && save_scan   # about once a minute
-    elif [ $((now - last_ok)) -ge "$LOST" ]; then
+    elif [ $((now - last_ok)) -ge "$limit" ]; then
         hotspot_up
         ap_since=$(date +%s)
     fi
