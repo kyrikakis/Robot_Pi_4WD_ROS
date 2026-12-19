@@ -14,6 +14,11 @@ reach_m) that
 - is not near a goal tried before (avoid, avoid_m: reached, the edge stayed;
   or Nav2 failed there).
 
+Edges whose middle is within avoid_edge_m of a point in avoid_edges are left out
+altogether (the mapper's edges tried twice: unknown the lidar cannot see into from
+anywhere near, under a bed, behind glass, kept it going back to one edge from ever
+new spots, 2026-12-19). Each goal carries its edge's middle (cx, cy).
+
 An edge is taken in pieces of at most segment_m square (each its own goal).
 
 Only the edges of big unknown areas count (min_unknown_m2): small pockets inside
@@ -44,7 +49,8 @@ OCCUPIED, FREE = 65, 25
 def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn_m=0.20,
          seen_m=0.10, min_frontier_m=0.25, reach_m=0.8, avoid=(), avoid_m=0.4,
          start_search_m=0.4, min_unknown_m2=0.5, min_goal_m=0.5, nudge_m=(0.5, 1.0),
-         blocked=None, segment_m=1.5, body_m=0.06, min_region_m2=0.25, near_m=2.0):
+         blocked=None, segment_m=1.5, body_m=0.06, min_region_m2=0.25, near_m=2.0,
+         avoid_edges=(), avoid_edge_m=0.75):
     """Return (goals, summary).
 
     data: the OccupancyGrid's cells (row 0 at the origin), origin: (x, y) of cell
@@ -114,6 +120,14 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
         summary['frontiers'] += 1
         idx = order[ends[k] - cells:ends[k]]
         rr, cc = fr[idx], fc[idx]
+        cx = origin[0] + (cc.mean() + 0.5) * res
+        cy = origin[1] + (rr.mean() + 0.5) * res
+        if any((cx - ex) ** 2 + (cy - ey) ** 2 <= avoid_edge_m ** 2 for ex, ey in avoid_edges):
+            summary['blocked'] += 1
+            summary['skipped'].append({'x': round(float(cx), 2), 'y': round(float(cy), 2),
+                                       'size_m': round(float(cells * res), 2),
+                                       'why': 'tried twice'})
+            continue
         r0, r1 = max(rr.min() - pad, 0), min(rr.max() + 1 + pad, height)
         c0, c1 = max(cc.min() - pad, 0), min(cc.max() + 1 + pad, width)
         mine = seglab[r0:r1, c0:c1] == k + 1
@@ -147,10 +161,9 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
         # close to the frontier first (it sees into the unknown), then near the robot
         d_robot = np.hypot(gx - robot[0], gy - robot[1])
         best = int(np.argmin(near[rows, cols] + 0.1 * d_robot))
-        cx = origin[0] + (cc.mean() + 0.5) * res
-        cy = origin[1] + (rr.mean() + 0.5) * res
         goals.append({'x': float(gx[best]), 'y': float(gy[best]),
                       'yaw': math.atan2(cy - gy[best], cx - gx[best]),
+                      'cx': round(float(cx), 2), 'cy': round(float(cy), 2),
                       'size_m': round(float(cells * res), 2),
                       'distance': round(float(d_robot[best]), 2)})
     # a ragged edge counts many cells in its piece: at most segment_m, so between full

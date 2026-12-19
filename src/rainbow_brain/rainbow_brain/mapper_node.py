@@ -146,6 +146,9 @@ class Mapper(Node):
         # before "done": look again this many times at spots that failed (from another
         # spot, or once the ToF's ghosts have faded, they are often fine)
         self.second_looks = param('explore_second_looks', 1).value
+        # an edge gone for this many times (reached or not) and still there is left: the
+        # lidar cannot see into it (2026-12-19: four trips to one 2.4 m edge in a minute)
+        self.edge_tries = param('explore_edge_tries', 2).value
 
         self.store = MapStore(self.data_dir, seed_dir, default)
         try:
@@ -625,6 +628,7 @@ class Mapper(Node):
         # at again before "done"; no-path ones also whenever the robot has moved
         reached_spots, failed, nopath = [], [], []
         failures, reached, nudges, kicks, escapes, looks = 0, 0, 0, 0, 0, 0
+        edge_visits = []        # [x, y, trips] of each edge gone for (its middle)
         waited = time.monotonic()
         state, text = 'failed', ''
         try:
@@ -657,7 +661,8 @@ class Mapper(Node):
                     (info.origin.position.x, info.origin.position.y), pose[:2],
                     passage_m=self.passage, turn_m=self.turn_room,
                     min_frontier_m=self.min_frontier, reach_m=self.reach,
-                    avoid=reached_spots + failed + nopath, blocked=blocked)
+                    avoid=reached_spots + failed + nopath, blocked=blocked,
+                    avoid_edges=[(x, y) for x, y, n in edge_visits if n >= self.edge_tries])
                 # no path for Nav2 (the ToF's obstacles, a closed gap): skipped in seconds
                 planned, tries, boxed = [], goals[:self.plan_tries], 0
                 for g in tries:
@@ -741,6 +746,13 @@ class Mapper(Node):
                 self.set_explore('running', f'Driving to an unexplored edge {goal["distance"]:.1f}'
                                  f' m away ({len(goals)} to go)', goals=reached)
                 ok, why, code = self.drive_to(goal)
+                if code != ComputePathToPose.Result.GOAL_OCCUPIED:
+                    for v in edge_visits:
+                        if math.hypot(v[0] - goal['cx'], v[1] - goal['cy']) <= 0.75:
+                            v[0], v[1], v[2] = goal['cx'], goal['cy'], v[2] + 1
+                            break
+                    else:
+                        edge_visits.append([goal['cx'], goal['cy'], 1])
                 if ok:
                     reached += 1
                     failures = 0

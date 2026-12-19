@@ -205,3 +205,11 @@ def test_skipped_edges_say_why():
     assert summary['skipped'] and summary['skipped'][0]['why'] == 'tried'
     _, summary = run(room(0.22, corridor=60), min_frontier_m=0.2)
     assert summary['skipped'][0]['why'] == 'behind a narrow gap'
+
+
+def test_edges_tried_twice_are_left():
+    goals, _ = run(room(0.5))
+    g = goals[0]
+    assert 'cx' in g and 'cy' in g
+    again, summary = run(room(0.5), avoid_edges=[(g['cx'] + 0.3, g['cy'])])
+    assert again == [] and summary['skipped'][0]['why'] == 'tried twice'
