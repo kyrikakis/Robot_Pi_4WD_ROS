@@ -746,6 +746,7 @@ class Mapper(Node):
                 self.set_explore('running', f'Driving to an unexplored edge {goal["distance"]:.1f}'
                                  f' m away ({len(goals)} to go)', goals=reached)
                 ok, why, code = self.drive_to(goal)
+                self.fresh_map()
                 if code != ComputePathToPose.Result.GOAL_OCCUPIED:
                     for v in edge_visits:
                         if math.hypot(v[0] - goal['cx'], v[1] - goal['cy']) <= 0.75:
@@ -782,6 +783,22 @@ class Mapper(Node):
         self.set_explore(state, text, goals=reached)
         self.get_logger().info(f'auto map: {state}: {text}')
         self.tell(f'Auto map: {text}', bad=state == 'failed')
+
+    def fresh_map(self, timeout=4.0):
+        """Wait for a /map drawn after now (SLAM redraws ~1 s, slower on a big map).
+
+        Planned on the map from before it arrived, the edge it came for was still there:
+        the spot was marked "cannot see it from here" and, the others by it tried, it
+        left a room half done for the far side of the house (2026-12-19).
+        """
+        with self.lock:
+            count = self.map_count
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and not self.explore_stop.is_set():
+            time.sleep(0.2)
+            with self.lock:
+                if self.map_count >= count + 2:     # the first may have been drawn before
+                    return
 
     def frontier_left(self, goal):
         grid = self.grid

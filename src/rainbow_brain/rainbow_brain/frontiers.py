@@ -46,6 +46,21 @@ import numpy as np
 OCCUPIED, FREE = 65, 25
 
 
+def fill_rays(unknown, free, gap_cells=6):
+    """Return (unknown, free) with unknown gaps of up to gap_cells between free cells free.
+
+    Seen through a gap from afar, the lidar maps an area as a fan of single rays with
+    unknown between them (1 deg apart: 12 cm at ~7 m): every strip between two rays
+    counted as edge (4.9 m of edge in one 1.5 m piece), and no goal spot fitted in the
+    fan (all within seen_m of unknown); the spots by it were tried and the robot left
+    for the far side of the house (2026-12-19). Filled, the edge is the fan's far end.
+    """
+    k = gap_cells + 1
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    filled = unknown & (cv2.morphologyEx(free.astype(np.uint8), cv2.MORPH_CLOSE, kernel) > 0)
+    return unknown & ~filled, free | filled
+
+
 def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn_m=0.20,
          seen_m=0.10, min_frontier_m=0.25, reach_m=0.8, avoid=(), avoid_m=0.4,
          start_search_m=0.4, min_unknown_m2=0.5, min_goal_m=0.5, nudge_m=(0.5, 1.0),
@@ -64,6 +79,7 @@ def plan(data, width, height, resolution, origin, robot, *, passage_m=0.26, turn
     unknown = grid < 0
     occupied = grid >= OCCUPIED
     free = (grid >= 0) & (grid <= FREE)
+    unknown, free = fill_rays(unknown, free)
     summary = {'frontiers': 0, 'blocked': 0, 'why': '', 'nudge': None, 'skipped': []}
 
     col = int(math.floor((robot[0] - origin[0]) / res))
@@ -292,8 +308,7 @@ def frontier_near(data, width, height, resolution, origin, point, radius_m, min_
     if r0 >= r1 or c0 >= c1:
         return False
     win = grid[r0:r1, c0:c1]
-    unknown = win < 0
-    free = (win >= 0) & (win <= FREE)
+    unknown, free = fill_rays(win < 0, (win >= 0) & (win <= FREE))
     n, ulabels, ustats, _ = cv2.connectedComponentsWithStats(unknown.astype(np.uint8),
                                                              connectivity=8)
     big = ustats[:, cv2.CC_STAT_AREA] * res * res >= min_unknown_m2

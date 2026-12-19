@@ -222,3 +222,14 @@ def test_frontier_near_ignores_small_pockets():
     assert not frontier_near(g.ravel(), w, h, RES, (0.0, 0.0), (1.0, 1.0), 0.6)
     g[:, 60:] = -1                        # a big unknown area past x 1.2 m
     assert frontier_near(g.ravel(), w, h, RES, (0.0, 0.0), (1.0, 1.0), 0.6)
+
+
+def test_a_fan_of_rays_is_explored_to_its_far_end():
+    g = np.full((150, 200), -1, dtype=np.int8)
+    g[50:99, 10:60] = 0                  # mapped floor round the robot, walled in
+    g[50:99:3, 60:140] = 0               # beyond: single rays 6 cm apart, unknown between
+    g[49, 9:141] = g[99, 9:141] = 100
+    g[49:100, 9] = 100
+    goals, summary = run(g, robot=(0.6, 1.5))
+    assert summary['frontiers'] <= 2     # the fan's far end (2.8 m; two pieces), not every ray
+    assert goals and all(g['x'] > 2.0 for g in goals)
