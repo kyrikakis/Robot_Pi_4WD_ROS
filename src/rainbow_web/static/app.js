@@ -1612,9 +1612,6 @@ function renderStatus() {
     chip('#chip-nav', 'Nav', s.nav2 ? 'ok' : f.power && f.power !== 'awake' ? 'warn' : 'bad');
     const espOk = s.battery_age >= 0 && s.battery_age < 3;
     chip('#chip-esp', 'ESP', espOk ? 'ok' : 'bad');
-    let act = s.activity && s.activity !== 'idle' ? s.activity : '';
-    if (state.tracker && state.tracker.active) act = (act ? act + ' · ' : '') + `following ${state.tracker.target}`;
-    $('#activity').textContent = act;
     const q = $('#btn-quiet');
     q.textContent = s.quiet ? '🤫' : '🗣️';
     q.classList.toggle('on', !!s.quiet);

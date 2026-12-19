@@ -136,7 +136,7 @@ class Mapper(Node):
         self.kicks = param('explore_kicks', 3).value
         self.kick_tries = param('explore_kick_tries', 3).value
         self.kick_m = param('explore_kick_m', 0.3).value
-        self.max_failures = param('explore_max_failures', 3).value
+        self.max_failures = param('explore_max_failures', 5).value
         # short moves in a row when no edge is in reach (a new map round a robot at rest)
         self.max_nudges = param('explore_max_nudges', 3).value
         # every goal checked without a path: the robot is boxed in on the costmap, not

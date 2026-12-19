@@ -126,7 +126,18 @@ the Pi host with `firmware/esp.sh`. The stock firmware's whole-flash backup is i
   reach it drives 0.3 m (up to 3 times) in the most open direction on the map (Nav2's
   spin there, then drive_on_heading, both costmap-checked; up to 3 directions, then a
   10 cm back-up when it could turn to none: straight ahead only failed at once when it
-  started facing something, 2026-12-12), then 0.5-1 m moves towards the unknown; each goal is logged (`auto map: goal ...` in rainbow_web's log).
+  started facing something, 2026-12-12), then 0.5-1 m moves towards the unknown; each goal is logged (`auto map: goal ...` in rainbow_web's log). 2026-12-19 (it left rooms half done): unknown gaps up to 12 cm between free
+  cells count as free (a far area seen through a gap is a fan of single rays; each strip
+  counted as edge, no goal spot fitted in it); edges under 0.5 m are left (slivers at mapped
+  rooms' borders); an edge gone for twice is left (under a bed, behind glass); it waits for
+  a fresh `/map` after each trip (planned on the old one, the edge it came for looked still
+  there); no path to any goal = boxed in, and "start or goal pose are an obstacle" = standing
+  in a wall's padding: it moves out and keeps the spots (they were all dropped for good, then
+  "done"); a goal turned lethal does not count towards giving up (5 failures in a row); no
+  progress while it needs to turn: it turns to the path itself, the long way first (Nav2's
+  controller turns the short way only and gave up at a wall); one second look at the spots
+  that failed before "done". The mapper runs in rainbow_web (web.launch.py): restarting
+  rainbow_web ends a run, mapping goes on.
   slam_toolbox's localization mode was dropped: it adds its scans to the map and damaged it
   whenever it lost track. AMCL starts from the last pose it was sure of
   (`pose_keeper`, rainbow_drivers, in `localization.launch.py`: saved to
