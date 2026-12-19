@@ -687,7 +687,7 @@ class Mapper(Node):
                         self.set_explore('running', 'Too close to something: moving out',
                                          goals=reached)
                         ok, why = self.kick(grid, pose)
-                        self.get_logger().info(f'auto map: standing in an obstacle\'s padding:'
+                        self.get_logger().info('auto map: standing in the padding of an obstacle:'
                                                f' escape {escapes}: {why}')
                         self.clear_costmap()
                         self.fresh_map()
