@@ -244,14 +244,43 @@ class Wifi:
                 self.log.info(f'wifi: {self.last}')
 
     async def forget(self, ssid):
+        """Delete the saved network. The one it is on: answer first, then delete it, and
+        open the robot's own network at once unless another saved one is joined."""
         con, cur_ssid, _ = await self.current()
-        gone = 0
-        for p in await self.profiles():
-            if p['ssid'] == ssid:
-                code, _, _ = await nmcli('con', 'delete', 'uuid', p['uuid'])
-                gone += code == 0
-        if not gone:
+        uuids = [p['uuid'] for p in await self.profiles() if p['ssid'] == ssid]
+        if not uuids:
             return False, f'{ssid} is not saved'
-        if cur_ssid == ssid:
-            return True, f'forgot {ssid}; the robot opens its own network in about 5 minutes'
-        return True, f'forgot {ssid}'
+        if self.busy:
+            return False, 'already switching networks'
+        if con and con != AP and cur_ssid == ssid:
+            asyncio.ensure_future(self._forget_current(ssid, uuids))
+            return True, (f'forgetting {ssid}: this page drops now. The robot joins another '
+                          'saved network, else opens its own within about 20 s')
+        gone = 0
+        for uuid in uuids:
+            code, _, _ = await nmcli('con', 'delete', 'uuid', uuid)
+            gone += code == 0
+        return gone > 0, f'forgot {ssid}' if gone else f'could not forget {ssid}'
+
+    async def _forget_current(self, ssid, uuids):
+        self.busy = True
+        await run(['touch', HOLD], timeout=5)
+        try:
+            await asyncio.sleep(1.0)            # let the page get its answer first
+            for uuid in uuids:
+                await nmcli('con', 'delete', 'uuid', uuid)
+            for _ in range(15):                 # another saved network in range?
+                await asyncio.sleep(1.0)
+                con, _, _ = await self.current()
+                if con:
+                    break
+            if not con:
+                await nmcli('--wait', '30', 'con', 'up', 'id', AP, 'ifname', IFACE, timeout=40)
+            con, _, _ = await self.current()
+            where = 'its own network' if con == AP else con or 'no network'
+            self.last = f'forgot {ssid}; now on {where}'
+        finally:
+            await run(['rm', '-f', HOLD], timeout=5)
+            self.busy = False
+            if self.log:
+                self.log.info(f'wifi: {self.last}')

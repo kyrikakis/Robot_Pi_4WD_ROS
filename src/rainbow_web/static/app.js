@@ -1706,6 +1706,7 @@ function duration(s) {
 const wifi = {
   status: null,
   nets: [],
+  scanned: false,     // the list holds a scan (else only the saved networks)
   async refresh() {
     const res = await call('wifi_status', {}, true);
     if (res.ok) { this.status = res.data; this.render(); }
@@ -1718,6 +1719,7 @@ const wifi = {
     $('#wifi-scan').textContent = 'Find networks';
     if (res.ok) {
       this.nets = res.data || [];
+      this.scanned = true;
       if (!this.nets.length) toast('No networks found');
     }
     this.render();
@@ -1736,15 +1738,18 @@ const wifi = {
     const list = $('#wifi-list');
     list.replaceChildren();
     const saved = new Set(st ? st.saved : []);
+    const current = st && st.mode === 'client' ? st.ssid : '';
     const shown = new Set();
     const row = (net) => {
+      net = { ...net, current: net.current || net.ssid === current };
       const li = document.createElement('li');
       const name = document.createElement('span');
       name.className = 'name';
       name.textContent = `${net.secure ? '🔒 ' : ''}${net.ssid}`;
       const small = document.createElement('small');
       small.textContent = [net.current ? 'connected' : '', saved.has(net.ssid) ? 'saved' : '',
-        net.signal !== undefined ? `signal ${net.signal}%` : 'not in range'].filter(Boolean).join(' · ');
+        net.signal !== undefined ? `signal ${net.signal}%` : this.scanned && !net.current ? 'not in range' : '',
+      ].filter(Boolean).join(' · ');
       name.appendChild(small);
       li.appendChild(name);
       if (!net.current) {
@@ -1758,7 +1763,10 @@ const wifi = {
         forget.className = 'warn';
         forget.textContent = 'Forget';
         forget.addEventListener('click', async () => {
-          if (!confirm(`Forget the Wi-Fi "${net.ssid}" and its password?`)) return;
+          const warn = net.current
+            ? `The robot is on "${net.ssid}" now: forgetting it disconnects the robot and this page loses it. It joins another saved network, else opens its own. Forget it?`
+            : `Forget the Wi-Fi "${net.ssid}" and its password?`;
+          if (!confirm(warn)) return;
           await call('wifi_forget', { ssid: net.ssid });
           this.refresh();
         });
@@ -1766,7 +1774,8 @@ const wifi = {
       }
       list.appendChild(li);
     };
-    for (const net of this.nets) { shown.add(net.ssid); row(net); }
+    if (current && !this.nets.some((n) => n.ssid === current)) { shown.add(current); row({ ssid: current, secure: true }); }
+    for (const net of this.nets) { if (!shown.has(net.ssid)) { shown.add(net.ssid); row(net); } }
     for (const ssid of saved) if (!shown.has(ssid)) row({ ssid, secure: true });
   },
   form(ssid, needPass, other) {

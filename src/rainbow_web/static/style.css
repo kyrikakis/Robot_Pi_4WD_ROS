@@ -304,9 +304,9 @@ button.tool { width: 42px; height: 40px; padding: 0; font-size: 18px; }
   display: flex; align-items: center; gap: 8px; padding: 8px 4px;
   border-bottom: 1px solid var(--line);
 }
-.list li .name { flex: 1; min-width: 0; }
+.list li .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .list li .name small { display: block; color: var(--muted); font-size: 11px; }
-.list li button { padding: 6px 10px; }
+.list li button { padding: 6px 10px; flex: none; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; font-size: 13px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; word-break: break-word; }
