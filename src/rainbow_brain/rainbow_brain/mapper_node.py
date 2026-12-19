@@ -116,7 +116,9 @@ class Mapper(Node):
         # Auto map (rainbow_brain.frontiers)
         self.passage = param('explore_passage_m', 0.26).value
         self.turn_room = param('explore_turn_m', 0.20).value
-        self.min_frontier = param('explore_min_frontier_m', 0.25).value
+        # edges shorter than this are left: 0.3 m slivers at mapped rooms' borders (under
+        # furniture, dark spots) sent it back across explored rooms again and again (0.25)
+        self.min_frontier = param('explore_min_frontier_m', 0.5).value
         self.reach = param('explore_reach_m', 0.8).value
         self.explore_max = param('explore_max_s', 1200.0).value
         self.goal_timeout = param('explore_goal_timeout_s', 90.0).value
@@ -143,7 +145,7 @@ class Mapper(Node):
         self.max_escapes = param('explore_max_escapes', 3).value
         # before "done": look again this many times at spots that failed (from another
         # spot, or once the ToF's ghosts have faded, they are often fine)
-        self.second_looks = param('explore_second_looks', 2).value
+        self.second_looks = param('explore_second_looks', 1).value
 
         self.store = MapStore(self.data_dir, seed_dir, default)
         try:
