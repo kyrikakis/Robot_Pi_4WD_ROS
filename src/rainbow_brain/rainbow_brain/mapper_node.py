@@ -65,6 +65,7 @@ import uuid
 from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
 from nav2_msgs.action import BackUp, ComputePathToPose, DriveOnHeading, NavigateToPose, Spin
+from nav2_msgs.srv import ClearEntireCostmap
 from nav_msgs.msg import OccupancyGrid
 from rainbow_brain import frontiers
 from rainbow_brain.goal_client import GoalClient, GoalHandle
@@ -136,6 +137,13 @@ class Mapper(Node):
         self.max_failures = param('explore_max_failures', 3).value
         # short moves in a row when no edge is in reach (a new map round a robot at rest)
         self.max_nudges = param('explore_max_nudges', 3).value
+        # every goal checked without a path: the robot is boxed in on the costmap, not
+        # the goals (2026-12-19: 26 goals marked tried in 4 s at one spot, then "done"
+        # with half a room left); up to this many moves to get out
+        self.max_escapes = param('explore_max_escapes', 3).value
+        # before "done": look again this many times at spots that failed (from another
+        # spot, or once the ToF's ghosts have faded, they are often fine)
+        self.second_looks = param('explore_second_looks', 2).value
 
         self.store = MapStore(self.data_dir, seed_dir, default)
         try:
@@ -182,6 +190,8 @@ class Mapper(Node):
         self.drive = GoalClient(self, DriveOnHeading, 'drive_on_heading', **g)
         self.spin = GoalClient(self, Spin, 'spin', **g)
         self.backup = GoalClient(self, BackUp, 'backup', **g)
+        self.clear_global = self.create_client(
+            ClearEntireCostmap, '/global_costmap/clear_entirely_global_costmap', **g)
         # Nav2's global costmap (the ToF's low obstacles), only while auto map runs; best
         # effort (a slow reliable reader of Nav2's big topics once stalled it, AGENTS.md)
         self.costmap = None
@@ -608,7 +618,11 @@ class Mapper(Node):
         self.get_logger().info('auto map: started')
         self.costmap = None
         self.costmap_tap.want('explore', True)
-        avoid, failures, reached, nudges, kicks = [], 0, 0, 0, 0
+        # spots not to go for: reached with the edge still there (for good), and spots
+        # that failed (Nav2 failed there, or no path from where the robot was): looked
+        # at again before "done"; no-path ones also whenever the robot has moved
+        reached_spots, failed, nopath = [], [], []
+        failures, reached, nudges, kicks, escapes, looks = 0, 0, 0, 0, 0, 0
         waited = time.monotonic()
         state, text = 'failed', ''
         try:
@@ -640,18 +654,32 @@ class Mapper(Node):
                     grid.data, info.width, info.height, info.resolution,
                     (info.origin.position.x, info.origin.position.y), pose[:2],
                     passage_m=self.passage, turn_m=self.turn_room,
-                    min_frontier_m=self.min_frontier, reach_m=self.reach, avoid=avoid,
-                    blocked=blocked)
+                    min_frontier_m=self.min_frontier, reach_m=self.reach,
+                    avoid=reached_spots + failed + nopath, blocked=blocked)
                 # no path for Nav2 (the ToF's obstacles, a closed gap): skipped in seconds
-                planned = []
-                for g in goals[:self.plan_tries]:
-                    if self.has_path(g):
+                planned, tries, boxed = [], goals[:self.plan_tries], 0
+                for g in tries:
+                    ok, code = self.has_path(g)
+                    if ok:
                         planned = [g]
                         break
-                    avoid.append((g['x'], g['y']))
+                    nopath.append((g['x'], g['y']))
+                    boxed += code == ComputePathToPose.Result.NO_VALID_PATH
                     self.get_logger().info(f'auto map: no path to x {g["x"]:.2f} y '
-                                           f'{g["y"]:.2f}: skipped')
+                                           f'{g["y"]:.2f}: skipped (code {code})')
                 if goals and not planned:
+                    if len(tries) >= 2 and boxed == len(tries) and escapes < self.max_escapes:
+                        # no way to any of them: the robot is boxed in on the costmap
+                        # (ghosts, a chair's legs); move out, then try them again
+                        escapes += 1
+                        del nopath[-len(tries):]
+                        self.set_explore('running', 'Boxed in: moving out a little',
+                                         goals=reached)
+                        ok, why = self.kick(grid, pose)
+                        self.get_logger().info(f'auto map: no path to any of {len(tries)} '
+                                               f'goals: boxed in, escape {escapes}: {why}')
+                        self.clear_costmap()
+                        time.sleep(2.0)
                     continue            # those are avoided now: look again
                 goals = planned or goals
                 if not goals and summary['nudge'] is not None and nudges < self.max_nudges:
@@ -664,9 +692,9 @@ class Mapper(Node):
                                            f'({goal["distance"]:.1f} m)')
                     self.set_explore('running', 'Nothing to explore in reach yet: moving a '
                                      'little to see more', goals=reached)
-                    if self.has_path(goal):
+                    if self.has_path(goal)[0]:
                         self.drive_to(goal, check_frontier=False)
-                    avoid.append((goal['x'], goal['y']))    # not back and forth
+                    reached_spots.append((goal['x'], goal['y']))    # not back and forth
                     continue
                 if not goals and kicks < self.kicks and (
                         summary['why'] or summary['nudge'] is None):
@@ -678,6 +706,15 @@ class Mapper(Node):
                     ok, why = self.kick(grid, pose)
                     self.get_logger().info(f'auto map: kick {kicks} ({self.kick_m:.1f} m): {why}')
                     time.sleep(2.0)             # SLAM adds the new scan
+                    continue
+                if not goals and (failed or nopath) and looks < self.second_looks:
+                    looks += 1
+                    self.get_logger().info(f'auto map: second look ({looks}) at '
+                                           f'{len(failed) + len(nopath)} spots that failed')
+                    failed.clear()
+                    nopath.clear()
+                    self.clear_costmap()
+                    time.sleep(1.0)
                     continue
                 if not goals:
                     state = 'done'
@@ -701,16 +738,22 @@ class Mapper(Node):
                     f'{summary["blocked"]} out of reach)')
                 self.set_explore('running', f'Driving to an unexplored edge {goal["distance"]:.1f}'
                                  f' m away ({len(goals)} to go)', goals=reached)
-                ok, why = self.drive_to(goal)
+                ok, why, code = self.drive_to(goal)
                 if ok:
                     reached += 1
                     failures = 0
                     nudges = 0
+                    nopath.clear()      # from here, paths may well be there
                     if why == 'reached' and self.frontier_left(goal):
-                        avoid.append((goal['x'], goal['y']))    # it cannot see it from there
+                        reached_spots.append((goal['x'], goal['y']))   # it cannot see it
+                elif code == ComputePathToPose.Result.GOAL_OCCUPIED:
+                    # the spot became an obstacle on the costmap since it was picked: a
+                    # poor pick, not a failed drive (two of the three that ended a run)
+                    failed.append((goal['x'], goal['y']))
+                    self.get_logger().info(f'auto map: goal failed ({why}): not counted')
                 else:
                     failures += 1
-                    avoid.append((goal['x'], goal['y']))
+                    failed.append((goal['x'], goal['y']))
                     self.get_logger().info(f'auto map: goal failed ({why})')
                     if failures >= self.max_failures:
                         state, text = 'failed', (f'Gave up after {failures} goals in a row '
@@ -816,10 +859,15 @@ class Mapper(Node):
         r = response.result
         return False, describe_nav2_error(r.error_code, r.error_msg)
 
+    def clear_costmap(self):
+        """Clear Nav2's global costmap (the ToF's ghosts); no wait for the answer."""
+        if self.clear_global.service_is_ready():
+            self.clear_global.call_async(ClearEntireCostmap.Request())
+
     def has_path(self, goal):
-        """Whether Nav2's planner finds a path to the goal (True when it cannot be asked)."""
+        """(found, error code): Nav2's planner finds a path (found when it cannot be asked)."""
         if not self.planner.server_is_ready():
-            return True
+            return True, 0
         msg = ComputePathToPose.Goal(use_start=False)
         msg.goal.header.frame_id = self.map_frame
         msg.goal.header.stamp = self.get_clock().now().to_msg()
@@ -831,14 +879,15 @@ class Mapper(Node):
         request.goal = msg
         res = self.wait(self.planner.send.call_async(request), 5.0)
         if res is None or not res.accepted:
-            return True                 # no answer: let Nav2 itself try
+            return True, 0              # no answer: let Nav2 itself try
         handle = GoalHandle(self.planner, request.goal_id, True)
         response = self.wait(handle.get_result_async(), 10.0)
         if response is None:
             handle.cancel_goal_async()
-            return True
-        return (response.status == GoalStatus.STATUS_SUCCEEDED
-                and len(response.result.path.poses) > 0)
+            return True, 0
+        ok = (response.status == GoalStatus.STATUS_SUCCEEDED
+              and len(response.result.path.poses) > 0)
+        return ok, 0 if ok else int(response.result.error_code)
 
     def wait(self, future, timeout):
         deadline = time.monotonic() + timeout
@@ -849,7 +898,10 @@ class Mapper(Node):
         return future.result()
 
     def drive_to(self, goal, check_frontier=True):
-        """Nav2 to the goal; (ok, why). Raises StopExplore when someone else stopped it."""
+        """Nav2 to the goal; (ok, why, Nav2's error code or 0).
+
+        Raises StopExplore when someone else stopped it.
+        """
         msg = NavigateToPose.Goal()
         msg.pose.header.frame_id = self.map_frame
         msg.pose.header.stamp = self.get_clock().now().to_msg()
@@ -864,7 +916,7 @@ class Mapper(Node):
             raise StopExplore('Stopped: navigation is not running')
         res = self.wait(self.nav.send.call_async(request), 10.0)
         if res is None or not res.accepted:
-            return False, 'navigation refused the goal'
+            return False, 'navigation refused the goal', 0
         handle = GoalHandle(self.nav, request.goal_id, True)
         result = handle.get_result_async()
         started = last_check = best_at = time.monotonic()
@@ -903,18 +955,19 @@ class Mapper(Node):
         if ours == 'lifted':
             raise StopExplore('Stopped: I was picked up')
         if ours == 'mapped':
-            return True, 'mapped on the way'
+            return True, 'mapped on the way', 0
         if ours == 'timeout':
-            return False, f'not there after {self.goal_timeout:.0f} s'
+            return False, f'not there after {self.goal_timeout:.0f} s', 0
         if ours == 'stuck':
-            return False, f'no closer in {self.no_progress:.0f} s'
+            return False, f'no closer in {self.no_progress:.0f} s', 0
         if status == GoalStatus.STATUS_SUCCEEDED:
-            return True, 'reached'
+            return True, 'reached', 0
         if status == GoalStatus.STATUS_CANCELED:
             raise StopExplore('Stopped: the goal was cancelled (STOP)')
         r = response.result if response is not None else None
-        return False, (describe_nav2_error(r.error_code, r.error_msg) if r is not None
-                       else 'no answer from navigation')
+        if r is None:
+            return False, 'no answer from navigation', 0
+        return False, describe_nav2_error(r.error_code, r.error_msg), int(r.error_code)
 
 
 def main(args=None):
