@@ -664,16 +664,36 @@ class Mapper(Node):
                     avoid=reached_spots + failed + nopath, blocked=blocked,
                     avoid_edges=[(x, y) for x, y, n in edge_visits if n >= self.edge_tries])
                 # no path for Nav2 (the ToF's obstacles, a closed gap): skipped in seconds
-                planned, tries, boxed = [], goals[:self.plan_tries], 0
+                planned, tries, boxed, stuck_in = [], goals[:self.plan_tries], 0, False
                 for g in tries:
-                    ok, code = self.has_path(g)
-                    if ok:
+                    path, code, msg = self.plan_path(g)
+                    if path is not None:
                         planned = [g]
+                        break
+                    if self.start_blocked(code, msg):
+                        # the robot stands in an obstacle's padding (by a wall): no plan
+                        # to anywhere; the spot is fine (2026-12-19: the next spot in the
+                        # room was dropped so, and it left for the far side of the house)
+                        stuck_in = True
+                        tries = tries[:tries.index(g)]
                         break
                     nopath.append((g['x'], g['y']))
                     boxed += code == ComputePathToPose.Result.NO_VALID_PATH
                     self.get_logger().info(f'auto map: no path to x {g["x"]:.2f} y '
                                            f'{g["y"]:.2f}: skipped (code {code})')
+                if stuck_in and not planned:
+                    if escapes < self.max_escapes:
+                        escapes += 1
+                        self.set_explore('running', 'Too close to something: moving out',
+                                         goals=reached)
+                        ok, why = self.kick(grid, pose)
+                        self.get_logger().info(f'auto map: standing in an obstacle\'s padding:'
+                                               f' escape {escapes}: {why}')
+                        self.clear_costmap()
+                        self.fresh_map()
+                        continue
+                    stuck_in = False    # no escapes left: as before, the spots are skipped
+                    nopath.append((goals[len(tries)]['x'], goals[len(tries)]['y']))
                 if goals and not planned:
                     if len(tries) >= 2 and boxed == len(tries) and escapes < self.max_escapes:
                         # no way to any of them: the robot is boxed in on the costmap
@@ -746,6 +766,14 @@ class Mapper(Node):
                 self.set_explore('running', f'Driving to an unexplored edge {goal["distance"]:.1f}'
                                  f' m away ({len(goals)} to go)', goals=reached)
                 ok, why, code = self.drive_to(goal)
+                if not ok and code == 0 and why.startswith('no closer'):
+                    # Nav2's controller turns the short way only: with that side blocked
+                    # (a wall at the corner) it gave up (2026-12-19). Turn towards the path
+                    # ourselves, the other way round first, then try the goal once more
+                    turned, how = self.turn_toward(goal)
+                    self.get_logger().info(f'auto map: no progress: {how}')
+                    if turned:
+                        ok, why, code = self.drive_to(goal)
                 self.fresh_map()
                 if code != ComputePathToPose.Result.GOAL_OCCUPIED:
                     for v in edge_visits:
@@ -783,6 +811,33 @@ class Mapper(Node):
         self.set_explore(state, text, goals=reached)
         self.get_logger().info(f'auto map: {state}: {text}')
         self.tell(f'Auto map: {text}', bad=state == 'failed')
+
+    def turn_toward(self, goal):
+        """Turn in place to face the path to goal, the long way first; (turned, why)."""
+        pose = self.pose()
+        path, code, msg = self.plan_path(goal)
+        if pose is None or not path:
+            return False, f'no path to turn to (code {code})'
+        ahead = next((p.pose.position for p in path
+                      if math.hypot(p.pose.position.x - pose[0],
+                                    p.pose.position.y - pose[1]) >= 0.3),
+                     path[-1].pose.position)
+        want = math.atan2(ahead.y - pose[1], ahead.x - pose[0])
+        turn = math.atan2(math.sin(want - pose[2]), math.cos(want - pose[2]))
+        if abs(turn) < math.radians(25):
+            return False, f'facing the path already ({math.degrees(turn):+.0f} deg)'
+        tried = []
+        for long_way in (True, False):
+            yaw = turn - math.copysign(2.0 * math.pi, turn) if long_way else turn
+            goal_msg = Spin.Goal(target_yaw=float(yaw))
+            goal_msg.time_allowance.sec = int(abs(yaw) / 0.4) + 5
+            ok, why = self.behavior(self.spin, goal_msg, 'spin')
+            if ok:
+                return True, f'turned {math.degrees(yaw):+.0f} deg to the path'
+            tried.append(f'{math.degrees(yaw):+.0f} deg: {why}')
+            pose = self.pose() or pose      # after a partial turn: the short way from here
+            turn = math.atan2(math.sin(want - pose[2]), math.cos(want - pose[2]))
+        return False, 'could not turn: ' + '; '.join(tried)
 
     def fresh_map(self, timeout=4.0):
         """Wait for a /map drawn after now (SLAM redraws ~1 s, slower on a big map).
@@ -897,8 +952,22 @@ class Mapper(Node):
 
     def has_path(self, goal):
         """(found, error code): Nav2's planner finds a path (found when it cannot be asked)."""
+        path, code, _ = self.plan_path(goal)
+        return path is not None, code
+
+    @staticmethod
+    def start_blocked(code, msg):
+        """Whether a planner failure is the robot's spot (in an obstacle or its padding)."""
+        return (code == ComputePathToPose.Result.START_OCCUPIED
+                or 'start or goal pose are an obstacle' in msg)
+
+    def plan_path(self, goal):
+        """(path poses or None, error code, error message) from Nav2's planner.
+
+        [] (found, no poses known) when the planner cannot be asked.
+        """
         if not self.planner.server_is_ready():
-            return True, 0
+            return [], 0, ''
         msg = ComputePathToPose.Goal(use_start=False)
         msg.goal.header.frame_id = self.map_frame
         msg.goal.header.stamp = self.get_clock().now().to_msg()
@@ -910,15 +979,16 @@ class Mapper(Node):
         request.goal = msg
         res = self.wait(self.planner.send.call_async(request), 5.0)
         if res is None or not res.accepted:
-            return True, 0              # no answer: let Nav2 itself try
+            return [], 0, ''            # no answer: let Nav2 itself try
         handle = GoalHandle(self.planner, request.goal_id, True)
         response = self.wait(handle.get_result_async(), 10.0)
         if response is None:
             handle.cancel_goal_async()
-            return True, 0
-        ok = (response.status == GoalStatus.STATUS_SUCCEEDED
-              and len(response.result.path.poses) > 0)
-        return ok, 0 if ok else int(response.result.error_code)
+            return [], 0, ''
+        r = response.result
+        if response.status == GoalStatus.STATUS_SUCCEEDED and len(r.path.poses) > 0:
+            return list(r.path.poses), 0, ''
+        return None, int(r.error_code), r.error_msg
 
     def wait(self, future, timeout):
         deadline = time.monotonic() + timeout
