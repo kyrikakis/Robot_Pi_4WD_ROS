@@ -871,14 +871,15 @@ when new work comes up, add it here.
   node with its own executor thread (as the brain's `brain_inputs`), and fewer updates
   to the page while asleep (nothing moves). Measure first (py-spy is not in the image).
 - The robot's own Wi-Fi (2026-12-19): `pi-files/rainbow-hotspot.sh` (host service) opens the
-  NetworkManager profile `rainbow-hotspot` (10.42.0.1) when no saved network is in range and
-  goes back when one is (looks every 5 min, only with nobody on it); the System tab's Wi-Fi
-  (`rainbow_web/wifi.py`, the host's nmcli through `nsenter -t 1`) scans, joins with a
-  password, forgets. Parser unit tests only. Still to do on the Pi: make the profile (the
-  owner picks name and password, README), install the service and the updated
-  `rainbow-mdns.sh`, then see: the fallback at boot away from home, a phone on it, joining
-  from the page (right and wrong password), the way back home, `iw ... scan ap-force` on the
-  Pi's brcmfmac (else the page lists the last scan the fallback saved).
+  NetworkManager profile `rainbow-hotspot` (SSID "Rainbow", 10.42.0.1) 60 s after boot with no
+  network, or 4 min after losing the one it was on (forgetting it from the page: at once); every
+  5 min, only with nobody on it, it drops the hotspot ~10 s to look for a saved network (a phone
+  can miss it then). The System tab's Wi-Fi (`rainbow_web/wifi.py`, the host's nmcli through
+  `nsenter -t 1`) scans, joins with a password, forgets. Installed on the Pi; seen 2026-12-21:
+  the fallback after forgetting home, a phone on Rainbow, joining home from the page, back on
+  192.168.1.172. Still to see: a wrong password (back on Rainbow), boot away from home, and
+  `iw ... scan ap-force` on the Pi's brcmfmac (else the page lists the last scan the fallback
+  saved). The Pi's clock is wrong until it reaches the internet (journal times off).
 - Calibrate the Camera Module 3 (the files in `calibration/` are for the IMX296).
 - Whisper on the Hailo (speech to text without the Mac): later, after the brain.
 - Hailo container (2026-12-11, Trixie): image `hailo_tappas_ros2:trixie-dev`, built on
