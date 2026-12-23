@@ -1044,7 +1044,7 @@ class BrainNode(Node):
     # Low battery
 
     def enter_low_battery(self):
-        self.get_logger().warn(f'battery low ({self.battery:.1f} V): pausing everything')
+        self.get_logger().warning(f'battery low ({self.battery:.1f} V): pausing everything')
         self.low_battery = True
         self.stop()
         if self.center_client.service_is_ready():

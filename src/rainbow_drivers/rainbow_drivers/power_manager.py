@@ -212,7 +212,7 @@ class PowerManager(Node):
             self.marker.parent.mkdir(parents=True, exist_ok=True)
             self.marker.write_text(' '.join(sorted(self.turned_off)) + '\n')
         except OSError as e:
-            self.get_logger().warn(f'cannot write {self.marker}: {e}')
+            self.get_logger().warning(f'cannot write {self.marker}: {e}')
         if 'nav2' in self.turned_off:
             self.program(self.nav2_program, 'stop')
         if 'hailo' in self.turned_off:
@@ -282,7 +282,7 @@ class PowerManager(Node):
                 self.get_logger().info(f'Nav2 active in {time.monotonic() - started:.1f} s')
                 return True
             time.sleep(1.0)
-        self.get_logger().warn(f'Nav2 not active after {self.nav2_start_timeout:.0f} s')
+        self.get_logger().warning(f'Nav2 not active after {self.nav2_start_timeout:.0f} s')
         return False
 
     def program(self, name, what):
@@ -294,7 +294,7 @@ class PowerManager(Node):
             out = subprocess.run(['supervisorctl', what, name], capture_output=True,
                                  text=True, timeout=60).stdout.strip()
         except (OSError, subprocess.SubprocessError) as e:
-            self.get_logger().warn(f'{name} {what}: {e}')
+            self.get_logger().warning(f'{name} {what}: {e}')
             return None
         if what == 'status':
             parts = out.split()
@@ -308,15 +308,15 @@ class PowerManager(Node):
         """Run supervisorctl start/stop/status on the Hailo program; status returns its state."""
         sock = hailo_supervisor_socket()
         if sock is None:
-            self.get_logger().warn(f'Hailo {what}: its supervisor is not running',
-                                   throttle_duration_sec=300.0)
+            self.get_logger().warning(f'Hailo {what}: its supervisor is not running',
+                                      throttle_duration_sec=300.0)
             return None
         try:
             out = subprocess.run(['supervisorctl', '-s', f'unix://{sock}', what,
                                   self.hailo_program],
                                  capture_output=True, text=True, timeout=30).stdout.strip()
         except (OSError, subprocess.SubprocessError) as e:
-            self.get_logger().warn(f'Hailo {what}: {e}')
+            self.get_logger().warning(f'Hailo {what}: {e}')
             return None
         if what == 'status':
             parts = out.split()

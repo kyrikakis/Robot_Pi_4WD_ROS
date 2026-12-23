@@ -83,8 +83,8 @@ class LeanReader:
         except BusOverRunException:
             return          # data not ready yet: next cycle (as the stock node)
         except Exception as e:  # noqa: B902
-            self.node.get_logger().warn(f'Receiving sensor data failed with {type(e).__name__}: '
-                                        f'"{e}"', throttle_duration_sec=5.0)
+            self.node.get_logger().warning(f'Receiving sensor data failed with {type(e).__name__}: '
+                                           f'"{e}"', throttle_duration_sec=5.0)
             return
         values = decode(buf, self.acc_factor, self.gyr_factor)
         if values is None:
@@ -116,8 +116,8 @@ class LeanReader:
         try:
             self.sensor.get_calib_status()
         except Exception as e:  # noqa: B902
-            self.node.get_logger().warn(f'Receiving calibration status failed with '
-                                        f'{type(e).__name__}: "{e}"')
+            self.node.get_logger().warning(f'Receiving calibration status failed with '
+                                           f'{type(e).__name__}: "{e}"')
 
 
 def main():

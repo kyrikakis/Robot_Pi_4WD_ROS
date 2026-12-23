@@ -226,8 +226,8 @@ class TrackerNode(Node):
         stamp -= int(self.frame_latency * 1e9)
         head = self.head_at(stamp)
         if head is None:
-            self.get_logger().warn('target seen, but no /joint_states from the head: '
-                                   'not aiming', throttle_duration_sec=10.0)
+            self.get_logger().warning('target seen, but no /joint_states from the head: '
+                                      'not aiming', throttle_duration_sec=10.0)
             return
         off = pixel_to_angles(chosen[0], chosen[1], self.width, self.height,
                               self.hfov, self.vfov)

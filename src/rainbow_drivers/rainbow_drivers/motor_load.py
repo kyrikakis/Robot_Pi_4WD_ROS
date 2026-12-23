@@ -148,7 +148,7 @@ class MotorLoad(Node):
             save_state(self.path, self.totals, self.since, self.last)
             self.dirty = False
         except OSError as e:
-            self.get_logger().warn(f'cannot save {self.path}: {e}')
+            self.get_logger().warning(f'cannot save {self.path}: {e}')
 
 
 def main():

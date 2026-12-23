@@ -506,7 +506,7 @@ class WebNode(Node):
                 try:
                     msg = self.sampler.sample(time.monotonic())
                 except Exception as e:  # noqa: B902 - a bad read must not end the loop
-                    self.get_logger().warn(f'system sample failed: {e}')
+                    self.get_logger().warning(f'system sample failed: {e}')
                 else:
                     now = time.monotonic()
                     msg['bno055'] = dict(self.bno)
@@ -1238,7 +1238,7 @@ class Server:
                 units, buf = grids.split_access_units(buf + data)
                 for unit in units:
                     self.on_unit(quality, unit)
-            log.warn(f'ffmpeg ({quality} camera) ended, code {await proc.wait()}')
+            log.warning(f'ffmpeg ({quality} camera) ended, code {await proc.wait()}')
             self.encoders.pop(quality, None)
             self.encoder_retry[quality] = time.monotonic() + 5.0
         finally:
@@ -1316,11 +1316,11 @@ class Server:
                     for page in list(self.pages):
                         if page.want['audio'] and not page.audio_busy:
                             self.send_audio(page, frame)
-                log.warn('microphone: the voice node closed its audio tap')
+                log.warning('microphone: the voice node closed its audio tap')
             except OSError as e:
                 if ok is not False:
-                    log.warn(f'microphone: no audio tap at {self.node.audio_tap} ({e}); '
-                             'is rainbow_voice running?')
+                    log.warning(f'microphone: no audio tap at {self.node.audio_tap} ({e}); '
+                                'is rainbow_voice running?')
             finally:
                 sock.close()
                 if ok is True:

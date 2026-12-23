@@ -191,7 +191,7 @@ class LidarPower(Node):
             out = subprocess.run(['supervisorctl', 'status', self.mapping_program],
                                  capture_output=True, text=True, timeout=10).stdout
         except (OSError, subprocess.SubprocessError) as e:
-            self.get_logger().warn(f'supervisorctl status: {e}', throttle_duration_sec=60.0)
+            self.get_logger().warning(f'supervisorctl status: {e}', throttle_duration_sec=60.0)
             out = ''
         self.mapping = self.mapping_program in running_programs(out)
 
@@ -220,7 +220,7 @@ class LidarPower(Node):
         state, future, started = self.in_flight
         if not future.done():
             if now - started > CALL_TIMEOUT_S:
-                self.get_logger().warn('lidar/enable: no answer; retrying later')
+                self.get_logger().warning('lidar/enable: no answer; retrying later')
                 future.cancel()
                 self.in_flight = None
                 self.retry_at = now + self.retry
@@ -232,8 +232,8 @@ class LidarPower(Node):
             self.get_logger().info(f'lidar {"on" if state else "standby"}: {result.message}')
         else:
             why = result.message if result is not None else 'call failed'
-            self.get_logger().warn(f'lidar {"on" if state else "standby"} failed: {why}; '
-                                   f'retrying in {self.retry:.0f} s')
+            self.get_logger().warning(f'lidar {"on" if state else "standby"} failed: {why}; '
+                                      f'retrying in {self.retry:.0f} s')
             self.retry_at = now + self.retry
 
 

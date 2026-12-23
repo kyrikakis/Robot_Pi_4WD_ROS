@@ -116,7 +116,7 @@ class EspConfig(Node):
                 return
             if not self.queue:
                 if self.failed:
-                    self.get_logger().warn(f'ESP refused: {", ".join(self.failed)}')
+                    self.get_logger().warning(f'ESP refused: {", ".join(self.failed)}')
                 else:
                     self.get_logger().info('ESP settings sent')
             return
