@@ -677,7 +677,8 @@ when new work comes up, add it here.
   are gone since 2026-11-29 (stop/start instead).
 - Phone remote (`rainbow_web`, branch `mobile-web`, built 2026-11-28): a web page
   on port 80, `http://rainbow.local/` (mDNS alias from `pi-files/rainbow-mdns.service`
-  on the host). Camera (the Hailo's `image_bbx`, 15 fps, subscribed reliable: best
+  on the host). Camera (since 2026-12-23 the Hailo's own H.264, forwarded as it is: see
+  "Phase H" below; what follows is the ffmpeg fallback) (the Hailo's `image_bbx`, 15 fps, subscribed reliable: best
   effort lost ~8% of its 225 KB frames, with gaps up to 0.46 s): "Fast" is H.264 at
   640 px (crf 23, ~1.6 Mbit/s, ~21% of a core), "Sharp" H.264 at 1280x720 (~4 Mbit/s,
   ~29%; was the raw JPEG, ~23 Mbit/s, until 2026-12-06), each from an ffmpeg that
@@ -770,12 +771,40 @@ when new work comes up, add it here.
   `~/.rainbow-agent/data/brave_key` and a real search returned results. Still to see on
   the robot: a spoken search answered, music pausing for speech and resuming, and
   whether the music sets off the wake word.
-- Camera encoding in the Hailo container (later, the owner's call 2026-12-06):
-  rainbow_web's ffmpegs cost ~19% of a core on "Fast" and ~28% on "Sharp"; ~12% of
-  each is decoding the Hailo's 720p JPEG. Encoding H.264 from the raw frames in the
-  Hailo's GStreamer pipeline (a leaky branch after the box overlay, on only while a
-  page watches, per quality) would cost ~8-9% / ~15-16% there and spare rainbow_web
-  the 225 KB frames. Needs a change in `hailo_tappas_ros2` and its image rebuilt.
+- Base and personas (the owner, 2026-12-23; plan and phases in `docs/personas.md`): one
+  base (safety, navigation, power, privacy, identity, an event/action contract) and
+  personas on it: the Assistant (today's robot with the Mac agent) and the Creature (no
+  agent, chirps, eyes, head moves, owner-only commands). The state before is tagged
+  `agent-archive` (local only until the owner validates; then pushed). Phase H done
+  (below); next: phase 0 (the persona switch, the base without the agent), then 1
+  (privacy). Stop after each phase for the owner to try it.
+- Phase H, the Hailo's camera outputs (2026-12-23, hailo_tappas_ros2 branch
+  `camera-outputs`, image `hailo_tappas_ros2:trixie-dev`, the one before kept as
+  `:trixie-prev`: `docker tag hailo_tappas_ros2:trixie-prev hailo_tappas_ros2:trixie-dev
+  && docker compose up -d` in `~/hailo_tappas_ros2` goes back; rainbow_web then falls back
+  to its ffmpeg by itself, but the brain's photos need `photo_topic` set back to
+  `image_bbx/compressed`). After face recognition the Hailo pipeline pixelates every face
+  its gallery does not recognise (`cpp/privacy_blur.cpp` in `hailofilter`; on:
+  `blur_unknown_faces`), then GStreamer elements make each output only while it has a
+  subscriber (valves): `video_640` / `video_1280` (x264enc H.264, CompressedImage format
+  "h264", boxes drawn in while the live `video_boxes` is on: the page's Boxes switch),
+  `still/compressed` (JPEG, no boxes, 2 a second: the brain's photos and keyframes, the
+  tracker) and `image_bbx/compressed` (as before; the page's JPEG fallback). No frame
+  passes through Python; a frame's pictures carry its detections' stamp (as before, the
+  time the pipeline was done with it). CPU (2026-12-23, awake, sensors idle, a page on the
+  map and Fast with boxes): the Hailo process 42 % of a core with Fast (before: ~45 % for
+  its JPEG alone, plus ~19-21 % for rainbow_web's ffmpeg), 68 % with Sharp too (its 720p
+  conversion and encode, +26 %); rainbow_web 27 %, 32 % forwarding Sharp too. rainbow_web forwards the H.264 as it is (its ffmpeg
+  only while the Hailo publishes no video). Seen on the robot: both qualities at 15 fps,
+  keyframes every second, constrained baseline; the blur and live boxes on the Hailo's
+  test video (domain 77). Pitfalls found: `videorate max-rate` let 4-5 stills a second
+  through in this pipeline (the valve now opens for one frame at a time); boxes switched on
+  before the video's first subscriber did not show (the selector is now checked every
+  0.5 s); test nodes rename themselves "Hailo Detection App" (stop them by PID). Still to
+  see with the owner: the page on the phone (Fast, Sharp, Boxes), a real face blurred and
+  the owner's not (needs the owner enrolled; the gallery is Phase 1), keyframes still
+  being taken. hailo_tappas_ros2's `test_add_item_to_existing_gallery` is flaky (random
+  embeddings sometimes "similar"): it failed one image build; rebuild.
 - Mapping on demand (the owner, 2026-12-10): the phone page's Map tab replaces the
   Places tab (places at its bottom; the Status tab stays, the owner's wish): New map /
   Continue, Auto map, Save (name; the continued map's name updates it), Discard, the
@@ -910,7 +939,8 @@ when new work comes up, add it here.
   model; else learn them again) and the camera not mirrored (`hflip` in
   `hailo_params.yaml`). `~/hailo_tappas_ros2/docker-compose.yaml.bookworm` has the old
   image's compose file. Its boxes
-  are normalized (0-1) and stamped on publishing.
+  are normalized (0-1) and stamped on publishing. Its camera outputs since 2026-12-23
+  (H.264, stills, the privacy blur): see "Phase H" in the open work.
 - Host runs hot: ~75 C with the Pi only ~16% busy (2026-11-26, robot
   stripped), and it has hit the soft temperature limit, capped clocks and
   under-voltage since boot (`vcgencmd get_throttled` 0xf0000). The 3 GHz
