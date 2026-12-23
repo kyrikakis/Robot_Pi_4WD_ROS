@@ -319,15 +319,14 @@ class WebNode(Node):
         """Topic groups for the pages' wishes: video:<quality> becomes the Hailo's
         H.264 (hailo:<quality>) while it publishes one, else its JPEG (camera) for
         ffmpeg here."""
-        groups, served = set(), set()
+        # Known before a page asks: else its first moment went to ffmpeg here
+        served = {q for q, topic in self.video_topics.items()
+                  if self.count_publishers(topic) > 0}
+        groups = set()
         for group in wanted:
             if group.startswith('video:'):
                 quality = group[len('video:'):]
-                if self.count_publishers(self.video_topics[quality]) > 0:
-                    groups.add('hailo:' + quality)
-                    served.add(quality)
-                else:
-                    groups.add('camera')
+                groups.add('hailo:' + quality if quality in served else 'camera')
             else:
                 groups.add(group)
         if served != self.hailo_served:
@@ -980,7 +979,7 @@ class Server:
         """Keep the Hailo's video_boxes as the pages want: a restarted Hailo starts off."""
         while True:
             await asyncio.sleep(10.0)
-            if self.node.hailo_served:
+            if self.node.hailo_served and self.pages:
                 await self.apply_video_boxes()
 
     async def apply_video_boxes(self):
