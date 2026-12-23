@@ -783,7 +783,7 @@ when new work comes up, add it here.
   base (safety, navigation, power, privacy, identity, an event/action contract) and
   personas on it: the Assistant (today's robot with the Mac agent) and the Creature (no
   agent, chirps, eyes, head moves, owner-only commands). The state before is tagged
-  `agent-archive` (local only until the owner validates; then pushed). Phase H done
+  `agent-archive` (pushed 2026-12-23). Phase H done
   (below); phase 0's persona switch done 2026-12-23 (`/brain/set_persona`, the page's
   Robot tab, "creature mode" / "assistant mode"; the creature refuses the agent's link;
   what works without the agent: docs/personas.md); phase 1 (privacy) done the same day:
@@ -794,7 +794,7 @@ when new work comes up, add it here.
   the event table in docs/personas.md waits for the owner's approval before wiring. The owner tests the phases later
   (2026-12-23: "move forward, we will test later").
 - Phase H, the Hailo's camera outputs (2026-12-23, hailo_tappas_ros2 branch
-  `camera-outputs`, image `hailo_tappas_ros2:trixie-dev`, the one before kept as
+  `camera-outputs`, pushed, not merged; image `hailo_tappas_ros2:trixie-dev`, the one before kept as
   `:trixie-prev`: `docker tag hailo_tappas_ros2:trixie-prev hailo_tappas_ros2:trixie-dev
   && docker compose up -d` in `~/hailo_tappas_ros2` goes back; rainbow_web then falls back
   to its ffmpeg by itself, but the brain's photos need `photo_topic` set back to
