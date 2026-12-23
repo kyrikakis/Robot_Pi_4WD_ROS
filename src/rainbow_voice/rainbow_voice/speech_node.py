@@ -15,6 +15,10 @@ Interfaces:
                                                   (an audio stream; ffmpeg plays it on the
                                                   same speaker, at music_volume)
   /speech/music      std_msgs/String (latched)    the song playing, '' when none
+  /speech/chirp      std_msgs/String              play a chirp by name (rainbow_voice.chirps:
+                                                  made here, no recorded sounds) at
+                                                  chirp_volume; after any speech, and
+                                                  /speech/speaking true meanwhile
 
 Greek text (mostly Greek letters: the agent's replies to Greek, the phone's talk in
 Greek) is spoken with voice_el (mbrola-gr2), the rest with voice.
@@ -30,6 +34,7 @@ import threading
 import time
 
 from rainbow_interfaces.srv import Say
+from rainbow_voice import chirps
 import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
@@ -59,6 +64,7 @@ class SpeechNode(Node):
         self.device = self.declare_parameter('audio_device', 'plughw:CARD=Lite,DEV=0').value
         self.amplitude = self.declare_parameter('amplitude', 40).value
         self.music_volume = self.declare_parameter('music_volume', 0.3).value
+        self.chirp_volume = self.declare_parameter('chirp_volume', 0.5).value
 
         self.lock = threading.Lock()
         self.process = None         # the espeak-ng speaking now
@@ -75,6 +81,7 @@ class SpeechNode(Node):
                                  lambda _m: self.stop_music('wake word'), 10,
                                  callback_group=side)
         self.create_subscription(String, '/speech/speak', lambda m: self.speak(m.data), 10)
+        self.create_subscription(String, '/speech/chirp', lambda m: self.chirp(m.data), 10)
         self.create_subscription(UInt16, '/speech/amplitude', self.on_amplitude, 10)
         self.create_service(Say, '~/say', self.on_say)
         self.speaking_pub = self.create_publisher(
@@ -126,6 +133,42 @@ class SpeechNode(Node):
             self.speaking_pub.publish(Bool(data=False))
             if text.rstrip().endswith('?') and not stopped:
                 self.question_pub.publish(Empty())
+
+    def chirp(self, name):
+        """Play a chirp (on the speech thread: never over speech); '' or an error."""
+        try:
+            data = chirps.wav(name, self.chirp_volume)
+        except KeyError:
+            self.get_logger().warning(f'no chirp called {name!r}: {sorted(chirps.CHIRPS)}')
+            return 'unknown chirp'
+        if time.monotonic() - self.stopped_at < 0.5:
+            return 'stopped'
+        self.speaking_pub.publish(Bool(data=True))
+        with self.lock:
+            self.speaking = True
+        self.pause_music()
+        try:
+            with self.lock:
+                self.process = subprocess.Popen(
+                    ['aplay', '-q', '-D', self.device, '-'], stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            _, stderr = self.process.communicate(data, timeout=10)
+            if self.process.returncode > 0:
+                error = stderr.decode(errors='replace').strip()
+                self.get_logger().error(f'chirp {name}: aplay failed: {error}')
+                return error
+            return ''
+        except (subprocess.TimeoutExpired, OSError) as e:
+            self.get_logger().error(f'chirp {name}: {e}')
+            if self.process is not None:
+                self.process.kill()
+            return str(e)
+        finally:
+            with self.lock:
+                self.process = None
+                self.speaking = False
+            self.resume_music()
+            self.speaking_pub.publish(Bool(data=False))
 
     def on_stop(self, _msg):
         self.stopped_at = time.monotonic()

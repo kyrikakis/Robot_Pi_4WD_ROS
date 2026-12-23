@@ -5,7 +5,10 @@ Interfaces:
   /eyes             std_msgs/String   expression name (kept from the old node)
 
 Expressions: happy (smile with a blink), sad (frown with a blink; low battery), open,
-closed, off. At rest happy; the voice node shows open while it listens.
+closed, off. At rest happy; the voice node shows open while it listens. For the
+creature (docs/personas.md, phase 2): excited (wide eyes and smiles, quick), curious
+(looks left and right), surprised (wide), sleepy (half shut, slow blinks), lost (looks
+around).
 
 The HT16K33 can stop answering on I2C (2026-11-25: Remote I/O errors, then the chip
 back with its display off and the eyes dark until a reboot; cause unknown).
@@ -64,6 +67,40 @@ OPEN = [
 ]
 BLANK = [[_] * 8 for _row in range(8)]
 
+
+def frame(*rows):
+    """A frame from 8 strings of 8 characters: X lit, anything else dark."""
+    assert len(rows) == 8 and all(len(r) == 8 for r in rows)
+    return [[c == 'X' for c in r] for r in rows]
+
+
+def shifted(f, dx=0, dy=0):
+    """A frame moved by dx columns (right) and dy rows (down); what leaves is lost."""
+    out = [[_] * 8 for _row in range(8)]
+    for r in range(8):
+        for c in range(8):
+            if 0 <= r - dy < 8 and 0 <= c - dx < 8:
+                out[r][c] = f[r - dy][c - dx]
+    return out
+
+
+WIDE = frame('........',
+             '..XXXX..',
+             '.X....X.',
+             '.X.XX.X.',
+             '.X.XX.X.',
+             '.X....X.',
+             '..XXXX..',
+             '........')
+HALF = frame('........',
+             '........',
+             '........',
+             '..XXXX..',
+             '...XX...',
+             '........',
+             '........',
+             '........')
+
 # Each expression is a list of (frame, seconds) shown in a loop.
 EXPRESSIONS = {
     'happy': [(SMILE, 3.0), (SHUT, 1.0)],
@@ -71,6 +108,13 @@ EXPRESSIONS = {
     'open': [(OPEN, None)],
     'closed': [(SHUT, None)],
     'off': [(BLANK, None)],
+    'excited': [(WIDE, 0.3), (SMILE, 0.3)],
+    'curious': [(shifted(OPEN, -2), 0.7), (OPEN, 0.3), (shifted(OPEN, 2), 0.7),
+                (OPEN, 0.3)],
+    'surprised': [(WIDE, None)],
+    'sleepy': [(HALF, 2.0), (SHUT, 1.2)],
+    'lost': [(shifted(OPEN, -2), 0.5), (shifted(OPEN, 0, -1), 0.5),
+             (shifted(OPEN, 2), 0.5), (OPEN, 0.5)],
 }
 
 

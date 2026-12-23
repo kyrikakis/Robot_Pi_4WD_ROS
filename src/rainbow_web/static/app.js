@@ -2469,6 +2469,10 @@ function setup() {
     const res = await call('place_save', { name });
     if (res.ok) $('#save-name').value = '';
   });
+  for (const name of ['happy', 'owner', 'curious', 'yes', 'no', 'sad', 'lost', 'found',
+    'arrived', 'blocked', 'lifted', 'put_down', 'sleep', 'wake', 'battery_low', 'alert']) {
+    $('#chirps').append(button(name.replace('_', ' '), () => call('chirp', { name }, true)));
+  }
   $('#remember-me').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('#remember-name').value.trim();

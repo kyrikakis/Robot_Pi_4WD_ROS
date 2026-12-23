@@ -257,6 +257,8 @@ class WebNode(Node):
         self.interaction_pub = self.create_publisher(String, '/power/interaction', 10)
         # "Talk through the robot": the phone's recording to the brain (agent's Whisper)
         self.talk_pub = self.create_publisher(Utterance, '/web/talk', 10)
+        # The creature's chirps (the speech node plays them; the page's Sounds buttons)
+        self.chirp_pub = self.create_publisher(String, '/speech/chirp', 10)
         self.interaction_sent = {}
 
         self.srv = {
@@ -1426,6 +1428,9 @@ class Server:
             res = await self.ros_call('eyes', SetExpression.Request(
                 expression=str(args.get('expression', 'happy'))))
             return res.success, res.message
+        if op == 'chirp':
+            self.node.chirp_pub.publish(String(data=str(args.get('name', ''))[:40]))
+            return True, ''
         if op == 'say':
             res = await self.ros_call('say', Say.Request(text=str(args.get('text', ''))[:300]),
                                       60.0)

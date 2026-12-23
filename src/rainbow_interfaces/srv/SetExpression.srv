@@ -1,5 +1,5 @@
 # Show an expression on the eyes LED matrix.
-# One of: happy, sad, open, closed, off
+# One of: happy, sad, open, closed, off; excited, curious, surprised, sleepy, lost
 string expression
 ---
 bool success

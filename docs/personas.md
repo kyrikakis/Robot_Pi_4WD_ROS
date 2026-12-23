@@ -120,6 +120,36 @@ from `image_bbx`).
 
 ### Phase 2: the Creature's body language
 
+Groundwork done (2026-12-23), nothing wired to events yet: the chirps
+(`rainbow_voice/chirps.py`, sine glides with vibrato made in code; `/speech/chirp` plays
+one by name; the page's Robot tab has a button for each), and five more eye expressions
+(excited, curious, surprised, sleepy, lost; the page's Eyes buttons).
+
+**Proposed table, for the owner to approve or change** (the creature only; the assistant
+keeps its speech). Head moves are small (a few degrees), never while driving, and only
+when the head is free (not tracking something asked for):
+
+| Event | Chirp | Eyes | Head |
+|---|---|---|---|
+| Saw a person (a visitor) | curious | curious, then happy | one look (the greeting's), then centre |
+| Saw the owner | owner (happy + trill) | excited 2 s, then happy | a small wiggle: pan +-6 deg twice |
+| Lost them (left the view) | none | happy | centre |
+| Following a face | none | open, pupils following the face left/right | the tracker, as now |
+| Goal reached | arrived | happy | a nod: tilt down 5 deg and back |
+| Blocked (Nav2 gave up, recovery) | blocked | surprised 2 s | none (driving) |
+| Picked up | lifted | surprised | none |
+| Put down | put_down | curious 2 s, then happy | none |
+| Lost (relocalizing) | lost | lost, until sure | the look-around turn, as now |
+| Found where it is | found | happy | none |
+| Going to sleep | sleep | sleepy, then off | centre, then tilt down 10 deg |
+| Waking | wake | open, then happy | tilt back to level |
+| Command understood | yes | happy blink | a nod |
+| Command refused (not the owner, phase 3) | no | sad 1 s | a shake: pan +-8 deg twice |
+| Low battery | battery_low (once, then every 10 min) | sad | none |
+| Wake word heard | none (the voice node's open eyes, as now) | open | turns to the caller (once local: phase 0's note) |
+
+Speech stays available (`say`), off by default in the creature.
+
 - A table first, for the owner to approve: event -> chirp + eyes + head move, for at least the
   events listed under the base's contract. The owner: a happy chirp, excited eyes, a small
   wiggle; anyone else: a polite curious look. Following a face shows in the eyes.
