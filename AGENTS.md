@@ -242,6 +242,14 @@ The code you edit is the code the robot runs. Lessons learned:
   Nav2's actions are called over their services only (`goal_client.py`):
   an rclpy ActionClient decodes every feedback message of every goal, and
   bt_navigator sends navigate_to_pose feedback each BT tick (10 ms, 100 Hz).
+- The first `colcon build --symlink-install` of a package in a container (one the image
+  built as a plain install) changes how Python finds it: the new environment adds
+  `build/<package>` to PYTHONPATH, which launches started before do not have. A node of
+  that package respawned inside such a launch then dies at start ("No package metadata
+  was found for rainbow-drivers": the eyes, 2026-12-23). Restart the programs that run
+  the package's nodes (a fresh launch is fine). rainbow_drivers got it on 2026-12-23:
+  base and localization were restarted then; head, microros, tof and navigation still run
+  from before (fine until one of their nodes dies; navigation restarts at every wake).
 - `supervisorctl tail` can fail on non-UTF-8 log output; read
   `/var/log/supervisor/<program>-stdout*.log` directly.
 - **ROS params files** (`config/*.yaml`) must only have node names at the top
@@ -781,8 +789,9 @@ when new work comes up, add it here.
   what works without the agent: docs/personas.md); phase 1 (privacy) done the same day:
   no names asked, faces saved only from the page's People section (max 3), "forget me" by
   voice, no keyframes with people (61 of the 452 saved photos have people: list and the
-  owner's decision pending, docs/personas.md). Next: phase 2 (the creature's body
-  language: the event table first, for the owner). The owner tests the phases later
+  owner's decision pending, docs/personas.md). Phase 2 groundwork done (chirps made in
+  code on `/speech/chirp`, five more eye expressions, both on the page's Robot tab to try);
+  the event table in docs/personas.md waits for the owner's approval before wiring. The owner tests the phases later
   (2026-12-23: "move forward, we will test later").
 - Phase H, the Hailo's camera outputs (2026-12-23, hailo_tappas_ros2 branch
   `camera-outputs`, image `hailo_tappas_ros2:trixie-dev`, the one before kept as
