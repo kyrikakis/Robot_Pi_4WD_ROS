@@ -35,3 +35,9 @@ def test_quiet():
     assert parse('be quiet', PLACES) == {'action': 'quiet'}
     assert parse('You can talk again', PLACES) == {'action': 'talk'}
     assert 'be quiet' in phrases(PLACES) and 'you can talk' in phrases(PLACES)
+
+
+def test_persona():
+    assert parse('creature mode', PLACES) == {'action': 'persona', 'persona': 'creature'}
+    assert parse('Be an assistant', PLACES) == {'action': 'persona', 'persona': 'assistant'}
+    assert 'creature mode' in phrases(PLACES) and 'assistant mode' in phrases(PLACES)

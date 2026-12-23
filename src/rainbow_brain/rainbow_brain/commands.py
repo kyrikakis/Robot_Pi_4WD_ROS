@@ -17,12 +17,16 @@ SLEEP = ('go to sleep', 'good night')
 # Quiet mode: speak only to answer
 QUIET = ('be quiet', 'quiet mode', 'be silent')
 TALK = ('you can talk', 'you can talk again', 'talk again')
+# The persona (docs/personas.md)
+CREATURE = ('creature mode', 'be a creature')
+ASSISTANT = ('assistant mode', 'be an assistant')
 
 
 def phrases(place_names):
     """Return the command phrases for these places."""
     out = (list(STOP) + list(HOME) + list(LOCALIZE) + list(STOP_WATCHING) + list(GREET_ON)
-           + list(WATCH_ME) + list(SLEEP) + list(QUIET) + list(TALK))
+           + list(WATCH_ME) + list(SLEEP) + list(QUIET) + list(TALK) + list(CREATURE)
+           + list(ASSISTANT))
     for name in place_names:
         out += [f'go to the {name}', f'go to {name}']
     return out
@@ -34,8 +38,8 @@ def parse(text, place_names):
     {'action': 'stop'}, {'action': 'localize'}, {'action': 'go_to', 'place':
     name} (going home goes to the place named home), {'action': 'stop_watching'}
     (ends any head tracking and switches greeting people off), {'action':
-    'greet_on'}, {'action': 'watch_me'}, {'action': 'sleep'}, {'action': 'quiet'} or
-    {'action': 'talk'}.
+    'greet_on'}, {'action': 'watch_me'}, {'action': 'sleep'}, {'action': 'quiet'},
+    {'action': 'talk'} or {'action': 'persona', 'persona': 'creature' | 'assistant'}.
     """
     text = ' '.join(text.lower().split())
     if text in STOP:
@@ -52,6 +56,10 @@ def parse(text, place_names):
         return {'action': 'quiet'}
     if text in TALK:
         return {'action': 'talk'}
+    if text in CREATURE:
+        return {'action': 'persona', 'persona': 'creature'}
+    if text in ASSISTANT:
+        return {'action': 'persona', 'persona': 'assistant'}
     if text in LOCALIZE:
         return {'action': 'localize'}
     if text in HOME:

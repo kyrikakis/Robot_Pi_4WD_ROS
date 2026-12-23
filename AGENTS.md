@@ -776,8 +776,10 @@ when new work comes up, add it here.
   personas on it: the Assistant (today's robot with the Mac agent) and the Creature (no
   agent, chirps, eyes, head moves, owner-only commands). The state before is tagged
   `agent-archive` (local only until the owner validates; then pushed). Phase H done
-  (below); next: phase 0 (the persona switch, the base without the agent), then 1
-  (privacy). Stop after each phase for the owner to try it.
+  (below); phase 0's persona switch done 2026-12-23 (`/brain/set_persona`, the page's
+  Robot tab, "creature mode" / "assistant mode"; the creature refuses the agent's link;
+  what works without the agent: docs/personas.md); next: phase 1 (privacy). The owner
+  tests the phases later (2026-12-23: "move forward, we will test later").
 - Phase H, the Hailo's camera outputs (2026-12-23, hailo_tappas_ros2 branch
   `camera-outputs`, image `hailo_tappas_ros2:trixie-dev`, the one before kept as
   `:trixie-prev`: `docker tag hailo_tappas_ros2:trixie-prev hailo_tappas_ros2:trixie-dev

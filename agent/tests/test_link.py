@@ -159,6 +159,30 @@ def test_bad_token_is_refused(server):
     assert any('refused' in m for m in logs)
 
 
+def test_switched_off_refuses_drops_and_keeps_no_events(server):
+    """The creature persona: the agent is refused, a connected one dropped, no events kept."""
+    link, brain = server
+    logs = []
+
+    async def scenario():
+        robot = robot_for(link, logs=logs)
+        await robot.start()
+        assert await robot.wait_connected(3.0)
+        link.set_enabled(False)
+        assert await until(lambda: not link.connected)
+        link.send_event({'kind': 'arrived', 'place': 'kitchen'})
+        await asyncio.sleep(1.5)            # it retries: refused, logged once
+        assert not link.connected
+        link.set_enabled(True)
+        assert await robot.wait_connected(8.0)
+        await robot.close()
+
+    asyncio.run(scenario())
+    assert brain.connected[:3] == [True, False, True]
+    assert link.offline == []
+    assert sum('switched off' in m for m in logs) == 1
+
+
 def test_events_while_away_arrive_on_connect(server):
     link, _ = server
     link.send_event({'kind': 'failed', 'place': 'balcony', 'message': 'blocked'})

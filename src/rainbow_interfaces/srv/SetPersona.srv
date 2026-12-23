@@ -1,0 +1,6 @@
+# The brain's persona (docs/personas.md): "assistant" (the Mac agent: Whisper, the chat
+# model, speech) or "creature" (no agent). Kept across restarts.
+string persona
+---
+bool success
+string message

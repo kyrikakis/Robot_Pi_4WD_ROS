@@ -1614,6 +1614,7 @@ function renderStatus() {
     chip('#chip-nav', 'Nav', s.nav2 ? 'ok' : f.power && f.power !== 'awake' ? 'warn' : 'bad');
     const espOk = s.battery_age >= 0 && s.battery_age < 3;
     chip('#chip-esp', 'ESP', espOk ? 'ok' : 'bad');
+    $$('#persona button').forEach((b) => b.classList.toggle('on', b.dataset.persona === s.persona));
     const q = $('#btn-quiet');
     q.textContent = s.quiet ? '🤫' : '🗣️';
     q.classList.toggle('on', !!s.quiet);
@@ -2516,6 +2517,10 @@ function setup() {
       }
     });
   });
+  // The persona (the brain's /brain/set_persona); the buttons follow /brain/status
+  $$('#persona button').forEach((b) => b.addEventListener('click', () => {
+    call('persona', { persona: b.dataset.persona });
+  }));
   // Quiet mode (the brain's /brain/set_quiet); the button follows /brain/status
   $('#btn-quiet').addEventListener('click', () => {
     call('quiet', { on: !(state.status && state.status.quiet) });

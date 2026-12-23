@@ -99,6 +99,12 @@ while driving, times odom -> camera_link at the frame's stamp minus
 keyframe_latency_s), in <data_dir>/keyframes/<map_name>/, one per slot (0.5 m cell,
 one of 8 directions) and refresh. The camera is subscribed only while a photo is
 wanted, and keyframe_hold_s after.
+Persona (docs/personas.md; saved in <data_dir>/settings.json, assistant unless set):
+"assistant" is the robot with the Mac agent (Whisper, the chat model, its skills);
+"creature" switches the agent off: the link refuses it and keeps no events for it, so
+the brain runs in local mode (the local voice commands, the phone page). Switched with
+/brain/set_persona (rainbow_interfaces/SetPersona; the phone page) and "creature mode" /
+"assistant mode". Shown in /brain/status (persona).
 Quiet (off unless switched on; saved in <data_dir>/settings.json): the robot says
 nothing on its own, not even the low-battery warning or a call for help; it still
 answers for answer_window_s (30 s) after a command or a request (an utterance the
@@ -211,7 +217,7 @@ from rainbow_interfaces.action import Drive, GoToPlace, MoveHead, Turn
 from rainbow_interfaces.msg import (AgentStatus, BrainStatus, Place as PlaceMsg, TrackerStatus,
                                     Utterance)
 from rainbow_interfaces.srv import (DeletePlace, EditPlace, GetState, ListPlaces, SavePlace, Say,
-                                    SetExpression, Track, WhereAmI)
+                                    SetExpression, SetPersona, Track, WhereAmI)
 from rcl_interfaces.msg import Log
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse
@@ -241,6 +247,7 @@ NAV2_ACTIONS = ['navigate_to_pose', 'navigate_through_poses', 'follow_path', 'sp
                 'free_spin', 'drive_on_heading', 'backup', 'assisted_teleop', 'wait']
 
 # forget_face's names for the one talking ("forget me", "delete my name")
+PERSONAS = ('assistant', 'creature')     # docs/personas.md
 SELF_NAMES = ('', 'me', 'myself', 'my name', 'my face')
 
 
@@ -354,6 +361,10 @@ class BrainNode(Node):
         self.greet = self.load_settings().get('greet_people', True)
         # Quiet: speak only to answer (see the module docstring)
         self.quiet = bool(self.load_settings().get('quiet', False))
+        # The persona (docs/personas.md): the creature has no agent
+        self.persona = self.load_settings().get('persona', 'assistant')
+        if self.persona not in PERSONAS:
+            self.persona = 'assistant'
         self.answer_window = self.declare_parameter('answer_window_s', 30.0).value
         self.last_asked = -1e9          # the wake word or an utterance (monotonic s)
         self.track_asked = -1e9         # the agent's last track request (monotonic s)
@@ -723,6 +734,7 @@ class BrainNode(Node):
         self.create_service(Trigger, '~/stop', self.on_stop, **g)
         self.create_service(Trigger, '~/relocalize', self.on_relocalize, **g)
         self.create_service(SetBool, '~/set_quiet', self.on_set_quiet, **g)
+        self.create_service(SetPersona, '~/set_persona', self.on_set_persona, **g)
         self.create_service(SetBool, '~/set_greet_people', self.on_set_greet, **g)
         self.create_service(WhereAmI, '~/where_am_i', self.on_where_am_i, **g)
         self.create_service(GetState, '~/get_state', self.on_get_state, **g)
@@ -739,7 +751,8 @@ class BrainNode(Node):
             token = load_token(os.path.join(self.data_dir, 'link_token'))
             self.link = LinkServer(LinkHandler(self), token, port=self.link_port,
                                    info={'robot': 'rainbow', 'map': self.map_name},
-                                   log=self.get_logger().info)
+                                   log=self.get_logger().info,
+                                   enabled=self.persona == 'assistant')
             self.link.start()
             self.get_logger().info(f'link listening on port {self.link_port}')
 
@@ -773,7 +786,7 @@ class BrainNode(Node):
         """Publish /brain/status (from any thread)."""
         s = self.state()
         msg = BrainStatus(
-            mode=s['mode'], map=s['map'], activity=s['activity'],
+            mode=s['mode'], map=s['map'], persona=self.persona, activity=s['activity'],
             localized=s['localized'], certainty=s['certainty'],
             x=float(s.get('x', 0.0)), y=float(s.get('y', 0.0)), yaw=float(s.get('yaw', 0.0)),
             position_std=float(s['position_std']), yaw_std=float(s['yaw_std']),
@@ -1197,7 +1210,7 @@ class BrainNode(Node):
                'battery_low': self.low_battery,
                'lifted': self.lifted,
                'greeting_people': self.greet,
-               'quiet': self.quiet,
+               'quiet': self.quiet, 'persona': self.persona,
                'activity': current['label'] if current else 'idle', 'places': names}
         if self.map_session is not None:
             out['mapping'] = self.map_session['kind']
@@ -1952,6 +1965,27 @@ class BrainNode(Node):
         self.get_logger().info(f'quiet: {"on" if self.quiet else "off"}')
         self.state_changed()
 
+    def set_persona(self, persona):
+        """Switch the persona; returns (ok, message)."""
+        persona = str(persona).strip().lower()
+        if persona not in PERSONAS:
+            return False, f'no persona {persona!r}: {" or ".join(PERSONAS)}'
+        if persona == self.persona:
+            return True, f'already the {persona}'
+        self.persona = persona
+        self.save_setting('persona', persona)
+        if self.link is not None:
+            self.link.set_enabled(persona == 'assistant')
+        self.get_logger().info(f'persona: {persona}')
+        self.state_changed()
+        if persona == 'creature':
+            return True, 'the creature: the agent is switched off'
+        return True, 'the assistant: the agent may connect again'
+
+    def on_set_persona(self, request, response):
+        response.success, response.message = self.set_persona(request.persona)
+        return response
+
     def on_set_quiet(self, request, response):
         self.set_quiet(request.data)
         response.success = True
@@ -2446,8 +2480,11 @@ class BrainNode(Node):
             self.reply_due = time.monotonic()
             self.link.send(out)
         elif not msg.follow_up and not self.quiet:   # maybe only noise after the wake word
-            self.say("I'm offline right now. I can only go to places I know, "
-                     'come back, or wait.')
+            if self.persona == 'creature':
+                self.say("Sorry, I didn't catch that.")
+            else:
+                self.say("I'm offline right now. I can go to places I know, come back, "
+                         'stop, look around, or go to sleep.')
 
     def caller_name(self):
         """The caller's name while their call is fresh, else None."""
@@ -2987,6 +3024,12 @@ class BrainNode(Node):
             self.set_quiet(False)
             done = 'switched quiet mode off'
             self.say('Okay, I can talk again.')
+        elif command['action'] == 'persona':
+            ok, done = self.set_persona(command['persona'])
+            if command['persona'] == 'creature':
+                self.say("Okay. I'm a creature now." if ok else "I can't do that.")
+            else:
+                self.say("Okay. I'm your assistant again." if ok else "I can't do that.")
         elif command['action'] == 'watch_me':
             self.release_attention()        # asked for: not ended by the greeting's timer
             self.executor.create_task(self.track, 'face')

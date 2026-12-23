@@ -37,7 +37,7 @@ Everything that is the same for every persona:
 
 Each phase stops for the owner to try it on the robot.
 
-### Phase H: the Hailo's camera outputs (first, 2026-12-23)
+### Phase H: the Hailo's camera outputs (done 2026-12-23)
 
 The Hailo container used to publish one picture: a JPEG with the boxes drawn in, which
 rainbow_web decoded again to encode H.264 (ffmpeg, ~19 % of a core on "Fast", ~28 % on
@@ -64,6 +64,27 @@ Later in this phase or after: stamps at the camera's capture time (now: when the
 pipeline is done with the frame, as before, so the tracker's `frame_latency_s` still holds).
 
 ### Phase 0: personas and the base without the agent
+
+Done (2026-12-23): the persona setting (`/brain/set_persona`, `rainbow_interfaces/SetPersona`;
+the phone page's Robot tab; "creature mode" / "assistant mode"; in `/brain/status`); the
+creature switches the agent link off (refused, no events kept, a connected agent dropped);
+words the creature does not understand get "Sorry, I didn't catch that." (the assistant
+without its agent lists what it can do). What works without the agent, what only half
+works and what needs it (an audit of the code, 2026-12-23):
+
+- Works: stop, sleep, place trips, look around, mapping, battery and pick-up phrases,
+  quiet mode, greeting a known face, every phone page button.
+- Half works: after the wake word the head turns to the caller only once the agent's
+  Whisper heard words (`on_heard`); a stranger gets "I don't know you yet" and 45 s of
+  head following with nobody asking a name (phase 1 changes this for both personas);
+  "follow me", "forget me", "turn left", "where am I" are agent skills only (phases 1 and
+  3).
+- Needs the agent: free conversation, learning a name by voice, music, web search and
+  weather, the chat model looking at photos, the photo help when lost, talking through
+  the robot from the phone.
+
+Still to do in this phase: separating the base from the persona logic in the brain (the
+event and action contract) comes with phase 2, where the creature's reactions need it.
 
 - The persona setting and switch; the brain runs fully without the Mac agent in the Creature
   (wake word, Vosk commands, stop, sleep, Nav2, places, mapping, relocalization, the page).

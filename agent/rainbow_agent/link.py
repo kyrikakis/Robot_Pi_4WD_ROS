@@ -40,6 +40,7 @@ class LinkRobot:
         self._ids = itertools.count(1)
         self._task = None
         self._status = {}
+        self._refusal = None        # the last refusal logged
 
     # Lifecycle
 
@@ -78,8 +79,14 @@ class LinkRobot:
         await ws.send(json.dumps({'type': 'hello', 'token': self.token}))
         reply = json.loads(await asyncio.wait_for(ws.recv(), 5.0))
         if reply.get('type') != 'welcome':
-            self.log(f'robot at {url} refused the link: {reply.get("message")}')
+            # Logged once: refused for good while the robot's agent is switched off
+            # (its creature persona), and this retries every few seconds
+            refusal = f'robot at {url} refused the link: {reply.get("message")}'
+            if refusal != self._refusal:
+                self.log(refusal)
+                self._refusal = refusal
             return False
+        self._refusal = None
         self.welcome = reply
         self._ws = ws
         self.connected.set()

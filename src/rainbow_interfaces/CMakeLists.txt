@@ -26,6 +26,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/AgentStatus.msg"
   "msg/BrainStatus.msg"
   "srv/MapCommand.srv"
+  "srv/SetPersona.srv"
   DEPENDENCIES builtin_interfaces
 )
 

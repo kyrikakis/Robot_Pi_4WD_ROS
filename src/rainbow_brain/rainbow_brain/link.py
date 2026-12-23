@@ -65,7 +65,7 @@ def load_token(path):
 class LinkServer:
 
     def __init__(self, handler, token, host='0.0.0.0', port=8766, info=None,
-                 heartbeat_timeout=3.0, state_period=5.0, log=print):
+                 heartbeat_timeout=3.0, state_period=5.0, log=print, enabled=True):
         self.handler = handler
         self.token = token
         self.host, self.port = host, port
@@ -77,6 +77,9 @@ class LinkServer:
         self.ws = None              # the connected, authenticated agent
         self.last_seen = 0.0
         self.offline = []           # events while no agent was connected
+        # Off (the creature persona): an agent is refused and no events are kept for it
+        self.enabled = enabled
+        self._refused = False       # the refusal logged (an agent retries every few s)
         self._last_state = 0.0
         self._thread = None
         self._ready = threading.Event()
@@ -94,6 +97,21 @@ class LinkServer:
         if self.loop is not None and self._stop is not None:
             self.loop.call_soon_threadsafe(self._stop.set)
             self._thread.join(5.0)
+
+    def set_enabled(self, enabled):
+        """Accept the agent or not (thread-safe); off drops a connected one."""
+        if self.loop is not None:
+            self.loop.call_soon_threadsafe(self._set_enabled, bool(enabled))
+        else:
+            self.enabled = bool(enabled)
+
+    def _set_enabled(self, enabled):
+        self.enabled = enabled
+        self._refused = False
+        if not enabled:
+            self.offline = []
+            if self.ws is not None:
+                asyncio.ensure_future(self.ws.close())
 
     @property
     def connected(self):
@@ -155,6 +173,13 @@ class LinkServer:
             await self._send(ws, {'type': 'error', 'message': 'bad token'})
             self.log('agent refused: bad token')
             return
+        if not self.enabled:
+            await self._send(ws, {'type': 'error', 'message': 'the agent is switched off '
+                                  '(the robot is in its creature persona)'})
+            if not self._refused:
+                self.log('agent refused: switched off (creature persona)')
+                self._refused = True
+            return
         old, self.ws = self.ws, ws  # take over first: the mode stays remote
         if old is not None:
             self.log('a new agent replaces the connected one')
@@ -209,6 +234,8 @@ class LinkServer:
         await self._send(ws, {'type': 'result', 'id': msg.get('id'), 'result': result})
 
     def _event(self, event):
+        if not self.enabled:
+            return
         if self.ws is None:
             self.offline = (self.offline + [event])[-OFFLINE_EVENTS:]
         else:

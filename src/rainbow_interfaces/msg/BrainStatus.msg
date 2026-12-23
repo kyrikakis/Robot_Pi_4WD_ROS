@@ -4,6 +4,8 @@ builtin_interfaces/Time stamp
 # local (no agent) or remote (agent connected), and the map
 string mode
 string map
+# The persona (docs/personas.md): assistant or creature (the agent is off)
+string persona
 # What the brain is doing, e.g. "idle", "going to kitchen", "turning", "looking around"
 string activity
 # Localization (AMCL): certainty word (sure, roughly, lost, unknown), pose in the map,
