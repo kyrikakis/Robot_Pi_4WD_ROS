@@ -94,6 +94,23 @@ event and action contract) comes with phase 2, where the creature's reactions ne
 
 ### Phase 1: privacy (both personas)
 
+Done (2026-12-23): strangers are not asked their name (brain `ask_strangers` false: no
+`face_unknown` events; a visitor gets the usual short look); faces are saved only from the
+phone page (Robot tab, People it knows: Remember me with a name, Forget; at most
+`max_people` 3), the agent's `remember_face` is refused (`voice_enrolment` false); "forget
+me" / "delete my name" work by voice without the agent; no keyframe is kept within 1 s
+(`keyframe_person_gap_s`) of the Hailo seeing a person or a face. The faces it knows are in
+`/brain/status` (people).
+
+Found on the robot: the Hailo gallery holds only Stefanos (two views) and `people.yaml` only
+Stefanos: nobody to delete. Keyframes: 452 photos (7 more are empty files, 0 bytes, likely
+the unsynced reboot of 2026-12-13/19), 61 with a person or a face by the Hailo (person
+score >= 0.4: mostly legs and feet near the floor, a few look like false detections):
+home_live 45 of 314, new_map 13 of 43, home_19-12-26 3 of 95. Their list:
+`~/keyframes-with-people-2026-12-23.txt` on the Pi host. Not deleted: waiting for the
+owner. The photos kept before 2026-12-23 also have the Hailo's boxes drawn in (they came
+from `image_bbx`).
+
 - No asking names, no automatic face saving; visitors are "a person".
 - "Remember me" on the phone page (owner + at most two), "forget me" kept.
 - List who is in the Hailo gallery and `people.yaml`; delete the rest only after the owner

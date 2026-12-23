@@ -1585,6 +1585,33 @@ function powerText(f) {
   return f.sensors ? ['● Active', 'ok'] : ['○ Idle', 'warn'];
 }
 
+// The people whose faces the robot knows (saved on purpose with Remember me)
+let peopleShown = null;
+function renderPeople(names) {
+  const key = names.join('\n');
+  if (key === peopleShown) return;
+  peopleShown = key;
+  const ul = $('#people');
+  ul.innerHTML = '';
+  if (!names.length) {
+    const li = document.createElement('li');
+    li.className = 'muted';
+    li.textContent = 'Nobody yet';
+    ul.append(li);
+  }
+  for (const n of names) {
+    const li = document.createElement('li');
+    const name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = n;
+    const del = button('Forget', () => {
+      if (confirm(`Forget ${n}'s face and name?`)) call('forget_face', { name: n });
+    });
+    li.append(name, del);
+    ul.append(li);
+  }
+}
+
 function renderStatus() {
   const s = state.status;
   const f = state.flags;
@@ -1615,6 +1642,7 @@ function renderStatus() {
     const espOk = s.battery_age >= 0 && s.battery_age < 3;
     chip('#chip-esp', 'ESP', espOk ? 'ok' : 'bad');
     $$('#persona button').forEach((b) => b.classList.toggle('on', b.dataset.persona === s.persona));
+    renderPeople(s.people || []);
     const q = $('#btn-quiet');
     q.textContent = s.quiet ? '🤫' : '🗣️';
     q.classList.toggle('on', !!s.quiet);
@@ -2440,6 +2468,13 @@ function setup() {
     if (!name) return;
     const res = await call('place_save', { name });
     if (res.ok) $('#save-name').value = '';
+  });
+  $('#remember-me').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('#remember-name').value.trim();
+    if (!name) return;
+    const res = await call('remember_face', { name });
+    if (res.ok) $('#remember-name').value = '';
   });
   $('#say').addEventListener('submit', (e) => {
     e.preventDefault();

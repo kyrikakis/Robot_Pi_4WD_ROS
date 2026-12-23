@@ -31,6 +31,8 @@ bool faces_ready
 uint32 places
 # Quiet mode: the robot speaks only to answer someone
 bool quiet
+# The people whose faces it knows (saved on purpose: the phone page's Remember me)
+string[] people
 # The last event for the agent (e.g. "arrived kitchen") and the last local voice command
 string last_event
 string last_command

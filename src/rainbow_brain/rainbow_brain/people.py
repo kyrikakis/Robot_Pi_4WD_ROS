@@ -69,6 +69,11 @@ class People:
         return {'previous': p.get('previous'), 'last_greeted': p.get('last_greeted'),
                 'visits': p.get('visits', 0)}
 
+    def names(self):
+        """The people it knows, sorted (whose faces were saved and seen)."""
+        with self.lock:
+            return sorted(self.people)
+
     def forget(self, name):
         with self.lock:
             if self.people.pop(name, None) is not None:

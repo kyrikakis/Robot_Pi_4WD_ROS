@@ -66,3 +66,12 @@ def test_framed():
     assert framed((0.75, 0.5, 0.2, 0.3), centred=False)      # whole, off to the side
     assert not framed((0.75, 0.5, 0.2, 0.3))                 # not turned to yet
     assert not framed((0.5, 0.5, 0.2, 0.99), centred=False)  # too close: cut both ends
+
+
+def test_names(tmp_path):
+    people = People(str(tmp_path / 'people.yaml'), clock=Clock())
+    people.seen('Stefanos')
+    people.seen('Anna')
+    assert people.names() == ['Anna', 'Stefanos']
+    people.forget('Anna')
+    assert people.names() == ['Stefanos']

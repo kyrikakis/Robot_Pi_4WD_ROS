@@ -778,8 +778,12 @@ when new work comes up, add it here.
   `agent-archive` (local only until the owner validates; then pushed). Phase H done
   (below); phase 0's persona switch done 2026-12-23 (`/brain/set_persona`, the page's
   Robot tab, "creature mode" / "assistant mode"; the creature refuses the agent's link;
-  what works without the agent: docs/personas.md); next: phase 1 (privacy). The owner
-  tests the phases later (2026-12-23: "move forward, we will test later").
+  what works without the agent: docs/personas.md); phase 1 (privacy) done the same day:
+  no names asked, faces saved only from the page's People section (max 3), "forget me" by
+  voice, no keyframes with people (61 of the 452 saved photos have people: list and the
+  owner's decision pending, docs/personas.md). Next: phase 2 (the creature's body
+  language: the event table first, for the owner). The owner tests the phases later
+  (2026-12-23: "move forward, we will test later").
 - Phase H, the Hailo's camera outputs (2026-12-23, hailo_tappas_ros2 branch
   `camera-outputs`, image `hailo_tappas_ros2:trixie-dev`, the one before kept as
   `:trixie-prev`: `docker tag hailo_tappas_ros2:trixie-prev hailo_tappas_ros2:trixie-dev

@@ -217,7 +217,7 @@ from rainbow_interfaces.action import Drive, GoToPlace, MoveHead, Turn
 from rainbow_interfaces.msg import (AgentStatus, BrainStatus, Place as PlaceMsg, TrackerStatus,
                                     Utterance)
 from rainbow_interfaces.srv import (DeletePlace, EditPlace, GetState, ListPlaces, SavePlace, Say,
-                                    SetExpression, SetPersona, Track, WhereAmI)
+                                    FaceName, SetExpression, SetPersona, Track, WhereAmI)
 from rcl_interfaces.msg import Log
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse
@@ -335,6 +335,13 @@ class BrainNode(Node):
         # A face it does not know, in view this long (gaps under 1 s), becomes a
         # face_unknown event, at most once per face_repeat
         self.unknown_after = self.declare_parameter('unknown_after', 3.0).value
+        # Privacy (docs/personas.md, phase 1): strangers are not asked their name (no
+        # face_unknown events: a visitor is just a person); faces are saved only on
+        # purpose, from the phone page (/brain/remember_face), at most max_people names;
+        # voice_enrolment true lets the agent's remember_face save them again
+        self.ask_strangers = self.declare_parameter('ask_strangers', False).value
+        self.voice_enrolment = self.declare_parameter('voice_enrolment', False).value
+        self.max_people = self.declare_parameter('max_people', 3).value
         self.unknown_since = None
         self.unknown_last = -1e9
         self.unknown_asked = -1e9
@@ -665,6 +672,9 @@ class BrainNode(Node):
         # The Hailo stamps a frame on publishing: it was taken about this much earlier
         # (estimated, like the tracker's frame_latency_s)
         self.kf_latency = param('keyframe_latency_s', 0.15).value
+        # No photo within this many seconds of the Hailo seeing a person or a face
+        self.kf_person_gap = param('keyframe_person_gap_s', 1.0).value
+        self.person_stamps = deque(maxlen=90)   # detections with someone (ns, ROS time)
         self.kf_hold = param('keyframe_hold_s', 30.0).value
         self.camera_frame = param('camera_frame', 'camera_link').value
         self.odom_frame = param('odom_frame', 'odom').value
@@ -735,6 +745,8 @@ class BrainNode(Node):
         self.create_service(Trigger, '~/relocalize', self.on_relocalize, **g)
         self.create_service(SetBool, '~/set_quiet', self.on_set_quiet, **g)
         self.create_service(SetPersona, '~/set_persona', self.on_set_persona, **g)
+        self.create_service(FaceName, '~/remember_face', self.on_remember_face, **g)
+        self.create_service(FaceName, '~/forget_face', self.on_forget_face, **g)
         self.create_service(SetBool, '~/set_greet_people', self.on_set_greet, **g)
         self.create_service(WhereAmI, '~/where_am_i', self.on_where_am_i, **g)
         self.create_service(GetState, '~/get_state', self.on_get_state, **g)
@@ -796,7 +808,8 @@ class BrainNode(Node):
             nav2_ready=self.nav_client.server_is_ready(),
             speech_ready=self.say_client.service_is_ready(),
             faces_ready=self.save_face_client.service_is_ready(),
-            places=len(s['places']), quiet=self.quiet, last_event=self.last_event,
+            places=len(s['places']), quiet=self.quiet, people=self.people.names(),
+            last_event=self.last_event,
             last_command=self.last_command, uptime=time.monotonic() - self.started)
         msg.stamp = self.get_clock().now().to_msg()
         if self.localizing:
@@ -1652,6 +1665,8 @@ class BrainNode(Node):
             for result in detection.results:
                 label, _, name = result.hypothesis.class_id.partition(':')
                 label, name = label.strip(), name.strip()
+                if label in ('face', 'person') and result.hypothesis.score >= 0.4:
+                    self.person_stamps.append(Time.from_msg(msg.header.stamp).nanoseconds)
                 if label in ('face', 'person') and result.hypothesis.score >= 0.5:
                     someone = True
                 if label != 'face':
@@ -1715,8 +1730,8 @@ class BrainNode(Node):
         if someone:
             self.attention.seen(time.monotonic())
             self.busy()
-        if not unknown or not self.greet:
-            return
+        if not unknown or not self.greet or not self.ask_strangers:
+            return      # a stranger is just a person: the look, no name asked
         if now - self.unknown_last > 1.0:
             self.unknown_since = now
         self.unknown_last = now
@@ -1802,7 +1817,7 @@ class BrainNode(Node):
         and tell the agent (face_unknown with after), which asks their name."""
         with self.roster_lock:
             track_id = self.roster.next_unknown() if self.roster.active else None
-        if track_id is None:
+        if track_id is None or not self.ask_strangers:
             return
         self.unknown_asked = self.get_clock().now().nanoseconds * 1e-9
         self.attention.extend(time.monotonic(), self.greet_talk_s)
@@ -1981,6 +1996,25 @@ class BrainNode(Node):
         if persona == 'creature':
             return True, 'the creature: the agent is switched off'
         return True, 'the assistant: the agent may connect again'
+
+    async def forget_me_by_voice(self):
+        ok, message, name = await self.forget_face('me')
+        self.say(f'Okay {name}, I forgot your face.' if ok else
+                 "I don't know your face.")
+        self.state_changed()
+
+    async def on_remember_face(self, request, response):
+        """The phone page's Remember me: the face in front of the camera, under a name."""
+        ok, message, _ = await self.remember_face(request.name.strip())
+        response.success, response.message = ok, message
+        self.state_changed()
+        return response
+
+    async def on_forget_face(self, request, response):
+        ok, message, _ = await self.forget_face(request.name.strip())
+        response.success, response.message = ok, message
+        self.state_changed()
+        return response
 
     def on_set_persona(self, request, response):
         response.success, response.message = self.set_persona(request.persona)
@@ -2222,6 +2256,8 @@ class BrainNode(Node):
                 why = f'head tilted {math.degrees(pose[3]):.0f} deg'
             elif not self.keyframes.wants(*pose[:3]):
                 why = 'this spot and direction has a recent photo'
+            elif self.person_near(stamp.nanoseconds):
+                why = 'a person in view'
         if why is not None:
             self.get_logger().info(f'photos for relocalization: frame not kept: {why}',
                                    throttle_duration_sec=30.0)
@@ -2243,6 +2279,12 @@ class BrainNode(Node):
             self.get_logger().info(
                 f'photos for relocalization: {self.kf_new} new since start, '
                 f'{len(self.keyframes.photos)} on this map', throttle_duration_sec=60.0)
+
+    def person_near(self, stamp_ns):
+        """Whether the Hailo saw a person or a face within keyframe_person_gap_s of a frame
+        (the stills carry their detections' stamp; privacy: no photo of anyone is kept)."""
+        gap = self.kf_person_gap * 1e9
+        return any(abs(s - stamp_ns) <= gap for s in list(self.person_stamps))
 
     def shrink(self, jpeg):
         try:
@@ -2270,6 +2312,12 @@ class BrainNode(Node):
             return False, 'face recognition is not running', ''
         if name.islower():
             name = name.title()     # one spelling per person: "stefanos" -> "Stefanos"
+        if not name or name.lower() in SELF_NAMES:
+            return False, 'Type your name first', ''
+        known = self.people.names()
+        if name not in known and len(known) >= self.max_people:
+            return False, (f'I already know {len(known)} people ({", ".join(known)}): '
+                           f'forget someone first'), ''
         # The face it is getting to know (others may be in view), else the closest one
         with self.roster_lock:
             track_id, face_name = self.roster.save_target()
@@ -2302,6 +2350,7 @@ class BrainNode(Node):
                 return True, f'I added this view of {name}', ''
         self.get_logger().info(f'remember face {name}: {outcome} ({raw})')
         if outcome == 'added':
+            self.people.seen(name)      # known from now on (the page's list, max_people)
             self.unknown_asked = self.get_clock().now().nanoseconds * 1e-9
             if same_person:
                 return True, f'I added this view of {name}', ''
@@ -3024,6 +3073,9 @@ class BrainNode(Node):
             self.set_quiet(False)
             done = 'switched quiet mode off'
             self.say('Okay, I can talk again.')
+        elif command['action'] == 'forget_me':
+            self.executor.create_task(self.forget_me_by_voice)
+            done = 'deleting the face of the one in front of me'
         elif command['action'] == 'persona':
             ok, done = self.set_persona(command['persona'])
             if command['persona'] == 'creature':
@@ -3418,6 +3470,10 @@ class LinkHandler:
                 'where': self.node.where_am_i()['description']}
 
     async def skill_remember_face(self, name, same_person=False):
+        if not self.node.voice_enrolment:
+            return {'ok': False, 'message': (
+                'faces are saved only on purpose, from the phone page (Remember me): '
+                'tell them so; do not ask again')}
         ok, message, next_step = await self.node.remember_face(
             str(name).strip(), same_person in (True, 'true', 'True', 1))
         out = {'ok': ok, 'message': message}

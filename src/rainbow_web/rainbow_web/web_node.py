@@ -117,7 +117,7 @@ from nav_msgs.msg import OccupancyGrid, Odometry, Path
 import numpy as np
 from rainbow_interfaces.action import GoToPlace
 from rainbow_interfaces.msg import BrainStatus, TrackerStatus, Utterance
-from rainbow_interfaces.srv import (DeletePlace, ListPlaces, MapCommand, SavePlace, Say,
+from rainbow_interfaces.srv import (DeletePlace, FaceName, ListPlaces, MapCommand, SavePlace, Say,
                                     SetExpression, SetHeadPose, SetPersona, Track)
 from rainbow_web import grids, system, tls, wifi
 from rcl_interfaces.msg import Log, Parameter, ParameterType, ParameterValue
@@ -264,6 +264,8 @@ class WebNode(Node):
             'sleep': self.create_client(Trigger, '/power/sleep'),
             'quiet': self.create_client(SetBool, '/brain/set_quiet'),
             'persona': self.create_client(SetPersona, '/brain/set_persona'),
+            'remember_face': self.create_client(FaceName, '/brain/remember_face'),
+            'forget_face': self.create_client(FaceName, '/brain/forget_face'),
             'greet': self.create_client(SetBool, '/brain/set_greet_people'),
             'relocalize': self.create_client(Trigger, '/brain/relocalize'),
             'head_center': self.create_client(Trigger, '/head/center'),
@@ -464,6 +466,7 @@ class WebNode(Node):
             'odom_age': round(msg.odom_age, 1),
             'nav2': msg.nav2_ready, 'speech': msg.speech_ready, 'faces': msg.faces_ready,
             'places': msg.places, 'quiet': msg.quiet, 'persona': msg.persona,
+            'people': list(msg.people),
             'last_event': msg.last_event,
             'last_command': msg.last_command, 'uptime': round(msg.uptime),
             'agent': {k: getattr(a, k) for k in a.get_fields_and_field_types()
@@ -1398,6 +1401,11 @@ class Server:
             return res.success, res.message
         if op == 'quiet':
             res = await self.ros_call('quiet', SetBool.Request(data=bool(args.get('on'))))
+            return res.success, res.message
+        if op in ('remember_face', 'forget_face'):
+            # the head turns to the face and waits for it to be whole in the picture
+            res = await self.ros_call(op, FaceName.Request(name=str(args.get('name', ''))),
+                                      20.0)
             return res.success, res.message
         if op == 'persona':
             res = await self.ros_call('persona', SetPersona.Request(

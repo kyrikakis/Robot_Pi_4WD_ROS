@@ -521,6 +521,11 @@ recognition node already publishes all the brain needs, so that repo does not
 change. It must be re-enabled there (it is off to save CPU; measure the Pi's
 load with it on).
 
+- **Privacy** (2026-12-23, docs/personas.md phase 1): strangers are no longer asked
+  their name (`ask_strangers` false: no `face_unknown`), faces are saved only from the
+  phone page's Remember me (`/brain/remember_face`, at most `max_people`), the agent's
+  `remember_face` is refused (`voice_enrolment` false), and no keyframe is kept with a
+  person in view. What follows about strangers describes the assistant before that.
 - **Photos**: `capture_photo` subscribes to
   `/hailo_face_recognition/still/compressed` (1280x720 JPEG without boxes, at most
   2 a second, unrecognised faces pixelated by the Hailo; it was `image_bbx`, with the

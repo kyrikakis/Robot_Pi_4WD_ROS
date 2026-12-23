@@ -41,3 +41,9 @@ def test_persona():
     assert parse('creature mode', PLACES) == {'action': 'persona', 'persona': 'creature'}
     assert parse('Be an assistant', PLACES) == {'action': 'persona', 'persona': 'assistant'}
     assert 'creature mode' in phrases(PLACES) and 'assistant mode' in phrases(PLACES)
+
+
+def test_forget_me():
+    assert parse('forget me', PLACES) == {'action': 'forget_me'}
+    assert parse('delete my name', PLACES) == {'action': 'forget_me'}
+    assert 'forget me' in phrases(PLACES)

@@ -1,0 +1,7 @@
+# A person's face by name: /brain/remember_face saves the face in front of the camera
+# under it (the phone page's Remember me), /brain/forget_face deletes it ("me": the one
+# in view)
+string name
+---
+bool success
+string message
