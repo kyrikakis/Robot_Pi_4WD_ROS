@@ -28,6 +28,7 @@ const state = {
   cameraOn: store.get('cameraOn', true),
   pipSize: store.get('pipSize', null),   // [w, h] px of the small view, or the default
   quality: store.get('quality', 'low'),
+  boxes: store.get('boxes', true),     // boxes drawn into the robot's video
   top: store.get('topSpeed', 0.3),     // teleop top speed, m/s (the slider)
   speeds: { max_linear: 0.6, min_linear: 0.1, nav: null, nav_min: 0.1, nav_max: 0.6 },
   strafe: false,      // the drive stick's left/right moves sideways; off on every load
@@ -116,8 +117,9 @@ function sendWant(force = false) {
     system: visible && tabOpen('system'),
     speed: visible,    // the speedometer (not while the page is hidden)
     audio: visible && listen.on,
-    // with H.264, "Fast" is 640 px and "Sharp" the camera's size, both ffmpeg-encoded
+    // with H.264, "Fast" is 640 px and "Sharp" the camera's size (the Hailo's encoders)
     quality: H264 ? { low: 'h264', high: 'h264_high' }[state.quality] : state.quality,
+    boxes: state.boxes,
   };
   const key = JSON.stringify(want);
   if (force || key !== lastWant) {
@@ -2484,6 +2486,12 @@ function setup() {
       $$('#quality button').forEach((x) => x.classList.toggle('on', x === b));
       sendWant();
     });
+  });
+  $('#boxes-on').checked = state.boxes;
+  $('#boxes-on').addEventListener('change', (e) => {
+    state.boxes = e.target.checked;
+    store.set('boxes', state.boxes);
+    sendWant();
   });
   mapView.setRotation(mapView.userRot);   // the rotation saved last time
   $('#camera-on').checked = state.cameraOn;

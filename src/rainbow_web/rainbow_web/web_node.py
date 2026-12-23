@@ -12,7 +12,7 @@ plan and TF only while the map is, costmaps only when switched on).
 Page -> robot (JSON):
   {"t": "want", "camera": bool, "map": bool, "global_costmap": bool,
    "local_costmap": bool, "local_voxels": bool, "system": bool,
-   "quality": "h264" | "h264_high" | "low" | "high"}
+   "quality": "h264" | "h264_high" | "low" | "high", "boxes": bool}
       local_voxels: the local costmap's voxels (/local_costmap/voxel_grid, the
       ToF's obstacles), as columns seen from above with their top height, 2 Hz
 While the map is wanted, the page also gets the state of Nav2's current goal
@@ -38,12 +38,17 @@ Relocalization (the brain's /relocalize/status, every page), "relocalize":
       side), following the robot, else the centre (call map_view saves it in
       web_settings.json)
       quality: where the browser can play H.264 (WebCodecs on HTTPS or localhost,
-      else Media Source Extensions), the page's "Fast" is h264: the camera
-      re-encoded by an ffmpeg process to H.264 at h264_width px (~1.6 Mbit/s, ~21%
-      of a core at the camera's 15 fps), and "Sharp" is h264_high, at the camera's
-      size (1280x720, ~4 Mbit/s, ~29%). Each encoder runs only while some page
-      shows the camera in its quality. Without H.264, low: JPEG at low_width px
-      (~3 Mbit/s); high: the Hailo's JPEG as it is (1280x720, ~23 Mbit/s).
+      else Media Source Extensions), the page's "Fast" is h264 (640 px, ~1.6
+      Mbit/s) and "Sharp" h264_high (1280x720, ~4 Mbit/s): the Hailo container's own
+      H.264 (video_topics, encoded in its GStreamer pipeline only while subscribed,
+      unknown faces blurred), forwarded as it is. Where the Hailo publishes no video
+      (an older Hailo image), the Hailo's JPEG re-encoded by an ffmpeg process here
+      instead (~21% / ~29% of a core), each only while some page shows the camera in
+      its quality. Without H.264, low: JPEG at low_width px (~3 Mbit/s); high: the
+      Hailo's JPEG as it is (1280x720, ~23 Mbit/s); both with the boxes drawn in.
+      boxes: the detections' boxes drawn into the Hailo's video (its live parameter
+      video_boxes, on while any page watching its H.264 wants them; set again every
+      10 s, a restarted Hailo starts without)
       system: the System tab is open (Pi health, programs, BNO055, Wi-Fi every 2 s)
       audio: the page's Listen button is on: the robot's microphone, read from the
       voice node's audio tap (a Unix socket, audio_tap) only while some page
@@ -75,7 +80,9 @@ keyframe every second), or audio: "AU" then 80 ms of mu-law samples (16 kHz mono
 While some page listens: {"t": "audio", "ok": bool} when the microphone's stream
 starts or cannot be had (the voice program stopped).
 
-Parameters: port (80), camera_topic, max_linear (m/s), reverse_ratio (reverse speed / forward, 1/3),
+Parameters: port (80), camera_topic, video_topics (the Hailo's H.264 for h264 and
+h264_high), hailo_node (its parameters: video_boxes), max_linear (m/s),
+reverse_ratio (reverse speed / forward, 1/3),
 max_lateral (m/s, sideways on mecanum wheels), max_angular (rad/s),
 max_head_rate (rad/s), low_width (px, the "low" camera quality's width),
 h264_width (px), audio_tap (the voice node's socket), camera_enabled (live: false
@@ -168,7 +175,7 @@ class Client:
         self.want = {'camera': False, 'map': False, 'global_costmap': False,
                      'local_costmap': False, 'local_voxels': False, 'system': False,
                      'speed': False,
-                     'audio': False}
+                     'audio': False, 'boxes': False}
         self.quality = 'low'
         self.camera_busy = False
         self.audio_busy = False
@@ -194,6 +201,11 @@ class WebNode(Node):
         self.tls_hosts = list(param('tls_hosts', ['rainbow.local', 'localhost']).value)
         self.camera_topic = param(
             'camera_topic', '/hailo_face_recognition/image_bbx/compressed').value
+        topics = list(param('video_topics', ['/hailo_face_recognition/video_640',
+                                             '/hailo_face_recognition/video_1280']).value)
+        self.video_topics = dict(zip(H264_QUALITIES, topics))
+        self.hailo_node = param('hailo_node', '/hailo_face_recognition').value
+        self.hailo_served = frozenset()   # H.264 qualities the Hailo encodes (ROS thread)
         self.max_linear = param('max_linear', 0.45).value
         self.reverse_ratio = param('reverse_ratio', 1.0 / 3.0).value
         self.max_lateral = param('max_lateral', 0.15).value
@@ -271,6 +283,8 @@ class WebNode(Node):
                                              '/velocity_smoother/set_parameters'),
             'ctrl_state': self.create_client(GetState, '/controller_server/get_state'),
             'smooth_state': self.create_client(GetState, '/velocity_smoother/get_state'),
+            'hailo_set': self.create_client(SetParameters,
+                                            self.hailo_node + '/set_parameters'),
         }
         self.go_client = ActionClient(self, GoToPlace, '/brain/go_to_place')
 
@@ -301,9 +315,29 @@ class WebNode(Node):
         with self.lock:
             self.wanted = set(groups)
 
+    def resolve(self, wanted):
+        """Topic groups for the pages' wishes: video:<quality> becomes the Hailo's
+        H.264 (hailo:<quality>) while it publishes one, else its JPEG (camera) for
+        ffmpeg here."""
+        groups, served = set(), set()
+        for group in wanted:
+            if group.startswith('video:'):
+                quality = group[len('video:'):]
+                if self.count_publishers(self.video_topics[quality]) > 0:
+                    groups.add('hailo:' + quality)
+                    served.add(quality)
+                else:
+                    groups.add('camera')
+            else:
+                groups.add(group)
+        if served != self.hailo_served:
+            self.hailo_served = frozenset(served)
+            self.push(self.server.video_source_changed)
+        return groups
+
     def reconcile(self):
         with self.lock:
-            wanted = set(self.wanted)
+            wanted = self.resolve(self.wanted)
         for group in list(self.subs):
             if group not in wanted:
                 for sub in self.subs.pop(group):
@@ -357,6 +391,13 @@ class WebNode(Node):
             # 0.46 s (reliable: all 15 fps, gaps under 0.11 s; 2026-12-05)
             return [sub(CompressedImage, self.camera_topic, self.on_image,
                         QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
+                        raw=True)]
+        if group.startswith('hailo:'):
+            quality = group[len('hailo:'):]
+            # reliable: H.264 frames depend on each other
+            return [sub(CompressedImage, self.video_topics[quality],
+                        partial(self.on_video, quality),
+                        QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE),
                         raw=True)]
         if group == 'map':
             self.start_tf()
@@ -500,6 +541,11 @@ class WebNode(Node):
     def on_image(self, raw):
         if self.server.camera_ready():
             self.push(self.server.on_frame, grids.jpeg_from_cdr(raw))
+
+    def on_video(self, quality, raw):
+        # one access unit (starting with its delimiter), the data of a CompressedImage
+        if self.get_parameter('camera_enabled').value:
+            self.push(self.server.on_unit, quality, grids.jpeg_from_cdr(raw))
 
     def on_map(self, msg):
         # at most every 2 s (SLAM: every second, each a new PNG); map_server's one map
@@ -717,6 +763,7 @@ class Server:
         self.encoders = {}          # quality -> task running its ffmpeg, while a page wants it
         self.encoder_procs = {}     # quality -> the running ffmpeg
         self.encoder_retry = {}     # quality -> when to try again after a failure
+        self.video_boxes = False    # boxes drawn into the Hailo's video (some page wants)
         self.audio = None           # task reading the microphone, while a page listens
         self.nav = None          # the running go-to-place goal, as {'place', 'remaining'}
         self.ca_path = None         # the robot's certificate authority (HTTPS on)
@@ -876,6 +923,7 @@ class Server:
         # The Nav2 speed upkeep runs beside the servers: nothing in it can stop them
         # (2026-12-09: an empty answer from a starting Nav2 ended the whole web node)
         asyncio.ensure_future(self.nav_speed_loop())
+        asyncio.ensure_future(self.video_boxes_loop())
         await asyncio.Future()
 
     async def nav_speed_loop(self):
@@ -928,6 +976,20 @@ class Server:
             self.nav_speed_now = round(ctrl, 3)
             self.send_speeds()
 
+    async def video_boxes_loop(self):
+        """Keep the Hailo's video_boxes as the pages want: a restarted Hailo starts off."""
+        while True:
+            await asyncio.sleep(10.0)
+            if self.node.hailo_served:
+                await self.apply_video_boxes()
+
+    async def apply_video_boxes(self):
+        try:
+            await self.set_param('hailo_set', 'video_boxes', ParameterValue(
+                type=ParameterType.PARAMETER_BOOL, bool_value=self.video_boxes))
+        except (RuntimeError, asyncio.TimeoutError):
+            pass                    # the Hailo not running (asleep, starting): next time
+
     async def set_param(self, client, name, value):
         res = await self.ros_call(client, SetParameters.Request(
             parameters=[Parameter(name=name, value=value)]), 5.0)
@@ -973,10 +1035,20 @@ class Server:
         if self.pages:
             groups.add('base')
         for page in self.pages:
-            groups.update(g for g, on in page.want.items() if on)
+            for group, on in page.want.items():
+                if not on or group == 'boxes':
+                    continue
+                if group == 'camera' and page.quality in H264_QUALITIES:
+                    group = 'video:' + page.quality
+                groups.add(group)
         self.node.set_wanted(groups)
         self.update_encoders()
         self.update_audio()
+        boxes = any(p.want['camera'] and p.want['boxes'] and p.quality in H264_QUALITIES
+                    for p in self.pages)
+        if boxes != self.video_boxes:
+            self.video_boxes = boxes
+            asyncio.ensure_future(self.apply_video_boxes())
 
     async def on_message(self, page, raw):
         try:
@@ -1102,7 +1174,18 @@ class Server:
     # ---- h264 (ffmpeg) ------------------------------------------------------------
 
     def h264_wanted(self, quality):
-        return any(p.want['camera'] and p.quality == quality for p in self.pages)
+        """Whether ffmpeg must encode this quality here (the Hailo does not)."""
+        return quality not in self.node.hailo_served and any(
+            p.want['camera'] and p.quality == quality for p in self.pages)
+
+    def video_source_changed(self):
+        """The Hailo started or stopped encoding: every H.264 page starts afresh at a
+        keyframe of the new source (a mix of two encoders' frames breaks the picture)."""
+        for page in self.pages:
+            if page.quality in H264_QUALITIES:
+                page.need_key = True
+                page.video.clear()
+        self.update_encoders()
 
     def update_encoders(self):
         now = time.monotonic()

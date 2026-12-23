@@ -522,8 +522,9 @@ change. It must be re-enabled there (it is off to save CPU; measure the Pi's
 load with it on).
 
 - **Photos**: `capture_photo` subscribes to
-  `/hailo_face_recognition/image_bbx/compressed` (1280x720 JPEG, with the
-  detection boxes drawn) only while taking one frame (3 s timeout), and shrinks
+  `/hailo_face_recognition/still/compressed` (1280x720 JPEG without boxes, at most
+  2 a second, unrecognised faces pixelated by the Hailo; it was `image_bbx`, with the
+  boxes drawn, until 2026-12-23) only while taking one frame (3 s timeout), and shrinks
   it with OpenCV to 640 wide (~16 kB) before sending it to the agent. The
   agent passes it to the model as an image in the conversation.
 - **Faces**: the node publishes `/hailo_face_recognition/detections`

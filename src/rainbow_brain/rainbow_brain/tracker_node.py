@@ -54,7 +54,7 @@ class TrackerNode(Node):
         param = self.declare_parameter
         topics = param('detection_topics', ['/hailo_face_recognition/detections']).value
         self.photo_topic = param(
-            'photo_topic', '/hailo_face_recognition/image_bbx/compressed').value
+            'photo_topic', '/hailo_face_recognition/still/compressed').value
         if param('normalized_boxes', True).value:
             self.width = self.height = 1.0
         else:

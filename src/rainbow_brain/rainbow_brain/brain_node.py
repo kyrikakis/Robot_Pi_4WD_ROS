@@ -318,7 +318,7 @@ class BrainNode(Node):
         self.command_confidence = self.declare_parameter('command_confidence', 0.8).value
         # The Hailo container's camera and face recognition
         self.photo_topic = self.declare_parameter(
-            'photo_topic', '/hailo_face_recognition/image_bbx/compressed').value
+            'photo_topic', '/hailo_face_recognition/still/compressed').value
         self.photo_width = self.declare_parameter('photo_width', 640).value
         faces_topic = self.declare_parameter(
             'faces_topic', '/hailo_face_recognition/detections').value
