@@ -788,8 +788,8 @@ when new work comes up, add it here.
   Robot tab, "creature mode" / "assistant mode"; the creature refuses the agent's link;
   what works without the agent: docs/personas.md); phase 1 (privacy) done the same day:
   no names asked, faces saved only from the page's People section (max 3), "forget me" by
-  voice, no keyframes with people (61 of the 452 saved photos have people: list and the
-  owner's decision pending, docs/personas.md). Phase 2 groundwork done (chirps made in
+  voice, no keyframes with people (the 61 saved photos with people and 7 empty ones
+  deleted on the owner's word, docs/personas.md). Phase 2 groundwork done (chirps made in
   code on `/speech/chirp`, five more eye expressions, both on the page's Robot tab to try);
   the event table in docs/personas.md waits for the owner's approval before wiring. The owner tests the phases later
   (2026-12-23: "move forward, we will test later").

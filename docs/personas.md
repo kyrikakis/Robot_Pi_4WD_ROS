@@ -107,8 +107,9 @@ Stefanos: nobody to delete. Keyframes: 452 photos (7 more are empty files, 0 byt
 the unsynced reboot of 2026-12-13/19), 61 with a person or a face by the Hailo (person
 score >= 0.4: mostly legs and feet near the floor, a few look like false detections):
 home_live 45 of 314, new_map 13 of 43, home_19-12-26 3 of 95. Their list:
-`~/keyframes-with-people-2026-12-23.txt` on the Pi host. Not deleted: waiting for the
-owner. The photos kept before 2026-12-23 also have the Hailo's boxes drawn in (they came
+`~/keyframes-with-people-2026-12-23.txt` on the Pi host. Deleted with the 7 empty ones
+on the owner's word (2026-12-23, brain stopped meanwhile, index.json entries too): 384
+photos left (home_19-12-26 92, home_live 269, new_map 30). The photos kept before 2026-12-23 also have the Hailo's boxes drawn in (they came
 from `image_bbx`).
 
 - No asking names, no automatic face saving; visitors are "a person".
